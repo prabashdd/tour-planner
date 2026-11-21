@@ -16,5 +16,9 @@ export {
 export type { BookingState, BookingView, DriverOption, GuestDetails, VehicleOption } from "./service";
 export { createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./client-link";
 export type { ClientLinkView, SharedView } from "./client-link";
+export { getDocumentPdf, listDocuments, reissueDocuments } from "./documents";
+export type { DocumentGroup, DocumentItem } from "./documents";
+export { documentSpecs } from "./doc-context";
+export type { DocumentKind } from "./doc-context";
 export { formatInvoiceNumber } from "./invoicing";
-export { bookingSchema, clashOverride, clientLink, invoice, invoiceCounter, reservation, reservationGuest, reservationRoom } from "./schema";
+export { bookingSchema, clashOverride, clientLink, document, invoice, invoiceCounter, reservation, reservationGuest, reservationRoom } from "./schema";

@@ -1,6 +1,6 @@
 # Phase 6: the documents of a confirmed quotation
 
-Status: planned (2026-11-21). Samples of the current documents are to come from the business.
+Status: built as a first version (2026-11-21, ADR 0013). Samples of the current documents are still to come from the business; wording and layout follow them when they arrive.
 
 ## What the business asked for
 

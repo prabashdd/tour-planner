@@ -7,6 +7,7 @@ import { getQuotation, moveQuotation, type QuotationView } from "@/modules/quota
 import { DomainError, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
+import { issueDocuments } from "./documents";
 import { issueInvoice } from "./invoicing";
 import { clashOverride, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
 
@@ -343,6 +344,8 @@ export async function confirmReservation(actor: SessionUser, quotationId: number
     const now = new Date();
     await tx.update(reservation).set({ confirmedAt: now, updatedAt: now }).where(eq(reservation.id, res.id));
     const issued = await issueInvoice(tx, { reservationId: res.id, quotation: moved, actorId: actor.id, note: null, now });
+    // FR-12.1: the Reservation Voucher (and the Itinerary and Service Vouchers) at confirmation, from the frozen quotation
+    await issueDocuments(tx, { reservationId: res.id, source: { reference: moved.reference, plan: moved.plan, priced: moved.priced, startDate: moved.startDate ?? res.startDate, endDate: moved.endDate ?? res.endDate }, actorId: actor.id, note: null, now });
     await audit(tx, { actor: actor.id, action: "booking.confirmed", subjectType: "quotation", subjectId: String(quotationId), detail: { invoice: issued.number } });
     return { invoiceNumber: issued.number };
   });

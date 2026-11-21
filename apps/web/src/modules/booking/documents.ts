@@ -1,0 +1,137 @@
+import { and, asc, desc, eq } from "drizzle-orm";
+import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
+import type { PricedQuotation, Plan } from "@/modules/quotation";
+import { getQuotation } from "@/modules/quotation/server";
+import { getSetting } from "@/modules/settings/server";
+import { DomainError } from "@/modules/shared";
+import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { buildContext, documentSpecs, type DocumentContext, type DocumentKind } from "./doc-context";
+import { renderDocument } from "./documents-pdf";
+import { document, reservation, reservationGuest } from "./schema";
+
+/** What the documents are built from: the frozen quotation (never recomputed) and the reservation. */
+export type DocumentSource = { reference: string; plan: Plan; priced: PricedQuotation; startDate: string; endDate: string };
+
+const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Gather everything the documents say, as of now. Pure data in, so the result can be shown or tested without making a PDF. */
+export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
+  const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
+  if (!res) throw new Error("Reservation not found");
+  const [guestRows, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer] = await Promise.all([
+    db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
+    fleetForBooking(db),
+    driversForBooking(db),
+    hotelContacts(source.plan.stays.map((s) => s.propertyId), db),
+    attractionPlaces(source.plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : [])), db),
+    getSetting("company.name", db),
+    getSetting("company.address", db),
+    getSetting("company.phone", db),
+    getSetting("company.email", db),
+    getSetting("company.website", db),
+    getSetting("company.document_footer", db),
+  ]);
+  const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
+  const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
+  return buildContext({
+    company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer) },
+    reference: source.reference,
+    plan: source.plan,
+    priced: source.priced,
+    startDate: source.startDate,
+    endDate: source.endDate,
+    reservation: { leadName: res.leadName, leadEmail: res.leadEmail, leadPhone: res.leadPhone, requests: res.requests },
+    guests: guestRows.map((g) => ({ name: g.name, nationality: g.nationality, kind: g.kind as "ADULT" | "KID" | "INFANT" })),
+    vehicle: vehicle ? { registration: vehicle.registrationNo, typeName: vehicle.typeName, seats: vehicle.seats } : null,
+    driver: driver ? { name: driver.name, phone: driver.phone } : null,
+    hotels,
+    attractions,
+    confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
+  });
+}
+
+/**
+ * Make every document of a booking and keep it against the booking (FR-12.1, FR-12.3). Each (kind, subject) gets the next version number, so a
+ * re-issue adds to the history and never overwrites (FR-12.6). Called inside the transaction that confirms the booking or re-issues the documents.
+ */
+export async function issueDocuments(tx: Tx, args: { reservationId: number; source: DocumentSource; actorId: string; note: string | null; now?: Date }): Promise<{ issued: number }> {
+  const now = args.now ?? new Date();
+  const ctx = await gatherContext(tx, args.reservationId, args.source, now);
+  let issued = 0;
+  for (const spec of documentSpecs(ctx)) {
+    const [latest] = await tx
+      .select({ v: document.version })
+      .from(document)
+      .where(and(eq(document.reservationId, args.reservationId), eq(document.kind, spec.kind), eq(document.subject, spec.subject)))
+      .orderBy(desc(document.version))
+      .limit(1);
+    const pdf = await renderDocument(spec, ctx);
+    await tx.insert(document).values({ reservationId: args.reservationId, kind: spec.kind, subject: spec.subject, title: spec.title, version: (latest?.v ?? 0) + 1, issuedAt: now, issuedBy: args.actorId, note: args.note, pdf });
+    issued++;
+  }
+  return { issued };
+}
+
+export type DocumentItem = { id: number; kind: DocumentKind; subject: string; title: string; version: number; issuedAt: Date; note: string | null };
+export type DocumentGroup = { kind: DocumentKind; subject: string; title: string; latest: DocumentItem; earlier: DocumentItem[] };
+
+/** The booking's documents: the latest version of each, with the earlier versions behind it. Whoever may see the quotation may see them. */
+export async function listDocuments(actor: SessionUser, quotationId: number): Promise<DocumentGroup[]> {
+  await getQuotation(actor, quotationId);
+  const db = getDb();
+  const [res] = await db.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
+  if (!res) return [];
+  const rows = await db
+    .select({ id: document.id, kind: document.kind, subject: document.subject, title: document.title, version: document.version, issuedAt: document.issuedAt, note: document.note })
+    .from(document)
+    .where(eq(document.reservationId, res.id))
+    .orderBy(asc(document.id));
+  const groups = new Map<string, DocumentItem[]>();
+  for (const r of rows) {
+    const key = `${r.kind}|${r.subject}`;
+    groups.set(key, [...(groups.get(key) ?? []), { ...r, kind: r.kind as DocumentKind }]);
+  }
+  const order: Record<DocumentKind, number> = { ITINERARY: 0, RESERVATION_VOUCHER: 1, SERVICE_VOUCHER: 2 };
+  return [...groups.values()]
+    .map((versions) => {
+      const sorted = [...versions].sort((a, b) => b.version - a.version);
+      return { kind: sorted[0]!.kind, subject: sorted[0]!.subject, title: sorted[0]!.title, latest: sorted[0]!, earlier: sorted.slice(1) };
+    })
+    .sort((a, b) => order[a.kind] - order[b.kind] || a.subject.localeCompare(b.subject));
+}
+
+const FILE_SAFE = /[^A-Za-z0-9._-]+/g;
+
+/** One document version as a PDF. Only people who may see the quotation can download it. */
+export async function getDocumentPdf(actor: SessionUser, quotationId: number, documentId: number): Promise<{ filename: string; bytes: Buffer } | null> {
+  const q = await getQuotation(actor, quotationId);
+  const db = getDb();
+  const [row] = await db
+    .select({ title: document.title, version: document.version, subject: document.subject, kind: document.kind, pdf: document.pdf })
+    .from(document)
+    .innerJoin(reservation, eq(reservation.id, document.reservationId))
+    .where(and(eq(document.id, documentId), eq(reservation.quotationId, quotationId)))
+    .limit(1);
+  if (!row) return null;
+  const base = `${q.reference}-${row.title}`.replace(FILE_SAFE, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return { filename: `${base}${row.version > 1 ? `-v${row.version}` : ""}.pdf`, bytes: row.pdf };
+}
+
+/** FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay. */
+export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string): Promise<{ issued: number }> {
+  if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
+  const why = note.trim();
+  if (why.length < 3) throw new DomainError("invalid", "Say why the documents are issued again.", { note: "Write a short note" });
+  const q = await getQuotation(actor, quotationId);
+  if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "Documents are issued again for a confirmed booking.");
+  if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The booking has no travel dates.");
+  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate };
+  return getDb().transaction(async (tx) => {
+    const [res] = await tx.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1).for("update");
+    if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
+    const out = await issueDocuments(tx, { reservationId: res.id, source, actorId: actor.id, note: why });
+    await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued } });
+    return out;
+  });
+}

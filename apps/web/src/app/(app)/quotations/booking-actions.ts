@@ -11,6 +11,7 @@ import {
   confirmReservation,
   convertToReservation,
   createClientLink,
+  reissueDocuments,
   reissueInvoice,
   revokeClientLink,
   saveGuestDetails,
@@ -179,4 +180,15 @@ export async function revokeLinkAction(_previous: FormState, formData: FormData)
     return failed(error, formData);
   }
   return done(id, "The link is switched off: it no longer opens.");
+}
+
+export async function reissueDocumentsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  try {
+    await reissueDocuments(actor, id, text(formData, "note"));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "New versions of the documents were issued. The earlier versions are kept.");
 }

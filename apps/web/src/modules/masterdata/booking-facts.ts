@@ -63,3 +63,32 @@ export async function vehicleTypeByName(name: string, db: DbOrTx = getDb()): Pro
   const [row] = await db.select({ id: t.vehicleType.id, name: t.vehicleType.name }).from(t.vehicleType).where(eq(t.vehicleType.name, name)).limit(1);
   return row ?? null;
 }
+
+export type HotelContact = { id: number; name: string; destination: string; address: string | null; phone: string | null; website: string | null; checkInTime: string | null; checkOutTime: string | null };
+
+/** How to reach a hotel, for the vouchers (a hotel's phone and website are business data, not personal). */
+export async function hotelContacts(propertyIds: readonly number[], db: DbOrTx = getDb()): Promise<Map<number, HotelContact>> {
+  const ids = [...new Set(propertyIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ p: t.property, destination: t.destination.name })
+    .from(t.property)
+    .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
+    .where(inArray(t.property.id, ids));
+  return new Map(rows.map(({ p, destination }) => [p.id, { id: p.id, name: p.name, destination, address: p.address, phone: p.phone, website: p.website, checkInTime: p.checkInTime, checkOutTime: p.checkOutTime }]));
+}
+
+export type PlaceName = { id: number; name: string; destination: string };
+
+/** An attraction's name and where it is, for the "photos and map" link in the Itinerary. */
+export async function attractionPlaces(attractionIds: readonly number[], db: DbOrTx = getDb()): Promise<Map<number, PlaceName>> {
+  const ids = [...new Set(attractionIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: t.attraction.id, name: t.attraction.name, destination: t.destination.name })
+    .from(t.attraction)
+    .innerJoin(t.destination, eq(t.destination.id, t.attraction.destinationId))
+    .where(inArray(t.attraction.id, ids));
+  return new Map(rows.map((r) => [r.id, r]));
+}
+

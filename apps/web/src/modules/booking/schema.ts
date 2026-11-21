@@ -114,6 +114,36 @@ export const invoice = bookingSchema.table(
   (t) => [uniqueIndex("invoice_number_version_idx").on(t.number, t.version), index("invoice_reservation_idx").on(t.reservationId)],
 );
 
+/**
+ * FR-12.1, FR-12.3, FR-12.6: the Itinerary, the Reservation Voucher and the Service Vouchers of a confirmed booking (ADR 0013). A row is one version of one document;
+ * a re-issue adds rows with the next version and keeps the old ones. `subject` is "" for a single document, "transport" or "stay:<position>" for a Service Voucher.
+ */
+export const document = bookingSchema.table(
+  "document",
+  {
+    id: serial("id").primaryKey(),
+    reservationId: integer("reservation_id")
+      .notNull()
+      .references(() => reservation.id, { onDelete: "cascade" }),
+    /** ITINERARY | RESERVATION_VOUCHER | SERVICE_VOUCHER */
+    kind: text("kind").notNull(),
+    subject: text("subject").notNull().default(""),
+    /** What it is called in lists and file names. */
+    title: text("title").notNull(),
+    version: smallint("version").notNull(),
+    issuedAt: stamp("issued_at").notNull().defaultNow(),
+    issuedBy: text("issued_by").notNull(),
+    /** Why a later version was issued. */
+    note: text("note"),
+    pdf: bytea("pdf").notNull(),
+  },
+  (t) => [
+    uniqueIndex("document_version_idx").on(t.reservationId, t.kind, t.subject, t.version),
+    index("document_reservation_idx").on(t.reservationId),
+    check("document_kind", sql`${t.kind} in ('ITINERARY', 'RESERVATION_VOUCHER', 'SERVICE_VOUCHER')`),
+  ],
+);
+
 /** One running number per year (or one for all time when the scheme has no year): taken inside the transaction that issues the invoice. */
 export const invoiceCounter = bookingSchema.table("invoice_counter", {
   scope: text("scope").primaryKey(),

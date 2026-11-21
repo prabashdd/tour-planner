@@ -1,0 +1,145 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
+import { makeUser, resetDatabase } from "@/test/db";
+import { isDomainError } from "@/modules/shared";
+import { getDb } from "@/modules/shared/server";
+import * as md from "@/modules/masterdata/server";
+import { finalizeQuotation, getQuotation } from "@/modules/quotation/server";
+import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, listDocuments, reissueDocuments, type GuestDetails } from "./server";
+import { gatherContext } from "./documents";
+import { reservation } from "./schema";
+
+async function fails(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (isDomainError(error)) return error;
+    throw error;
+  }
+  throw new Error("expected the call to fail");
+}
+
+let w: World;
+let manager: Awaited<ReturnType<typeof makeUser>>;
+let agent: Awaited<ReturnType<typeof makeUser>>;
+let otherAgent: Awaited<ReturnType<typeof makeUser>>;
+let fleet: { car1: number; driver1: number };
+
+const guests: GuestDetails = {
+  leadName: "John Smith",
+  leadEmail: "john@example.test",
+  leadPhone: "+44 20 7946 0000",
+  requests: "Vegetarian meals; a quiet room",
+  guests: [
+    { name: "John Smith", nationality: "United Kingdom", kind: "ADULT" },
+    { name: "Jane Smith", nationality: "United Kingdom", kind: "ADULT" },
+  ],
+};
+
+beforeEach(async () => {
+  await resetDatabase();
+  w = await buildWorld();
+  manager = await makeUser("MANAGER");
+  agent = await makeUser("AGENT", { managerId: manager.id });
+  otherAgent = await makeUser("AGENT");
+  const db = getDb();
+  await db.update(md.property).set({ phone: "+94 81 222 3333", website: "www.hillhotel.example", address: "12 Lake Road, Kandy" }).where(eq(md.property.id, w.rooms["Hill Hotel"]!.propertyId));
+  const [car] = await db.insert(md.vehicle).values({ registrationNo: "CAR-1", typeId: w.car.id, seatingCapacity: 3 }).returning();
+  const [driver] = await db.insert(md.driver).values({ name: "Nimal", phone: "+94 77 000 1111", role: "DRIVER" }).returning();
+  fleet = { car1: car!.id, driver1: driver!.id };
+});
+
+async function confirmed(): Promise<number> {
+  const id = await completeDraft(w, agent.user, { markup: 10 });
+  await finalizeQuotation(agent.user, id);
+  await convertToReservation(agent.user, id, guests);
+  await assignResources(agent.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
+  await confirmReservation(agent.user, id);
+  return id;
+}
+
+describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
+  it("confirming makes the Itinerary, the Reservation Voucher, the driver's voucher and one voucher per hotel", async () => {
+    const id = await confirmed();
+    const docs = await listDocuments(agent.user, id);
+    expect(docs.map((d) => [d.kind, d.subject, d.title, d.latest.version])).toEqual([
+      ["ITINERARY", "", "Itinerary", 1],
+      ["RESERVATION_VOUCHER", "", "Reservation voucher", 1],
+      ["SERVICE_VOUCHER", "stay:0", "Service voucher: Hill Hotel", 1],
+      ["SERVICE_VOUCHER", "stay:1", "Service voucher: Rock Hotel", 1],
+      ["SERVICE_VOUCHER", "transport", "Service voucher: driver and vehicle", 1],
+    ]);
+    for (const d of docs) {
+      const pdf = await getDocumentPdf(agent.user, id, d.latest.id);
+      expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(pdf!.bytes.length).toBeGreaterThan(2500);
+    }
+    const first = await getDocumentPdf(agent.user, id, docs[0]!.latest.id);
+    expect(first!.filename).toMatch(/^QT-\d{4}-0001-Itinerary\.pdf$/);
+  });
+
+  it("says what each reader needs, with links instead of photos", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
+    expect(ctx.lead).toEqual({ name: "John Smith", email: "john@example.test", phone: "+44 20 7946 0000" });
+    expect(ctx.guests.map((g) => g.name)).toEqual(["John Smith", "Jane Smith"]);
+    expect(ctx.requests).toBe("Vegetarian meals; a quiet room");
+    expect(ctx.transport).toMatchObject({ registration: "CAR-1", vehicleType: "Car", driverName: "Nimal", driverPhone: "+94 77 000 1111" });
+    const hill = ctx.stays[0]!;
+    expect(hill).toMatchObject({ property: "Hill Hotel", destination: "Kandy", phone: "+94 81 222 3333", address: "12 Lake Road, Kandy", checkIn: "2027-01-10", checkOut: "2027-01-12", nights: 2 });
+    expect(hill.website).toBe("https://www.hillhotel.example/");
+    expect(new URL(hill.mapsLink).searchParams.get("query")).toBe("Hill Hotel, Kandy, Sri Lanka");
+    expect(hill.mealPlan).toMatch(/Bed and Breakfast/);
+    expect(ctx.stays[1]!.website).toBeNull(); // no website on file: no link, not a broken one
+    expect(ctx.places.map((p) => [p.name, p.destination])).toEqual([["Temple of the Tooth", "Kandy"]]);
+    expect(ctx.places[0]!.mapsLink).toContain("google.com/maps/search");
+    expect(ctx.days.length).toBe(5);
+  });
+
+  it("no price, cost or margin gets into what a document is built from", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
+    const text = JSON.stringify(ctx);
+    expect(text).not.toMatch(/cents|Cents|price|Price|markup|margin|subtotal|total(?!Km)|sell|cost|\$\s?\d|USD/);
+    // and no personal identifiers beyond what the Agent entered: names, not passport numbers
+    expect(Object.keys(ctx.guests[0]!).sort()).toEqual(["kind", "name", "nationality"]);
+  });
+
+  it("only people who may see the quotation can list or download them", async () => {
+    const id = await confirmed();
+    const docs = await listDocuments(agent.user, id);
+    expect((await listDocuments(manager.user, id)).length).toBe(5); // the team's Manager
+    expect((await fails(listDocuments(otherAgent.user, id))).code).toBe("not_found");
+    expect((await fails(getDocumentPdf(otherAgent.user, id, docs[0]!.latest.id))).code).toBe("not_found");
+    expect(await getDocumentPdf(agent.user, id, 999999)).toBeNull();
+  });
+});
+
+describe("issuing the documents again (FR-12.6)", () => {
+  it("adds version 2 of every document and keeps version 1", async () => {
+    const id = await confirmed();
+    expect((await fails(reissueDocuments(agent.user, id, "Hotel changed phone"))).code).toBe("forbidden");
+    expect((await fails(reissueDocuments(manager.user, id, " "))).code).toBe("invalid");
+    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 5 });
+    const docs = await listDocuments(agent.user, id);
+    expect(docs.every((d) => d.latest.version === 2 && d.latest.note === "Driver changed" && d.earlier.map((e) => e.version).join() === "1")).toBe(true);
+    const old = await getDocumentPdf(agent.user, id, docs[0]!.earlier[0]!.id);
+    const latest = await getDocumentPdf(agent.user, id, docs[0]!.latest.id);
+    expect(old!.filename).toMatch(/Itinerary\.pdf$/);
+    expect(latest!.filename).toMatch(/Itinerary-v2\.pdf$/);
+    expect(old!.bytes.length).toBeGreaterThan(2500); // the old one is still there, intact
+  });
+
+  it("only for a confirmed booking", async () => {
+    const id = await completeDraft(w, agent.user, { markup: 10 });
+    await finalizeQuotation(agent.user, id);
+    await convertToReservation(agent.user, id, guests);
+    expect((await fails(reissueDocuments(manager.user, id, "Too early"))).code).toBe("state");
+    expect(await listDocuments(agent.user, id)).toEqual([]); // nothing is issued before confirmation
+  });
+});

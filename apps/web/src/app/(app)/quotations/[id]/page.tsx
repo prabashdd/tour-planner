@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { getNationality, listMiscCostTypes } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
-import { getBooking, listClientLinks } from "@/modules/booking/server";
+import { getBooking, listClientLinks, listDocuments } from "@/modules/booking/server";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { getEnv } from "@/modules/shared/server";
 import { promotionOptions } from "@/modules/quotation/server";
@@ -16,6 +16,7 @@ import { copyQuotationAction } from "../actions";
 import { loadQuotation, one, parseId } from "../_lib/load";
 import { BookingPanel } from "../_components/booking-panel";
 import { ClientLinkCard } from "../_components/client-link-card";
+import { DocumentsCard } from "../_components/documents-card";
 import { SavePackageCard } from "../_components/save-package-card";
 import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/quote-view";
 import { IssueList, Stepper } from "../_components/wizard-chrome";
@@ -54,6 +55,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
+  const documents = booking?.booking && ["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status) ? await listDocuments(actor, id) : [];
   const mayShare = hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && (q.agentId === actor.id || actor.role === "ADMIN") && ["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
   const links = mayShare ? await listClientLinks(actor, id) : [];
   const errors = priced.issues.filter((i) => i.severity === "error");
@@ -174,6 +176,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         <AgentActions quotation={q} />
 
         {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
+
+        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} /> : null}
 
         {mayShare ? <ClientLinkCard quotationId={id} links={links} appUrl={getEnv().APP_URL} canCreate /> : null}
 

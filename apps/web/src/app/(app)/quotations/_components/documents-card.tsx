@@ -1,0 +1,67 @@
+import { ActionForm } from "@/components/action-form";
+import { Card } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/field";
+import { SubmitButton } from "@/components/ui/submit-button";
+import type { DocumentGroup } from "@/modules/booking/server";
+import { reissueDocumentsAction } from "../booking-actions";
+
+const KIND_HELP: Record<string, string> = {
+  ITINERARY: "For the client: the day-by-day plan, where they stay, links to photos and maps.",
+  RESERVATION_VOUCHER: "For the client, the driver and the hotels to follow. No prices.",
+  SERVICE_VOUCHER: "For one supplier of a service. No prices.",
+};
+
+const date = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+/** FR-12.1, FR-12.3: the Itinerary, the Reservation Voucher and the Service Vouchers of a confirmed booking, as PDFs, every version kept. Nothing is sent: download and forward. */
+export function DocumentsCard({ quotationId, groups, canReissue }: { quotationId: number; groups: DocumentGroup[]; canReissue: boolean }) {
+  if (!groups.length) return null;
+  const href = (id: number) => `/quotations/${quotationId}/documents/${id}`;
+  return (
+    <Card title="Itinerary and vouchers" description="Made when the booking was confirmed, with no prices. The system does not send them: download each one and forward it to the client, the driver or the hotel.">
+      <ul className="flex flex-col gap-3">
+        {groups.map((g) => (
+          <li key={`${g.kind}-${g.subject}`} className="rounded-md border border-line p-3 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                <span className="font-semibold">{g.title}</span>
+                <span className="block text-xs text-muted">{KIND_HELP[g.kind]}</span>
+              </span>
+              <a href={href(g.latest.id)} target="_blank" rel="noreferrer" className="font-semibold text-link hover:text-link-hover">
+                Open the PDF{g.latest.version > 1 ? ` (version ${g.latest.version})` : ""}
+              </a>
+            </div>
+            {g.latest.note ? <p className="mt-1 text-xs text-muted">Version {g.latest.version}, {date(g.latest.issuedAt)}: {g.latest.note}</p> : null}
+            {g.earlier.length ? (
+              <p className="mt-1 text-xs text-muted">
+                Earlier:{" "}
+                {g.earlier.map((e, i) => (
+                  <span key={e.id}>
+                    {i ? ", " : ""}
+                    <a href={href(e.id)} target="_blank" rel="noreferrer" className="font-semibold text-link hover:text-link-hover">
+                      version {e.version}
+                    </a>{" "}
+                    ({date(e.issuedAt)})
+                  </span>
+                ))}
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {canReissue ? (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-semibold text-link hover:text-link-hover">Issue the documents again</summary>
+          <ActionForm action={reissueDocumentsAction} className="mt-3 flex flex-col gap-3">
+            <input type="hidden" name="quotationId" value={quotationId} />
+            <p className="text-sm text-muted">Makes a new version of every document from the booking as it is now (a hotel&apos;s phone, the driver or the vehicle). The earlier versions stay on file.</p>
+            <TextField label="Why" name="note" required id="documents-note" />
+            <div>
+              <SubmitButton variant="secondary">Issue new versions</SubmitButton>
+            </div>
+          </ActionForm>
+        </details>
+      ) : null}
+    </Card>
+  );
+}
