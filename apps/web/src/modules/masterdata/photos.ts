@@ -5,11 +5,11 @@
  * fetched one by one when the Agent opens the gallery (see the image route). Google's terms allow keeping a place's id, not
  * its content, so the only thing kept is a short in-memory note of "this place has N photos" to save repeat lookups.
  *
- * Off by default: it needs GOOGLE_PLACES_API_KEY. A place with no photos, or a result that does not look like the place we
+ * Off by default: it needs the Places API key (Settings > Google services). A place with no photos, or a result that does not look like the place we
  * asked about, yields nothing, and the gallery button is simply not shown.
  */
 import { eq } from "drizzle-orm";
-import { getSetting } from "@/modules/settings/server";
+import { getSecret, getSetting } from "@/modules/settings/server";
 import { getDb } from "@/modules/shared/server";
 import { attraction, destination, property } from "./schema";
 
@@ -30,18 +30,22 @@ type Env = Record<string, string | undefined>;
 
 export type PlacesConfig = { apiKey: string; baseUrl: string };
 
-/** The API key (and, for tests, a base address), or null when photos are not set up. */
+/** The API key from the environment (and, for tests, a base address), or null: the fallback when no key is saved in Settings. */
 export function placesConfig(env: Env = process.env): PlacesConfig | null {
   const apiKey = env.GOOGLE_PLACES_API_KEY?.trim();
   if (!apiKey) return null;
   return { apiKey, baseUrl: (env.GOOGLE_PLACES_BASE_URL?.trim() || "https://places.googleapis.com").replace(/\/+$/, "") };
 }
 
-/** The key and base address when photos are set up AND switched on (Settings > System), otherwise null. */
+/**
+ * The key and base address when photos are switched on AND a key is set (Settings > Google services, or the environment variable
+ * as a fallback), otherwise null.
+ */
 export async function activePlacesConfig(env: Env = process.env): Promise<PlacesConfig | null> {
-  const config = placesConfig(env);
-  if (!config) return null;
-  return (await getSetting("system.place_photos_enabled")) ? config : null;
+  if (!(await getSetting("system.place_photos_enabled"))) return null;
+  const apiKey = await getSecret("google.places_api_key", env);
+  if (!apiKey) return null;
+  return { apiKey, baseUrl: (env.GOOGLE_PLACES_BASE_URL?.trim() || "https://places.googleapis.com").replace(/\/+$/, "") };
 }
 
 const MAX_PHOTOS = 10;

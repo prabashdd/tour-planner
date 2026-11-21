@@ -51,7 +51,8 @@ Modules: `identity`, `settings`, `masterdata`, `quotation`, `booking`, `notifica
   also check the acting user's permission themselves.
 - Forms: server action + `useActionState`; the action returns `FormState` (`@/lib/form-state`) with field errors and the typed
   values (never passwords). Expected failures are thrown as `DomainError` and turned into messages by `toFormState`.
-- Secrets only in environment variables. `.env.local` is never committed.
+- Secrets only in environment variables. `.env.local` is never committed. The one exception is third-party API keys that Head Office
+  manages in Settings (type `secret`): stored encrypted under `SETTINGS_ENCRYPTION_KEY`, write-only, never audited by value (ADR 0010).
 
 ## Commands
 

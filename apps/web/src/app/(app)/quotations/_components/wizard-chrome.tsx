@@ -89,7 +89,7 @@ export function IssueList({ issues, id, only }: { issues: Issue[]; id: number; o
     <ul className="flex flex-col gap-2">
       {shown.map((i) => (
         <li key={`${i.code}|${i.message}`} className={`rounded-md border px-3 py-2 text-sm ${i.severity === "error" ? "border-brand/40 bg-brand-tint text-brand-ink" : "border-line bg-page text-ink-2"}`}>
-          <span className="font-bold">{i.severity === "error" ? "Fix: " : "Note: "}</span>
+          <span className="font-bold">{i.severity === "error" ? "Required: " : "Note: "}</span>
           {i.message}{" "}
           {!only ? (
             <Link href={i.where === "sheet" ? `/quotations/${id}/sheet` : stepHref(id, i.step)} className="font-semibold underline">

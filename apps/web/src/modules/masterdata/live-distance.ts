@@ -3,11 +3,11 @@
  *
  * A suggestion only: the figure comes back to the screen and is used only if the person puts it in a field. It is never
  * written to master data or to a quotation by this code, and nothing is cached (Google's terms limit keeping its results), so
- * every press is one billed request. Off by default until GOOGLE_ROUTES_API_KEY is set, and Head Office can switch it off in
- * Settings > System. A small per-person limit keeps a stuck button from running up the bill.
+ * every press is one billed request. Off until a Routes API key is set (Settings > Google services), and Head Office can switch it
+ * off there. A small per-person limit keeps a stuck button from running up the bill.
  */
 import { eq } from "drizzle-orm";
-import { getSetting } from "@/modules/settings/server";
+import { getSecret, getSetting } from "@/modules/settings/server";
 import { getDb } from "@/modules/shared/server";
 import { destination } from "./schema";
 
@@ -20,18 +20,22 @@ export type LiveDistance =
   | { ok: true; km: number; minutes: number | null; from: string; to: string }
   | { ok: false; reason: "off" | "limit" | "unknown_place" | "not_found" | "unavailable"; message: string };
 
-/** The key (and, for tests, a base address), or null when live distances are not set up. */
+/** The API key from the environment (and, for tests, a base address), or null: the fallback when no key is saved in Settings. */
 export function routesConfig(env: Env = process.env): RoutesConfig | null {
   const apiKey = env.GOOGLE_ROUTES_API_KEY?.trim();
   if (!apiKey) return null;
   return { apiKey, baseUrl: (env.GOOGLE_ROUTES_BASE_URL?.trim() || "https://routes.googleapis.com").replace(/\/+$/, "") };
 }
 
-/** The key when live distances are set up AND switched on (Settings > System), otherwise null. */
+/**
+ * The key and base address when live distances are switched on AND a key is set (Settings > Google services, or the environment
+ * variable as a fallback), otherwise null.
+ */
 export async function activeRoutesConfig(env: Env = process.env): Promise<RoutesConfig | null> {
-  const config = routesConfig(env);
-  if (!config) return null;
-  return (await getSetting("system.live_distances_enabled")) ? config : null;
+  if (!(await getSetting("system.live_distances_enabled"))) return null;
+  const apiKey = await getSecret("google.routes_api_key", env);
+  if (!apiKey) return null;
+  return { apiKey, baseUrl: (env.GOOGLE_ROUTES_BASE_URL?.trim() || "https://routes.googleapis.com").replace(/\/+$/, "") };
 }
 
 // ---- a per-person limit: 30 lookups in ten minutes ----------------------------------------------------------------

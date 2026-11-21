@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
 import { isDomainError } from "@/modules/shared";
-import { SETTING_DEFINITIONS } from "@/modules/settings";
+import { SETTING_DEFINITIONS, findDefinition, groupIsAdminOnly } from "@/modules/settings";
 import { resetSetting, saveSettings } from "@/modules/settings/server";
 import { text, toFormState, type FormState } from "@/lib/form-state";
 
@@ -14,6 +14,7 @@ export async function saveSettingsAction(_previous: FormState, formData: FormDat
   const group = text(formData, "group");
   const defs = SETTING_DEFINITIONS.filter((d) => d.group === group);
   if (defs.length === 0) return { ok: false, message: "Unknown settings group." };
+  if (groupIsAdminOnly(defs[0]!.group) && actor.role !== "ADMIN") return { ok: false, message: "Only a Head Office administrator can change these settings." };
 
   const changes = defs.map((def) => {
     const sent = formData.getAll(`s:${def.key}`).filter((v): v is string => typeof v === "string");
@@ -30,10 +31,10 @@ export async function saveSettingsAction(_previous: FormState, formData: FormDat
   }
 }
 
-/** One "Reset to default" button inside the group form. */
-export async function resetSettingAction(formData: FormData): Promise<void> {
+/** One "Reset to default" button inside the group form: the key is bound to the button (`resetSettingAction.bind(null, key)`). */
+export async function resetSettingAction(key: string, formData: FormData): Promise<void> {
   const actor = await requirePermission(PERMISSIONS.SETTINGS_MANAGE);
-  const key = text(formData, "resetKey");
+  if (groupIsAdminOnly(findDefinition(key)?.group) && actor.role !== "ADMIN") return;
   try {
     await resetSetting(actor.id, key, Number(text(formData, `v:${key}`)) || 0);
   } catch (error) {

@@ -469,7 +469,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
           <ul className="flex flex-col gap-2">
             {[...tripIssues.map((i) => ({ severity: i.severity, message: i.message })), ...issues].map((i) => (
               <li key={`${i.severity}|${i.message}`} className={`rounded-md border px-3 py-2 text-sm ${i.severity === "error" ? "border-brand/40 bg-brand-tint text-brand-ink" : "border-line bg-page text-ink-2"}`}>
-                <span className="font-bold">{i.severity === "error" ? "Fix: " : "Note: "}</span>
+                <span className="font-bold">{i.severity === "error" ? "Required: " : "Note: "}</span>
                 {i.message}
               </li>
             ))}

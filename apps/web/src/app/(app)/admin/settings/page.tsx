@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission, userDisplayNames } from "@/modules/identity/server";
-import { SETTING_GROUPS, findDefinition, toFormValue, type SettingGroupId } from "@/modules/settings";
+import { SETTING_GROUPS, findDefinition, groupIsAdminOnly, toFormValue, type SettingGroupId } from "@/modules/settings";
 import { listSettingChanges, listSettings } from "@/modules/settings/server";
 import { SettingsForm } from "./settings-form";
 
@@ -14,19 +14,24 @@ const one = (v: string | string[] | undefined): string | undefined => (typeof v 
 export default async function SettingsPage({ searchParams }: PageProps<"/admin/settings">) {
   const actor = await requirePagePermission(PERMISSIONS.SETTINGS_MANAGE);
   const sp = await searchParams;
+  // Some groups (Google services, with the API keys) are for the administrator role only.
+  const isAdmin = actor.role === "ADMIN";
+  const groups = SETTING_GROUPS.filter((g) => isAdmin || !g.adminOnly);
   const requested = one(sp.group);
-  const group = SETTING_GROUPS.find((g) => g.id === requested) ?? SETTING_GROUPS[0]!;
+  const group = groups.find((g) => g.id === requested) ?? groups[0]!;
 
-  const [rows, changes] = await Promise.all([listSettings(), listSettingChanges(15)]);
+  const [rows, allChanges] = await Promise.all([listSettings(), listSettingChanges(30)]);
+  const changes = allChanges.filter((c) => isAdmin || !groupIsAdminOnly(findDefinition(c.key)?.group)).slice(0, 15);
   const names = await userDisplayNames(actor, changes.map((c) => c.actor));
-  const groupRows = rows.map(({ key, value, version, isDefault }) => ({ key, value, version, isDefault }));
+  // Only this group's rows go to the page (a key's status is not for another group's form).
+  const groupRows = rows.filter((r) => findDefinition(r.key)?.group === group.id).map(({ key, value, version, isDefault, secret }) => ({ key, value, version, isDefault, secret }));
 
   return (
     <>
       <PageHeader title="Settings" description="Business rules and rates that Head Office can change without a software release. Every change is recorded." />
 
       <nav aria-label="Settings groups" className="mb-6 flex flex-wrap gap-2">
-        {SETTING_GROUPS.map((g) => (
+        {groups.map((g) => (
           <Link
             key={g.id}
             href={`/admin/settings?group=${g.id}`}
@@ -61,7 +66,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
           <tbody>
             {changes.map((c, i) => {
               const def = findDefinition(c.key);
-              const show = (v: unknown) => (def && (typeof v === "string" || typeof v === "number" || typeof v === "boolean") ? toFormValue(def, v) || "(empty)" : "-");
+              // A key is never shown: the history says only "set" or "not set".
+              const show = (v: unknown) => (def?.type === "secret" ? (typeof v === "string" ? v : "-") : def && (typeof v === "string" || typeof v === "number" || typeof v === "boolean") ? toFormValue(def, v) || "(empty)" : "-");
               return (
                 <tr key={`${c.key}-${c.at.toISOString()}-${i}`}>
                   <td className={TD}>{c.at.toISOString().slice(0, 16).replace("T", " ")}</td>

@@ -6,9 +6,10 @@ import { CheckboxField, TextAreaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { EMPTY_FORM } from "@/lib/form-state";
 import { SETTING_DEFINITIONS, toFormValue, type SettingDefinition, type SettingGroupId } from "@/modules/settings";
+import type { SecretStatus } from "@/modules/settings/server";
 import { resetSettingAction, saveSettingsAction } from "./actions";
 
-export type SettingFormRow = { key: string; value: string | number | boolean; version: number; isDefault: boolean };
+export type SettingFormRow = { key: string; value: string | number | boolean; version: number; isDefault: boolean; secret?: SecretStatus };
 
 export function SettingsForm({ group, rows }: { group: SettingGroupId; rows: SettingFormRow[] }) {
   const [state, action] = useActionState(saveSettingsAction, EMPTY_FORM);
@@ -34,7 +35,36 @@ export function SettingsForm({ group, rows }: { group: SettingGroupId; rows: Set
         return (
           <div key={def.key} className="flex flex-col gap-2">
             <input type="hidden" name={`v:${def.key}`} value={row.version} />
-            {def.type === "boolean" ? (
+            {def.type === "secret" ? (
+              <>
+                <TextField
+                  key={fieldKey}
+                  label={label}
+                  name={`s:${def.key}`}
+                  id={`s-${def.key}`}
+                  defaultValue=""
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={row.secret?.set ? `Saved (${row.secret.hint ?? "set"}). Paste a new key to replace it` : "Paste the key here"}
+                  hint={hint}
+                  error={error}
+                />
+                <p className="text-xs text-muted" role="status">
+                  {!row.secret?.available ? (
+                    <span className="font-semibold text-brand-ink">Keys cannot be saved yet: the server needs SETTINGS_ENCRYPTION_KEY (ADR 0010). </span>
+                  ) : null}
+                  {row.secret?.unreadable ? (
+                    <span className="font-semibold text-brand-ink">The saved key cannot be read (the encryption key changed). Paste it again. </span>
+                  ) : row.secret?.source === "settings" ? (
+                    <>A key is saved here, ending {row.secret.hint}. It is never shown again; leave the field empty to keep it.</>
+                  ) : row.secret?.source === "environment" ? (
+                    <>Using the key from the server&apos;s environment ({row.secret.hint}). A key saved here takes over.</>
+                  ) : (
+                    <>No key is set, so this feature is off.</>
+                  )}
+                </p>
+              </>
+            ) : def.type === "boolean" ? (
               <>
                 <input type="hidden" name={`s:${def.key}`} value="false" />
                 <CheckboxField key={fieldKey} label={def.label} name={`s:${def.key}`} id={`s-${def.key}`} value="true" defaultChecked={typed !== undefined ? typed === "true" : Boolean(row.value)} hint={hint} error={error} />
@@ -59,13 +89,11 @@ export function SettingsForm({ group, rows }: { group: SettingGroupId; rows: Set
               <div>
                 <button
                   type="submit"
-                  formAction={resetSettingAction}
+                  formAction={resetSettingAction.bind(null, def.key)}
                   formNoValidate
-                  name="resetKey"
-                  value={def.key}
                   className="text-xs font-semibold text-link hover:text-link-hover"
                 >
-                  Reset to default ({toFormValue(def, def.default) || "empty"})
+                  {def.type === "secret" ? "Remove the saved key" : `Reset to default (${toFormValue(def, def.default) || "empty"})`}
                 </button>
               </div>
             ) : null}

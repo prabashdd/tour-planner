@@ -63,6 +63,14 @@ describe("photos of a chosen hotel or attraction", () => {
     expect(await activePlacesConfig({})).toBeNull(); // no key: off however the setting stands
   });
 
+  it("uses a key saved in Settings (encrypted), and a saved key wins over the environment", async () => {
+    const env = { SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64"), GOOGLE_PLACES_API_KEY: "ENVKEY-ENVKEY-ENVKEY-0001" };
+    expect((await activePlacesConfig(env))?.apiKey).toBe("ENVKEY-ENVKEY-ENVKEY-0001");
+    await saveSettings("admin", [{ key: "google.places_api_key", value: "AIzaSySavedInSettings0000000000000", version: 0 }], env);
+    expect((await activePlacesConfig(env))?.apiKey).toBe("AIzaSySavedInSettings0000000000000");
+    expect((await activePlacesConfig({ SETTINGS_ENCRYPTION_KEY: env.SETTINGS_ENCRYPTION_KEY }))?.apiKey).toBe("AIzaSySavedInSettings0000000000000"); // no environment key needed
+  });
+
   it("knows nothing about a hotel or attraction that does not exist", async () => {
     expect(await placePhotos("property", 999999, ENV, (async () => found("Hill Hotel")) as typeof fetch)).toBeNull();
     expect(await placePhotos("property", 0, ENV, (async () => found("Hill Hotel")) as typeof fetch)).toBeNull();

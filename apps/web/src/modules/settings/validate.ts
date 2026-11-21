@@ -54,6 +54,14 @@ export function parseSettingValue(def: SettingDefinition, raw: unknown): ParseRe
       return { ok: true, value: text };
     }
 
+    case "secret": {
+      // Blank means "leave it as it is" (the screen never shows a saved key), so it is valid and the save skips it.
+      if (text === "") return { ok: true, value: "" };
+      const max = def.maxLength ?? 256;
+      if (text.length < 16 || text.length > max || !/^[A-Za-z0-9_\-.~+/=]+$/.test(text)) return { ok: false, message: `Paste the key exactly as Google shows it (16 to ${max} letters, digits and - _ characters, no spaces).` };
+      return { ok: true, value: text };
+    }
+
     case "integer": {
       if (!/^-?\d+$/.test(text)) return { ok: false, message: "Enter a whole number." };
       const n = Number(text);
@@ -94,5 +102,6 @@ export function parseSettingValue(def: SettingDefinition, raw: unknown): ParseRe
 export function toFormValue(def: SettingDefinition, stored: string | number | boolean): string {
   if (def.type === "boolean") return stored ? "true" : "false";
   if (def.type === "money_usd") return toDecimalString(Number(stored));
+  if (def.type === "secret") return ""; // a saved key is never put back in a field
   return String(stored);
 }

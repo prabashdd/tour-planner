@@ -11,7 +11,7 @@ turn them on and off.
 ## Decision
 
 - **Google Routes API** (`directions/v2:computeRoutes`, driving, no traffic), asking for the distance and duration only, by place
-  name ("Kandy, Sri Lanka"; "Airport" is sent as Bandaranaike International Airport). Its own key, `GOOGLE_ROUTES_API_KEY`, kept apart
+  name ("Kandy, Sri Lanka"; "Airport" is sent as Bandaranaike International Airport). Its own key (Settings > Google services, stored encrypted per ADR 0010; `GOOGLE_ROUTES_API_KEY` is the fallback), kept apart
   from the Places key so each can be restricted, limited and rotated alone. `GOOGLE_ROUTES_BASE_URL` exists for tests.
 - **A suggestion, never a source of truth.** A "Find live" button shows Google's figure beside the stored one; it is used only when
   the person presses Use, which puts it in the distance field (the wizard's drive rows, or a row of the costing sheet) where they can
@@ -21,7 +21,7 @@ turn them on and off.
   memory or the database.
 - **A per-person limit**: 30 lookups in ten minutes, so a stuck button cannot run up the bill.
 - **Planners only** (`quotation_create_access`: Agents, and Managers in the wizard or the costing sheet).
-- **A switch for Head Office**: Settings > System > "Live distances from Google for planners" (`system.live_distances_enabled`, on by
+- **A switch for Head Office**: Settings > Google services > "Live distances from Google for planners" (`system.live_distances_enabled`, on by
   default). Off, the buttons disappear and the action refuses, whatever the key. The feature is on only when the switch is on **and**
   the key is set.
 

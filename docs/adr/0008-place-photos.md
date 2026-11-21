@@ -19,7 +19,7 @@ later (Phase 6).
   key stays on the server. The image route accepts only a reference of the form `places/<id>/photos/<id>` (no address of
   its own, so it cannot be used to fetch anything else) and only an `image/*` answer, sent on with `nosniff` and a locked-down
   content-security policy.
-- **A switch for Head Office**: Settings > System > "Photos of hotels and attractions for Agents" (`system.place_photos_enabled`, on by
+- **A switch for Head Office**: Settings > Google services > "Photos of hotels and attractions for Agents" (`system.place_photos_enabled`, on by
   default). Off, the button disappears and both routes refuse at once, whatever the key. The feature is on only when the switch is
   on **and** the key is set.
 - **Agents only** (`place_photos_view_access`, migration 0009: Agent, and Head Office which holds every permission). The page leaves
@@ -33,7 +33,7 @@ later (Phase 6).
 ## Trade-offs
 
 - It costs money per lookup (a Text Search with photos, then one Photo request per picture shown) and needs a billing account
-  and an API key; set a quota and an alert. Off until `GOOGLE_PLACES_API_KEY` is set. `GOOGLE_PLACES_BASE_URL` exists for tests.
+  and an API key; set a quota and an alert. Off until a Places API key is set, in Settings > Google services (stored encrypted, ADR 0010) or, as a fallback, in `GOOGLE_PLACES_API_KEY`. `GOOGLE_PLACES_BASE_URL` exists for tests.
 - Pictures are Google's, so we cannot put them on a printed itinerary or voucher without a licence for that use; Phase 6 should use
   the hotels' own photos (Head Office uploads) for documents, and Google's only on screen.
 - A small hotel or a site with an unusual name may match nothing; then there is no button, by design.

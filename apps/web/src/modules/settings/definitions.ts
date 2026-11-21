@@ -2,7 +2,9 @@
  * Every configurable business rule that Head Office may change without a release (FRS NFR-1), declared once.
  * The admin screen is generated from this list; other modules read values by key with getSetting().
  *
- * Secrets (API keys, the Google service account) are NOT settings: they live in environment variables.
+ * Secrets: the Google service account and the master key stay in environment variables. Third-party API keys Head Office
+ * manages (type "secret") are settings too, but write-only and stored encrypted (ADR 0010); the environment variable named in
+ * `env` is only a fallback for them.
  * Money is held as integer US cents (type "money_usd"). Seasons and per-property rules are master data, not settings.
  */
 
@@ -17,9 +19,11 @@ export type SettingType =
   | "percent"
   | "money_usd"
   | "boolean"
-  | "select";
+  | "select"
+  /** A write-only API key: stored encrypted, never shown again, never audited by value (see secrets.ts). */
+  | "secret";
 
-export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "notifications" | "access" | "system";
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "google" | "notifications" | "access" | "system";
 
 export type SettingDefinition = {
   readonly key: string;
@@ -35,15 +39,19 @@ export type SettingDefinition = {
   readonly max?: number;
   readonly maxLength?: number;
   readonly unit?: string;
+  /** For a secret: the environment variable used when nothing is saved here. */
+  readonly env?: string;
   readonly options?: readonly { readonly value: string; readonly label: string }[];
 };
 
-export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; description: string }[] = [
+/** `adminOnly` groups are for the Head Office administrator role itself, even if another role is later given settings access. */
+export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; description: string; adminOnly?: boolean }[] = [
   { id: "company", label: "Company profile", description: "Shown on vouchers, invoices and emails (FR-12.4)." },
   { id: "pricing", label: "Pricing", description: "Rates and rules the quotation engine applies (FR-4.7, FR-5.5, FR-7.3, FR-9.1, FR-10)." },
   { id: "quotation", label: "Quotations", description: "What every quotation states (FR-9.4)." },
   { id: "invoice", label: "Invoices", description: "Invoice numbering (FR-12.4)." },
   { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
+  { id: "google", label: "Google services", description: "Photos of hotels and attractions, and live road distances. Each has a switch and its own API key; the key is write-only and stored encrypted. Administrators only." , adminOnly: true },
   { id: "notifications", label: "Notifications", description: "Email sender details and switches (FR-13)." },
   { id: "access", label: "Sign-in and access", description: "Registration and session rules." },
   { id: "system", label: "System", description: "Switches for the whole system." },
@@ -99,10 +107,14 @@ export const SETTING_DEFINITIONS = [
   { key: "auth.session_idle_hours", group: "access", label: "Sign out after inactivity", type: "integer", default: 12, required: true, min: 1, max: 72, unit: "hours" },
   { key: "auth.password_min_length", group: "access", label: "Minimum password length", type: "integer", default: 10, required: true, min: 8, max: 64, unit: "characters" },
 
+  // ---- Google services
+  { key: "system.place_photos_enabled", group: "google", label: "Photos of hotels and attractions for Agents", type: "boolean", default: true, help: "Shows a Photos button beside a chosen hotel or attraction, with pictures looked up on Google and never stored (ADR 0008). It also needs the Places API key below; turn this off to stop it at once, whatever the key." },
+  { key: "google.places_api_key", group: "google", label: "Places API key (photos)", type: "secret", default: "", env: "GOOGLE_PLACES_API_KEY", maxLength: 256, help: "From Google Cloud, with the Places API (New) enabled. Restrict it to that API. Write-only: once saved it is never shown again, only its last four characters." },
+  { key: "system.live_distances_enabled", group: "google", label: "Live distances from Google for planners", type: "boolean", default: true, help: "Shows a \"Find live\" button beside a distance, which asks Google for the road distance between two places as a suggestion (never saved by itself, never changes a price on its own). It also needs the Routes API key below; turn this off to stop it at once, whatever the key. Each press is one billed request." },
+  { key: "google.routes_api_key", group: "google", label: "Routes API key (live distances)", type: "secret", default: "", env: "GOOGLE_ROUTES_API_KEY", maxLength: 256, help: "From Google Cloud, with the Routes API enabled. Use a separate key from the Places one so each can be restricted and limited alone, or paste the same key in both." },
+
   // ---- System
   { key: "system.demo_data_visible", group: "system", label: "Show demo data", type: "boolean", default: true, help: "Demo rates and records are flagged DEMO. Turn off before go-live." },
-  { key: "system.place_photos_enabled", group: "system", label: "Photos of hotels and attractions for Agents", type: "boolean", default: true, help: "Shows a Photos button beside a chosen hotel or attraction, with pictures looked up on Google and never stored (ADR 0008). It also needs the GOOGLE_PLACES_API_KEY environment variable; turn this off to stop it at once, whatever the key." },
-  { key: "system.live_distances_enabled", group: "system", label: "Live distances from Google for planners", type: "boolean", default: true, help: "Shows a \"Find live\" button beside a distance, which asks Google for the road distance between two places as a suggestion (never saved by itself, never changes a price on its own). It also needs the GOOGLE_ROUTES_API_KEY environment variable; turn this off to stop it at once, whatever the key. Each press is one billed request." },
 ] as const satisfies readonly SettingDefinition[];
 
 export type SettingKey = (typeof SETTING_DEFINITIONS)[number]["key"];
@@ -121,6 +133,8 @@ type ValueByType = {
   money_usd: number;
   boolean: boolean;
   select: string;
+  /** getSecret() reads these; getSetting() refuses them. */
+  secret: string;
 };
 
 /** The TypeScript type of a setting's value, from its declared type: getSetting("pricing.usd_to_lkr") is a number. */
@@ -130,4 +144,9 @@ const BY_KEY: ReadonlyMap<string, SettingDefinition> = new Map(SETTING_DEFINITIO
 
 export function findDefinition(key: string): SettingDefinition | undefined {
   return BY_KEY.get(key);
+}
+
+/** True for a group only the administrator role may open or change (the Google API keys). */
+export function groupIsAdminOnly(group: SettingGroupId | undefined): boolean {
+  return SETTING_GROUPS.some((g) => g.id === group && g.adminOnly === true);
 }

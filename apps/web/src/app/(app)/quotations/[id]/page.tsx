@@ -95,12 +95,6 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         {q.shownStatus === "EXPIRED" ? <Alert tone="error">This quotation was valid until {q.validUntil ? shortDate(q.validUntil) : "a date that has passed"} and has expired. Copy it into a new Draft to quote again at today&apos;s prices.</Alert> : null}
         {q.status === "CANCELLED" ? <Alert tone="error">This quotation was cancelled.</Alert> : null}
 
-        {showIssues ? (
-          <Card title={errors.length ? "To fix before this can be sent" : "Worth a look"}>
-            <IssueList issues={priced.issues} id={id} />
-          </Card>
-        ) : null}
-
         <Card title="The trip">
           <KeyValue
             items={[
@@ -194,6 +188,13 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
             </form>
           ) : null}
         </Card>
+
+        {/* Last on the page, so the red items are not the first thing seen. */}
+        {showIssues ? (
+          <Card title={errors.length ? "To fix before this can be sent" : "Worth a look"}>
+            <IssueList issues={priced.issues} id={id} />
+          </Card>
+        ) : null}
       </div>
     </>
   );

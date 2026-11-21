@@ -69,7 +69,7 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
             ) : (
               <p className="text-sm text-muted">No review is needed. Finalize it once the client accepts: the itinerary and price are then locked. You can also send it to your Manager if you want a second look.</p>
             )}
-            {!quotation.priced.complete ? <Alert tone="error">Fix the items listed above first. You can leave now and carry on later from your dashboard: the Draft is saved.</Alert> : null}
+            {!quotation.priced.complete ? <Alert tone="error">Fix the items listed at the bottom of this page first. You can leave now and carry on later from your dashboard: the Draft is saved.</Alert> : null}
             <div className="flex flex-wrap items-start gap-4">
               <ActionForm action={submitAction} className="flex flex-col gap-2">
                 <input type="hidden" name="quotationId" value={quotation.id} />
