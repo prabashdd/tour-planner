@@ -60,6 +60,8 @@ cd apps/web
 npm run dev            # http://localhost:3000
 npm run ci             # lint + typecheck + module boundaries + tests (the tests need Postgres: see docs/local-dev.md)
 npm run seed:dev       # local demo accounts: admin, manager, agent, pending.agent (APP_ENV=local only)
+npm run etl:legacy     # copy the old tour-management database into masterdata (read-only on the source, repeatable)
+npm run seed:demo      # invented hotels, fees, promotions flagged DEMO (never in production)
 npm run admin:create   # first Head Office user of an environment (reads the ADMIN_* variables)
 npm run build
 npm run db:generate    # new migration from schema.ts changes

@@ -1,0 +1,338 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetDatabase } from "@/test/db";
+import { isDomainError } from "@/modules/shared";
+import { auditLog, getDb } from "@/modules/shared/server";
+import { saveSettings } from "@/modules/settings/server";
+import {
+  activePromotions,
+  distanceKm,
+  findRate,
+  guideAccommodationRate,
+  priceAttraction,
+  priceRoom,
+  restaurantsOpen,
+  seasonFor,
+  seedDemoData,
+  setRate,
+  suggestProperties,
+  vehicleFor,
+  vehicleRatePerKm,
+} from "./server";
+import * as t from "./schema";
+
+const ACTOR = "11111111-1111-1111-1111-111111111111";
+
+async function fails(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (isDomainError(error)) return error;
+    throw error;
+  }
+  throw new Error("expected the call to fail");
+}
+
+type World = Awaited<ReturnType<typeof buildWorld>>;
+
+/** A small, hand-made master data set: two destinations, three seasons, vehicles, one hotel with two contracts. */
+async function buildWorld() {
+  const db = getDb();
+  const [kandy, sigiriya] = await db
+    .insert(t.destination)
+    .values([{ name: "Kandy" }, { name: "Sigiriya" }])
+    .returning();
+  const seasons = await db
+    .insert(t.season)
+    .values([
+      { code: "SUMMER", name: "Summer", startMd: "04-01", endMd: "10-31" },
+      { code: "WINTER", name: "Winter", startMd: "11-01", endMd: "03-31" },
+      { code: "STANDARD", name: "Standard" },
+    ])
+    .returning();
+  const season = Object.fromEntries(seasons.map((s) => [s.code, s]));
+  await db.insert(t.nationality).values([
+    { code: "GB", name: "United Kingdom", feeClass: "FOREIGN" },
+    { code: "RU", name: "Russia", feeClass: "FOREIGN", market: "RUSSIA_CIS" },
+    { code: "LK", name: "Sri Lanka", feeClass: "LOCAL" },
+  ]);
+  const types = await db
+    .insert(t.vehicleType)
+    .values([
+      { name: "Car", minCapacity: 1, maxCapacity: 2, guideRule: "OPTIONAL", sort: 1 },
+      { name: "Van", minCapacity: 3, maxCapacity: 9, guideRule: "OPTIONAL", sort: 2 },
+      { name: "Mini Coach", minCapacity: 9, maxCapacity: 14, guideRule: "NATIONAL_COMPULSORY", sort: 3 },
+    ])
+    .returning();
+  const [diet] = await db.insert(t.dietaryCategory).values([{ name: "Vegetarian" }, { name: "Halal" }]).returning();
+
+  const [hotel] = await db
+    .insert(t.property)
+    .values({ name: "Hill Hotel", destinationId: kandy!.id, starRating: 4, rated: true, babyCot: "COMPLIMENTARY", source: "MANUAL" })
+    .returning();
+  await db.insert(t.property).values({ name: "Shell Hotel", destinationId: kandy!.id, rated: false });
+  const [room] = await db
+    .insert(t.propertyRoom)
+    .values({ propertyId: hotel!.id, name: "Deluxe", pricingUnit: "ROOM", maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 })
+    .returning();
+  await db.insert(t.propertyDietary).values({ propertyId: hotel!.id, dietaryId: diet!.id, onRequest: false });
+  await db.insert(t.propertyChildRule).values({ propertyId: hotel!.id, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE" });
+
+  async function contract(name: string, market: string | null, currency: "USD" | "LKR", dbl: string, status = "ACTIVE") {
+    const [c] = await db
+      .insert(t.rateContract)
+      .values({ propertyId: hotel!.id, externalKey: `hill hotel|${name.toLowerCase()}`, name, market, currency, status, validFrom: "2026-11-01", validTo: "2027-10-31", taxIncluded: true, serviceChargeIncluded: false })
+      .returning();
+    const [p] = await db.insert(t.ratePeriod).values({ contractId: c!.id, label: "All year", validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
+    await db.insert(t.roomRate).values([
+      { periodId: p!.id, roomId: room!.id, mealPlan: "BB", occupancy: "DBL", amount: dbl },
+      { periodId: p!.id, roomId: room!.id, mealPlan: "BB", occupancy: "SGL", amount: "100.00" },
+    ]);
+    await db.insert(t.rateChildPolicy).values({ contractId: c!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
+    return c!;
+  }
+  const general = await contract("General 2026/27", null, "USD", "200.00");
+  const russia = await contract("Russia and CIS 2027", "RUSSIA_CIS", "USD", "170.00");
+  const draft = await contract("Draft offer", null, "USD", "10.00", "DRAFT");
+  return { db, kandy: kandy!, sigiriya: sigiriya!, season, types, diet: diet!, hotel: hotel!, room: room!, general, russia, draft };
+}
+
+let w: World;
+beforeEach(async () => {
+  await resetDatabase();
+  w = await buildWorld();
+});
+
+describe("seasons", () => {
+  it("finds the season for a date, wrapping the new year, and falls back to STANDARD", async () => {
+    expect((await seasonFor("2026-12-25")).code).toBe("WINTER");
+    expect((await seasonFor("2027-02-10")).code).toBe("WINTER");
+    expect((await seasonFor("2027-07-04")).code).toBe("SUMMER");
+    expect((await seasonFor("2027-04-01")).code).toBe("SUMMER");
+    expect((await seasonFor("2027-03-31")).code).toBe("WINTER");
+    await w.db.update(t.season).set({ startMd: null, endMd: null }).where(eq(t.season.code, "SUMMER"));
+    expect((await seasonFor("2027-07-04")).code).toBe("STANDARD");
+  });
+
+  it("rejects a malformed date", async () => {
+    expect((await fails(seasonFor("31/01/2027"))).code).toBe("invalid_date");
+  });
+});
+
+describe("generic rates", () => {
+  it("prefers the specific row, respects dates, and closes the old row on a new value", async () => {
+    const car = w.types[0]!;
+    await setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: car.id, seasonId: w.season.STANDARD!.id, amount: "70.00", currency: "LKR", effectiveFrom: "2026-01-01" });
+    await setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: car.id, seasonId: w.season.SUMMER!.id, amount: "90.00", currency: "LKR", effectiveFrom: "2026-01-01" });
+    // Summer day: the summer row; winter day: the standard fallback
+    expect((await vehicleRatePerKm(car.id, "2027-07-01"))?.cents).toBe(9000);
+    expect((await vehicleRatePerKm(car.id, "2027-01-01"))?.cents).toBe(7000);
+
+    await setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: car.id, seasonId: w.season.SUMMER!.id, amount: "95.50", currency: "LKR", effectiveFrom: "2027-06-01" });
+    expect((await vehicleRatePerKm(car.id, "2027-05-31"))?.cents).toBe(9000);
+    expect((await vehicleRatePerKm(car.id, "2027-06-01"))?.cents).toBe(9550);
+    const rows = await w.db.select().from(t.rate).where(eq(t.rate.seasonId, w.season.SUMMER!.id));
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.amount === "90.00")?.effectiveTo).toBe("2027-05-31");
+    expect(await w.db.select().from(auditLog).where(eq(auditLog.action, "masterdata.rate_set"))).toHaveLength(3);
+  });
+
+  it("refuses a new value that does not start after the current one, and bad amounts", async () => {
+    const key = { family: "TUK_TUK", subjectId: 1, currency: "LKR", effectiveFrom: "2027-01-01" } as const;
+    await setRate(ACTOR, { ...key, amount: "1500" });
+    expect((await fails(setRate(ACTOR, { ...key, amount: "1600" }))).code).toBe("start_not_after");
+    expect((await fails(setRate(ACTOR, { ...key, amount: "abc", effectiveFrom: "2027-02-01" }))).code).toBe("invalid_amount");
+    expect((await fails(setRate(ACTOR, { ...key, amount: "-5", effectiveFrom: "2027-02-01" }))).code).toBe("invalid_amount");
+  });
+
+  it("matches a fee class first and falls back to all", async () => {
+    const base = { family: "MISC_COST", subjectId: 7, currency: "USD", effectiveFrom: "2026-01-01" } as const;
+    await setRate(ACTOR, { ...base, amount: "5.00" });
+    await setRate(ACTOR, { ...base, feeClass: "FOREIGN", amount: "20.00" });
+    expect((await findRate({ family: "MISC_COST", subjectId: 7, feeClass: "FOREIGN" }, "2027-01-01"))?.cents).toBe(2000);
+    expect((await findRate({ family: "MISC_COST", subjectId: 7, feeClass: "LOCAL" }, "2027-01-01"))?.cents).toBe(500);
+    expect(await findRate({ family: "MISC_COST", subjectId: 8 }, "2027-01-01")).toBeNull();
+  });
+
+  it("hides DEMO rows when Show demo data is switched off", async () => {
+    await setRate(ACTOR, { family: "PER_KM_DEFAULT", amount: "80", currency: "LKR", effectiveFrom: "2026-01-01" }, "DEMO");
+    expect((await findRate({ family: "PER_KM_DEFAULT" }, "2027-01-01"))?.cents).toBe(8000);
+    await saveSettings(ACTOR, [{ key: "system.demo_data_visible", value: false, version: 0 }]);
+    expect(await findRate({ family: "PER_KM_DEFAULT" }, "2027-01-01")).toBeNull();
+  });
+
+  it("finds the guide accommodation rate for a destination, else the all-destination rate", async () => {
+    await setRate(ACTOR, { family: "GUIDE_ACCOMMODATION", seasonId: w.season.STANDARD!.id, amount: "4500", currency: "LKR", effectiveFrom: "2026-01-01" });
+    await setRate(ACTOR, { family: "GUIDE_ACCOMMODATION", subjectId: w.kandy.id, seasonId: w.season.STANDARD!.id, amount: "6000", currency: "LKR", effectiveFrom: "2026-01-01" });
+    expect((await guideAccommodationRate(w.kandy.id, "2027-01-01"))?.cents).toBe(600000);
+    expect((await guideAccommodationRate(w.sigiriya.id, "2027-01-01"))?.cents).toBe(450000);
+  });
+});
+
+describe("vehicles and distances", () => {
+  it("picks the smallest vehicle that seats everyone", async () => {
+    expect((await vehicleFor(2))?.name).toBe("Car");
+    expect((await vehicleFor(3))?.name).toBe("Van");
+    expect((await vehicleFor(10))).toMatchObject({ name: "Mini Coach", guideRule: "NATIONAL_COMPULSORY" });
+    expect(await vehicleFor(40)).toBeNull();
+    expect((await fails(vehicleFor(0))).code).toBe("invalid_seats");
+  });
+
+  it("prefers hand-entered road distances, works both ways and ignores suspect rows", async () => {
+    await w.db.insert(t.locationDistance).values([
+      { fromId: w.kandy.id, toId: w.sigiriya.id, routeType: "OSM", distanceKm: "90.0", durationMinutes: 150 },
+      { fromId: w.sigiriya.id, toId: w.kandy.id, routeType: "ROAD", distanceKm: "95.0", durationMinutes: 170 },
+      { fromId: w.kandy.id, toId: w.sigiriya.id, routeType: "ROAD", distanceKm: "0", suspect: true },
+    ]);
+    expect(await distanceKm(w.kandy.id, w.sigiriya.id)).toMatchObject({ km: 95, routeType: "ROAD" });
+    expect(await distanceKm(w.sigiriya.id, w.kandy.id)).toMatchObject({ km: 95 });
+    expect(await distanceKm(w.kandy.id, w.kandy.id)).toMatchObject({ km: 0 });
+    await w.db.delete(t.locationDistance).where(eq(t.locationDistance.routeType, "ROAD"));
+    expect(await distanceKm(w.kandy.id, w.sigiriya.id)).toMatchObject({ km: 90, routeType: "OSM" });
+  });
+});
+
+describe("hotels", () => {
+  const stay = { checkIn: "2027-01-10", nights: 3, mealPlan: "BB", adults: 2 };
+
+  it("uses the general contract, ignores drafts, and reports the tax flags", async () => {
+    const p = await priceRoom(w.room.id, stay);
+    expect(p.ok).toBe(true);
+    if (!p.ok) return;
+    expect(p.contract.name).toBe("General 2026/27");
+    expect(p.total).toEqual({ cents: 60000, currency: "USD" });
+    expect(p.contract).toMatchObject({ taxIncluded: true, serviceChargeIncluded: false });
+  });
+
+  it("uses the market contract for that market's guests", async () => {
+    const p = await priceRoom(w.room.id, { ...stay, nationality: "RU" });
+    expect(p.ok && p.contract.name).toBe("Russia and CIS 2027");
+    expect(p.ok && p.total.cents).toBe(51000);
+    const uk = await priceRoom(w.room.id, { ...stay, nationality: "GB" });
+    expect(uk.ok && uk.total.cents).toBe(60000);
+  });
+
+  it("explains a child's charge and fails outside every contract", async () => {
+    const p = await priceRoom(w.room.id, { ...stay, childAges: [8] });
+    expect(p.ok).toBe(true);
+    if (p.ok) {
+      expect(p.explain.join(" ")).toContain("50%");
+      expect(p.total.cents).toBe(60000 + 3 * 5000);
+    }
+    const late = await priceRoom(w.room.id, { ...stay, checkIn: "2028-02-01" });
+    expect(late).toMatchObject({ ok: false });
+  });
+
+  it("converts a rupee contract to dollars with the Head Office rate", async () => {
+    await w.db.update(t.rateContract).set({ currency: "LKR" }).where(eq(t.rateContract.id, w.general.id));
+    await w.db.update(t.roomRate).set({ amount: "66600.00" }).where(eq(t.roomRate.occupancy, "DBL"));
+    await saveSettings(ACTOR, [{ key: "pricing.usd_to_lkr", value: 333, version: 0 }]);
+    const p = await priceRoom(w.room.id, stay);
+    expect(p.ok && p.total).toEqual({ cents: 66600 * 3 * 100, currency: "LKR" });
+    expect(p.ok && p.totalUsdCents).toBe(200 * 3 * 100);
+  });
+
+  it("suggests only rated properties with a priceable room, cheapest first, with dietary suitability", async () => {
+    const r = await suggestProperties({ destinationId: w.kandy.id, ...stay, dietaryIds: [w.diet.id] });
+    expect(r.suggestions.map((s) => s.name)).toEqual(["Hill Hotel"]);
+    const hit = r.suggestions[0]!;
+    expect(hit.cheapest.totalUsdCents).toBe(60000);
+    expect(hit.dietary).toEqual({ suitable: true, onRequest: [], missing: [] });
+
+    const halal = await suggestProperties({ destinationId: w.kandy.id, ...stay, dietaryIds: [w.diet.id + 1] });
+    expect(halal.suggestions[0]!.dietary.suitable).toBe(false);
+
+    const none = await suggestProperties({ destinationId: w.kandy.id, ...stay, checkIn: "2029-01-01" });
+    expect(none.suggestions).toHaveLength(0);
+    expect(none.excluded[0]!.name).toBe("Hill Hotel");
+
+    const other = await suggestProperties({ destinationId: w.sigiriya.id, ...stay });
+    expect(other.suggestions).toHaveLength(0);
+  });
+
+  it("splits four adults across two rooms", async () => {
+    await w.db.update(t.roomRate).set({ amount: "100.00" }).where(eq(t.roomRate.occupancy, "SGL"));
+    const r = await suggestProperties({ destinationId: w.kandy.id, ...stay, adults: 4 });
+    expect(r.suggestions[0]!.cheapest.rooms).toHaveLength(2);
+    expect(r.suggestions[0]!.cheapest.totalUsdCents).toBe(2 * 60000);
+  });
+});
+
+describe("attractions, promotions, restaurants", () => {
+  it("prices a safari as tickets plus enough jeeps, and a plain site with the guide fee", async () => {
+    const [safari, temple] = await w.db
+      .insert(t.attraction)
+      .values([
+        { destinationId: w.sigiriya.id, name: "Safari", isSafari: true, jeepCapacity: 6 },
+        { destinationId: w.sigiriya.id, name: "Rock", pricingMethod: "PER_PERSON" },
+      ])
+      .returning();
+    const base = { currency: "USD", effectiveFrom: "2026-01-01" } as const;
+    await setRate(ACTOR, { ...base, family: "ATTRACTION", subjectId: safari!.id, kind: "GUEST_ENTRY_FEE", amount: "20" });
+    await setRate(ACTOR, { ...base, family: "ATTRACTION", subjectId: safari!.id, kind: "JEEP_RATE", amount: "55" });
+    await setRate(ACTOR, { ...base, family: "ATTRACTION", subjectId: temple!.id, kind: "GUEST_ENTRY_FEE", feeClass: "FOREIGN", amount: "30" });
+    await setRate(ACTOR, { ...base, family: "ATTRACTION", subjectId: temple!.id, kind: "GUIDE_ENTRY_FEE", amount: "5" });
+
+    const s = await priceAttraction({ attractionId: safari!.id, feeClass: "FOREIGN", adults: 7, children: 0, withGuide: false, at: "2027-01-01" });
+    expect(s.ok).toBe(true);
+    if (s.ok) {
+      expect(s.lines.map((l) => [l.quantity, l.total.cents, l.taxable])).toEqual([[7, 14000, true], [2, 11000, false]]);
+    }
+
+    const r = await priceAttraction({ attractionId: temple!.id, feeClass: "FOREIGN", adults: 2, children: 1, withGuide: true, at: "2027-01-01" });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.lines.map((l) => [l.label, l.total.cents, l.taxable])).toEqual([["Rock: entry fee", 9000, true], ["Rock: guide entry fee", 500, false]]);
+      expect(r.notes[0]).toContain("standard rate");
+    }
+    const missing = await priceAttraction({ attractionId: temple!.id, feeClass: "LOCAL", adults: 1, children: 0, withGuide: false, at: "2027-01-01" });
+    expect(missing).toEqual({ ok: false, reason: "No entry fee for Rock." });
+  });
+
+  it("returns promotions in force for the group, season and destination", async () => {
+    const [p] = await w.db.insert(t.promotion).values({ name: "Early bird", type: "PERCENTAGE", validFrom: "2026-11-01", validTo: "2027-03-31", minGroupSize: 2 }).returning();
+    await setRate(ACTOR, { family: "PROMOTION_VALUE", subjectId: p!.id, amount: "5", currency: "PERCENT", effectiveFrom: "2026-01-01" });
+    expect(await activePromotions({ groupSize: 4, at: "2027-01-01" })).toHaveLength(1);
+    expect(await activePromotions({ groupSize: 1, at: "2027-01-01" })).toHaveLength(0);
+    expect(await activePromotions({ groupSize: 4, at: "2027-06-01" })).toHaveLength(0);
+  });
+
+  it("leaves out restaurants closed on that weekday or missing a dietary need", async () => {
+    const [open, closed] = await w.db
+      .insert(t.restaurant)
+      .values([{ destinationId: w.kandy.id, name: "Open" }, { destinationId: w.kandy.id, name: "Mondays off" }])
+      .returning();
+    await w.db.insert(t.restaurantClosedDay).values({ restaurantId: closed!.id, dayOfWeek: 1 });
+    await w.db.insert(t.restaurantDietary).values({ restaurantId: open!.id, dietaryId: w.diet.id });
+    // 2027-01-04 is a Monday
+    expect((await restaurantsOpen(w.kandy.id, "2027-01-04")).map((r) => r.name)).toEqual(["Open"]);
+    expect((await restaurantsOpen(w.kandy.id, "2027-01-05")).map((r) => r.name).sort()).toEqual(["Mondays off", "Open"]);
+    expect((await restaurantsOpen(w.kandy.id, "2027-01-05", [w.diet.id])).map((r) => r.name)).toEqual(["Open"]);
+  });
+});
+
+describe("demo data", () => {
+  it("loads, can be loaded again without duplicates, and lets hotels be suggested", async () => {
+    const [colombo] = await w.db.insert(t.destination).values({ name: "Colombo" }).returning();
+    await w.db.insert(t.propertyType).values({ name: "Hotel" });
+    const first = await seedDemoData();
+    const second = await seedDemoData();
+    expect(second).toEqual(first);
+    expect(first.hotels).toBeGreaterThanOrEqual(1);
+    const hotels = await w.db.select().from(t.property).where(eq(t.property.source, "DEMO"));
+    expect(hotels).toHaveLength(first.hotels!);
+
+    const r = await suggestProperties({ destinationId: colombo!.id, checkIn: "2027-02-01", nights: 2, mealPlan: "HB", adults: 2, childAges: [7] });
+    expect(r.suggestions.map((s) => s.name)).toContain("Demo Colombo Harbour Hotel");
+    expect(r.suggestions[0]!.demo).toBe(true);
+
+    // The New Year minimum stay is reported, the gala dinner added, and a rupee hotel converts.
+    const ny = await suggestProperties({ destinationId: colombo!.id, checkIn: "2026-12-30", nights: 2, mealPlan: "BB", adults: 2 });
+    const room = ny.suggestions[0]!.cheapest.rooms[0]!.price;
+    expect(room.restrictions[0]).toContain("minimum 3 nights");
+    expect(room.lines.some((l) => l.label.includes("New Year"))).toBe(true);
+
+    await saveSettings(ACTOR, [{ key: "system.demo_data_visible", value: false, version: 0 }]);
+    expect((await suggestProperties({ destinationId: colombo!.id, checkIn: "2027-02-01", nights: 2, mealPlan: "HB", adults: 2 })).suggestions).toHaveLength(0);
+  });
+});

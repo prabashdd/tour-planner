@@ -40,6 +40,6 @@ npm run build
 
 ## Status
 
-Phase 0 (foundations) and Phase 1 (identity and settings) are done: sign-in, registration with Head Office verification, password
+Phases 0 to 2 are done (foundations, identity and settings, master data with the Google Sheet rate sync). Phase 1: sign-in, registration with Head Office verification, password
 reset, roles and permissions, users and companies administration, and the Settings framework, with 100+ automated tests.
-Deploy and preview workflows are untested until the Vercel project exists. Next: Phase 2 (master data).
+Deploy and preview workflows are untested until the Vercel project exists. Next: Phase 3 (quotation).

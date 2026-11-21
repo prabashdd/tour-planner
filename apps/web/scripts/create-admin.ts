@@ -32,7 +32,13 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
+main().catch(async (error) => {
+  const { isDomainError } = await import("@/modules/shared");
+  if (isDomainError(error) && error.fieldErrors) {
+    console.error(error.message);
+    for (const [field, message] of Object.entries(error.fieldErrors)) console.error(`  ${field}: ${message}`);
+  } else {
+    console.error(error instanceof Error ? error.message : error);
+  }
   process.exit(1);
 });

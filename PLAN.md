@@ -91,7 +91,7 @@ The old service had CRUD for ~40 tables. The new `masterdata` module is built ba
   3. **Scope:** hotels first. Other families (per-km, attraction fees, misc costs, tuk-tuk, packages, promotions, guide accommodation) become extra tabs on the same mechanism later.
   4. **Sync behaviour:** new and changed rows that pass validation are applied automatically (close-and-open); the diff is shown afterward. Rows that disappear from the sheet are only flagged, never auto-ended. Rows with errors are reported by sheet row and skipped.
   5. **Tax and service charge:** stored as a flag per contract (tax included, service charge included) and shown on the quotation.
-- **Sheet layout:** tabs `Contracts`, `Periods`, `Rates`, `Supplements`, `Child policy`, `Cancellation & stay`, `Notes` (the same shape as `Rate_Sheets_Review.xlsx`, which already carries a Checked / Comment column pair for staff review). Template to be produced in Phase 2.
+- **Sheet layout:** tabs `Contracts`, `Periods`, `Rates`, `Supplements`, `Child policy`, `Cancellation & stay`, `Notes` (the same shape as `Rate_Sheets_Review.xlsx`, which already carries a Checked / Comment column pair for staff review). Template: `docs/Rate-Sheet-Template.xlsx` (a Rooms tab was added).
 - **Settings page** (typed, validated, audited, optimistic-locked, per-field errors, as in Oud): company profile and letterhead, USD/LKR rate, tax % (18), outside-meal km (15) and per-km rate, markup threshold (8%) and default markup, quotation validity and payment terms, invoice numbering, season date ranges, review-required per team, sheet sync config, notification settings, demo-data switch. Secrets are not editable in the UI.
 
 ## 6. Environments, CI/CD, GitHub workflows
@@ -133,7 +133,7 @@ AWS figures are from your `Serene_Travels_AWS_Hosting_Plan.pdf` (six Java proces
 |---|---|
 | 0 | **DONE 2026-11-21**: repo, Next.js 16 + Tailwind brand tokens (light/dark), Drizzle + `shared.audit_log` migration, module skeleton with enforced boundaries, money helpers with tests, env validation, `/api/health`, CI / deploy / preview / security workflows (deploy and preview untested until Vercel exists), ADRs 0001-0004 |
 | 1 | **DONE 2026-11-21**: identity (register, sign-in, forgot/reset, roles, permissions, teams, companies, admin screens, same rules as the old user-service) and the Settings framework (typed, validated, audited, optimistic-locked, generated screen); 102 automated tests |
-| 2 | masterdata: schema, ETL from `tour-management`, demo data, read facade, Head Office screens, Google Sheet sync |
+| 2 | **DONE 2026-11-21**: masterdata schema, repeatable read-only ETL from `tour-management`, demo data, read facade (hotel pricing with child rules, vehicles, distances, attractions, promotions...), Head Office screens, Google Sheet rate sync (parse / plan / apply, nightly cron, run history) and the sheet template (`docs/Rate-Sheet-Template.xlsx`); 161 automated tests. ADR 0005. Not yet exercised against a real Google Sheet (needs the service account) |
 | 3 | quotation: pricing engine (unit-tested against FRS rules), Plan Tour wizard, running cost, drafts, review workflow, misc costs, promotions |
 | 4 | notification: outbox, in-app + email, notification log, Agent notified at Finalized |
 | 5 | booking: conversion + availability, voucher + invoice PDFs, client link, My Packages, Info, dashboard + reports |

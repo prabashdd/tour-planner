@@ -1,0 +1,685 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgSchema,
+  primaryKey,
+  serial,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const masterdataSchema = pgSchema("masterdata");
+
+/** Where a row came from. DEMO rows are hidden when Settings > "Show demo data" is off and are replaced by real data. */
+export const SOURCES = ["LEGACY", "SHEET", "MANUAL", "DEMO"] as const;
+export type Source = (typeof SOURCES)[number];
+const source = () => text("source").notNull().default("MANUAL");
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Reference data
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const destination = masterdataSchema.table("destination", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  region: text("region"),
+  country: text("country").notNull().default("Sri Lanka"),
+  active: boolean("active").notNull().default(true),
+  legacyId: integer("legacy_id").unique(),
+});
+
+/**
+ * Season date ranges recur every year (FR-9.x: configurable, not hard-coded). start_md / end_md are "MM-DD"; a range
+ * may wrap the new year (Winter 11-01 .. 03-31). The STANDARD season has no range: it is the all-year fallback.
+ */
+export const season = masterdataSchema.table("season", {
+  id: serial("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  startMd: text("start_md"),
+  endMd: text("end_md"),
+  legacyId: integer("legacy_id").unique(),
+});
+
+/** Nationality drives nationality-based pricing (FR-2.2). fee_class groups nationalities that share attraction fees. */
+export const nationality = masterdataSchema.table(
+  "nationality",
+  {
+    code: text("code").primaryKey(),
+    name: text("name").notNull(),
+    feeClass: text("fee_class").notNull().default("FOREIGN"),
+    /** Hotel contract "market" this nationality belongs to (for example RUSSIA_CIS); null = the general market. */
+    market: text("market"),
+    active: boolean("active").notNull().default(true),
+    source: source(),
+  },
+  (t) => [check("nationality_fee_class", sql`${t.feeClass} in ('LOCAL', 'SAARC', 'FOREIGN')`)],
+);
+
+export const mealPlan = masterdataSchema.table("meal_plan", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),
+  sort: smallint("sort").notNull().default(0),
+});
+
+export const dietaryCategory = masterdataSchema.table("dietary_category", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+});
+
+export const propertyType = masterdataSchema.table("property_type", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+});
+
+export const roomCategory = masterdataSchema.table("room_category", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+});
+
+/** A hotel inclusion that becomes its own quotation line (FR-3.13). */
+export const hotelInclusion = masterdataSchema.table("hotel_inclusion", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  description: text("description"),
+});
+
+export const language = masterdataSchema.table("language", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Hotels
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A place to stay. `rated` is derived from the contracts but stored for fast filtering: false = a "shell" that came from
+ * the old system's list of 1,300+ properties and has no rooms or rates yet, so it is never suggested.
+ */
+export const property = masterdataSchema.table(
+  "property",
+  {
+    id: serial("id").primaryKey(),
+    code: text("code"),
+    name: text("name").notNull(),
+    legalName: text("legal_name"),
+    typeId: integer("type_id").references(() => propertyType.id),
+    destinationId: integer("destination_id")
+      .notNull()
+      .references(() => destination.id),
+    address: text("address"),
+    starRating: smallint("star_rating"),
+    phone: text("phone"),
+    email: text("email"),
+    website: text("website"),
+    childrenAllowed: boolean("children_allowed"),
+    /** COMPLIMENTARY, CHARGEABLE, ON_REQUEST or NOT_AVAILABLE (the charge itself is a BABY_COT supplement on the contract). */
+    babyCot: text("baby_cot"),
+    /** AVAILABLE, ON_REQUEST or NOT_AVAILABLE */
+    extraBeds: text("extra_beds"),
+    checkInTime: text("check_in_time"),
+    checkOutTime: text("check_out_time"),
+    vatRegistered: boolean("vat_registered"),
+    paymentTerms: text("payment_terms"),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    rated: boolean("rated").notNull().default(false),
+    source: source(),
+    legacyId: integer("legacy_id"),
+    legacyV2Id: integer("legacy_v2_id").unique(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("property_destination_idx").on(t.destinationId),
+    index("property_name_idx").on(t.name),
+    check("property_source_check", sql`${t.source} in ('LEGACY', 'SHEET', 'MANUAL', 'DEMO')`),
+  ],
+);
+
+/** pricing_unit ROOM = rate per room by occupancy; UNIT = a whole villa/chalet priced per night. */
+export const propertyRoom = masterdataSchema.table(
+  "property_room",
+  {
+    id: serial("id").primaryKey(),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    categoryId: integer("category_id").references(() => roomCategory.id),
+    pricingUnit: text("pricing_unit").notNull().default("ROOM"),
+    unitCount: smallint("unit_count"),
+    bedrooms: smallint("bedrooms"),
+    maxTotal: smallint("max_total"),
+    maxAdults: smallint("max_adults"),
+    maxChildren: smallint("max_children"),
+    /** Extra beds are only valid on Double and Single rooms (FR-3.x); 0 = none allowed. */
+    maxExtraBeds: smallint("max_extra_beds"),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    legacyV2Id: integer("legacy_v2_id").unique(),
+  },
+  (t) => [
+    index("property_room_property_idx").on(t.propertyId),
+    check("property_room_pricing_unit", sql`${t.pricingUnit} in ('ROOM', 'UNIT')`),
+  ],
+);
+
+/** The per-property child rule (FR-3.x): from age_from up to (not including) age_to, with a bed arrangement. */
+export const propertyChildRule = masterdataSchema.table(
+  "property_child_rule",
+  {
+    id: serial("id").primaryKey(),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    ageFrom: numeric("age_from", { precision: 4, scale: 1 }).notNull(),
+    ageTo: numeric("age_to", { precision: 4, scale: 1 }).notNull(),
+    bedArrangement: text("bed_arrangement").notNull(),
+    stayPolicy: text("stay_policy").notNull(),
+    mealPolicy: text("meal_policy"),
+    breakfastPolicy: text("breakfast_policy"),
+    notes: text("notes"),
+  },
+  (t) => [index("property_child_rule_property_idx").on(t.propertyId)],
+);
+
+export const propertyDietary = masterdataSchema.table(
+  "property_dietary",
+  {
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    dietaryId: integer("dietary_id")
+      .notNull()
+      .references(() => dietaryCategory.id),
+    onRequest: boolean("on_request").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.propertyId, t.dietaryId] })],
+);
+
+export const propertyInclusion = masterdataSchema.table(
+  "property_inclusion",
+  {
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    inclusionId: integer("inclusion_id")
+      .notNull()
+      .references(() => hotelInclusion.id),
+    cost: numeric("cost", { precision: 12, scale: 2 }),
+  },
+  (t) => [primaryKey({ columns: [t.propertyId, t.inclusionId] })],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Hotel rates: the contract structure (as in Rate_Sheets_Review.xlsx)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * One hotel contract (or offer): validity, market, currency, and the tax / service-charge flags that are shown on the
+ * quotation. external_key is the stable key used by the Google Sheet ("<property code or name>|<contract name>").
+ * missing_since is set when the sheet no longer lists the contract: it is only flagged, never ended automatically.
+ */
+export const rateContract = masterdataSchema.table(
+  "rate_contract",
+  {
+    id: serial("id").primaryKey(),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    externalKey: text("external_key").notNull(),
+    name: text("name").notNull(),
+    market: text("market"),
+    validFrom: date("valid_from", { mode: "string" }),
+    validTo: date("valid_to", { mode: "string" }),
+    bookingFrom: date("booking_from", { mode: "string" }),
+    bookingTo: date("booking_to", { mode: "string" }),
+    currency: text("currency").notNull().default("USD"),
+    taxIncluded: boolean("tax_included"),
+    serviceChargeIncluded: boolean("service_charge_included"),
+    terms: text("terms"),
+    /** DRAFT = loaded but not yet confirmed by Head Office, ACTIVE = quoted from, ENDED = no longer quoted. */
+    status: text("status").notNull().default("ACTIVE"),
+    source: source(),
+    missingSince: timestamp("missing_since", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("rate_contract_key_idx").on(t.externalKey),
+    index("rate_contract_property_idx").on(t.propertyId),
+    check("rate_contract_status", sql`${t.status} in ('DRAFT', 'ACTIVE', 'ENDED')`),
+    check("rate_contract_currency", sql`${t.currency} in ('USD', 'LKR')`),
+  ],
+);
+
+export const ratePeriod = masterdataSchema.table(
+  "rate_period",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => rateContract.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    validTo: date("valid_to", { mode: "string" }).notNull(),
+  },
+  (t) => [uniqueIndex("rate_period_label_idx").on(t.contractId, t.label)],
+);
+
+/**
+ * A room price for one contract period, meal plan and occupancy (SGL/DBL/TPL per room per night, or UNIT for a
+ * whole-unit rental). Rows are never overwritten: a change closes the old row (superseded_at) and opens a new one.
+ */
+export const roomRate = masterdataSchema.table(
+  "room_rate",
+  {
+    id: serial("id").primaryKey(),
+    periodId: integer("period_id")
+      .notNull()
+      .references(() => ratePeriod.id, { onDelete: "cascade" }),
+    roomId: integer("room_id")
+      .notNull()
+      .references(() => propertyRoom.id, { onDelete: "cascade" }),
+    /** null only for UNIT rentals. */
+    mealPlan: text("meal_plan"),
+    occupancy: text("occupancy").notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    note: text("note"),
+    source: source(),
+    createdAt: createdAt(),
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+    /** Set when the sheet no longer lists this row (flag only). */
+    missingSince: timestamp("missing_since", { withTimezone: true }),
+  },
+  (t) => [
+    index("room_rate_period_idx").on(t.periodId),
+    index("room_rate_room_idx").on(t.roomId),
+    uniqueIndex("room_rate_open_idx")
+      .on(t.periodId, t.roomId, sql`coalesce(${t.mealPlan}, '')`, t.occupancy)
+      .where(sql`${t.supersededAt} is null`),
+    check("room_rate_occupancy", sql`${t.occupancy} in ('SGL', 'DBL', 'TPL', 'UNIT')`),
+    check("room_rate_amount", sql`${t.amount} >= 0`),
+  ],
+);
+
+export const rateSupplement = masterdataSchema.table(
+  "rate_supplement",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => rateContract.id, { onDelete: "cascade" }),
+    /** EXTRA_BED, BABY_COT, BREAKFAST, LUNCH, DINNER, GALA_DINNER, OTHER */
+    kind: text("kind").notNull(),
+    label: text("label"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    unit: text("unit").notNull(),
+    compulsory: boolean("compulsory").notNull().default(false),
+    appliesOn: date("applies_on", { mode: "string" }),
+    note: text("note"),
+  },
+  (t) => [index("rate_supplement_contract_idx").on(t.contractId)],
+);
+
+export const rateChildPolicy = masterdataSchema.table(
+  "rate_child_policy",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => rateContract.id, { onDelete: "cascade" }),
+    /** ACCOMMODATION or MEALS */
+    appliesTo: text("applies_to").notNull(),
+    ageFrom: numeric("age_from", { precision: 4, scale: 1 }).notNull(),
+    ageTo: numeric("age_to", { precision: 4, scale: 1 }).notNull(),
+    bedArrangement: text("bed_arrangement"),
+    mealPlan: text("meal_plan"),
+    /** FREE, PERCENT (of the adult per-person rate) or FIXED (an amount) */
+    charge: text("charge").notNull(),
+    percent: numeric("percent", { precision: 5, scale: 2 }),
+    amount: numeric("amount", { precision: 12, scale: 2 }),
+    note: text("note"),
+  },
+  (t) => [
+    index("rate_child_policy_contract_idx").on(t.contractId),
+    check("rate_child_policy_charge", sql`${t.charge} in ('FREE', 'PERCENT', 'FIXED')`),
+  ],
+);
+
+export const rateCancellationRule = masterdataSchema.table(
+  "rate_cancellation_rule",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => rateContract.id, { onDelete: "cascade" }),
+    /** null = applies to every period of the contract */
+    periodLabel: text("period_label"),
+    withinDays: smallint("within_days").notNull(),
+    penaltyPercent: numeric("penalty_percent", { precision: 5, scale: 2 }).notNull(),
+    penaltyBasis: text("penalty_basis").notNull(),
+    note: text("note"),
+  },
+  (t) => [index("rate_cancellation_contract_idx").on(t.contractId)],
+);
+
+export const rateStayRule = masterdataSchema.table(
+  "rate_stay_rule",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => rateContract.id, { onDelete: "cascade" }),
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    validTo: date("valid_to", { mode: "string" }).notNull(),
+    minNights: smallint("min_nights").notNull(),
+    note: text("note"),
+  },
+  (t) => [index("rate_stay_rule_contract_idx").on(t.contractId)],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Transport, guides, activities
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** guide_rule: OPTIONAL (Car, Van), NATIONAL_COMPULSORY (Mini Coach and larger) - FR-6.x. */
+export const vehicleType = masterdataSchema.table(
+  "vehicle_type",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    minCapacity: smallint("min_capacity").notNull(),
+    maxCapacity: smallint("max_capacity").notNull(),
+    guideRule: text("guide_rule").notNull().default("OPTIONAL"),
+    sort: smallint("sort").notNull().default(0),
+    legacyId: integer("legacy_id").unique(),
+  },
+  (t) => [check("vehicle_type_guide_rule", sql`${t.guideRule} in ('OPTIONAL', 'NATIONAL_COMPULSORY')`)],
+);
+
+/** The fleet. Expiry dates drive the alerts (FR-17). */
+export const vehicle = masterdataSchema.table(
+  "vehicle",
+  {
+    id: serial("id").primaryKey(),
+    registrationNo: text("registration_no").notNull().unique(),
+    typeId: integer("type_id")
+      .notNull()
+      .references(() => vehicleType.id),
+    seatingCapacity: smallint("seating_capacity").notNull(),
+    method: text("method").notNull().default("CONTRACTED"),
+    ownerName: text("owner_name"),
+    insuranceCompany: text("insurance_company"),
+    policyNumber: text("policy_number"),
+    insuranceExpiry: date("insurance_expiry", { mode: "string" }),
+    revenueLicenseExpiry: date("revenue_license_expiry", { mode: "string" }),
+    driverId: integer("driver_id"),
+    active: boolean("active").notNull().default(true),
+    legacyId: integer("legacy_id").unique(),
+  },
+  (t) => [index("vehicle_type_idx").on(t.typeId)],
+);
+
+/**
+ * Drivers and assistants. Only what the business needs to schedule and call them: the old record also held national ID
+ * numbers, birth dates and home addresses; those are deliberately not copied.
+ */
+export const driver = masterdataSchema.table("driver", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  shortName: text("short_name"),
+  phone: text("phone"),
+  licenseNo: text("license_no"),
+  role: text("role").notNull().default("DRIVER"),
+  isChauffeurGuide: boolean("is_chauffeur_guide").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  legacyId: integer("legacy_id").unique(),
+});
+
+export const guide = masterdataSchema.table(
+  "guide",
+  {
+    id: serial("id").primaryKey(),
+    guideNo: text("guide_no").notNull().unique(),
+    name: text("name").notNull(),
+    guideType: text("guide_type").notNull().default("NATIONAL_GUIDE"),
+    phone: text("phone"),
+    email: text("email"),
+    town: text("town"),
+    active: boolean("active").notNull().default(true),
+    legacyId: integer("legacy_id").unique(),
+  },
+  (t) => [index("guide_name_idx").on(t.name)],
+);
+
+export const guideLanguage = masterdataSchema.table(
+  "guide_language",
+  {
+    guideId: integer("guide_id")
+      .notNull()
+      .references(() => guide.id, { onDelete: "cascade" }),
+    languageId: integer("language_id")
+      .notNull()
+      .references(() => language.id),
+  },
+  (t) => [primaryKey({ columns: [t.guideId, t.languageId] })],
+);
+
+/** pricing_method PER_PERSON or FIXED_GROUP (a fixed price for up to fixed_group_size guests, then extra persons). */
+export const attraction = masterdataSchema.table(
+  "attraction",
+  {
+    id: serial("id").primaryKey(),
+    destinationId: integer("destination_id")
+      .notNull()
+      .references(() => destination.id),
+    name: text("name").notNull(),
+    pricingMethod: text("pricing_method").notNull().default("PER_PERSON"),
+    isSafari: boolean("is_safari").notNull().default(false),
+    jeepCapacity: smallint("jeep_capacity"),
+    fixedGroupSize: smallint("fixed_group_size"),
+    /** Needs a Tuk Tuk transfer decision (FR-7.10). */
+    tukTuk: boolean("tuk_tuk").notNull().default(false),
+    active: boolean("active").notNull().default(true),
+    source: source(),
+    legacyId: integer("legacy_id").unique(),
+  },
+  (t) => [
+    index("attraction_destination_idx").on(t.destinationId),
+    check("attraction_pricing_method", sql`${t.pricingMethod} in ('PER_PERSON', 'FIXED_GROUP')`),
+  ],
+);
+
+export const siteTourPackage = masterdataSchema.table("site_tour_package", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  source: source(),
+});
+
+export const siteTourPackageSite = masterdataSchema.table(
+  "site_tour_package_site",
+  {
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => siteTourPackage.id, { onDelete: "cascade" }),
+    attractionId: integer("attraction_id")
+      .notNull()
+      .references(() => attraction.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.packageId, t.attractionId] })],
+);
+
+export const miscCostType = masterdataSchema.table("misc_cost_type", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  /** Sightseeing entrance fees vary by nationality (FR-18.3). */
+  byNationality: boolean("by_nationality").notNull().default(false),
+});
+
+export const promotion = masterdataSchema.table(
+  "promotion",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** PERCENTAGE or FIXED_AMOUNT (USD) */
+    type: text("type").notNull(),
+    validFrom: date("valid_from", { mode: "string" }).notNull(),
+    validTo: date("valid_to", { mode: "string" }).notNull(),
+    minGroupSize: smallint("min_group_size"),
+    destinationId: integer("destination_id").references(() => destination.id),
+    seasonId: integer("season_id").references(() => season.id),
+    active: boolean("active").notNull().default(true),
+    source: source(),
+  },
+  (t) => [check("promotion_type", sql`${t.type} in ('PERCENTAGE', 'FIXED_AMOUNT')`)],
+);
+
+export const restaurant = masterdataSchema.table("restaurant", {
+  id: serial("id").primaryKey(),
+  destinationId: integer("destination_id")
+    .notNull()
+    .references(() => destination.id),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(true),
+  source: source(),
+});
+
+/** day_of_week 0 = Sunday .. 6 = Saturday */
+export const restaurantClosedDay = masterdataSchema.table(
+  "restaurant_closed_day",
+  {
+    restaurantId: integer("restaurant_id")
+      .notNull()
+      .references(() => restaurant.id, { onDelete: "cascade" }),
+    dayOfWeek: smallint("day_of_week").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.restaurantId, t.dayOfWeek] })],
+);
+
+export const restaurantDietary = masterdataSchema.table(
+  "restaurant_dietary",
+  {
+    restaurantId: integer("restaurant_id")
+      .notNull()
+      .references(() => restaurant.id, { onDelete: "cascade" }),
+    dietaryId: integer("dietary_id")
+      .notNull()
+      .references(() => dietaryCategory.id),
+  },
+  (t) => [primaryKey({ columns: [t.restaurantId, t.dietaryId] })],
+);
+
+export const infoArticle = masterdataSchema.table("info_article", {
+  id: serial("id").primaryKey(),
+  category: text("category").notNull().default("GENERAL"),
+  destinationId: integer("destination_id").references(() => destination.id),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  published: boolean("published").notNull().default(true),
+  legacyId: integer("legacy_id").unique(),
+});
+
+/**
+ * Road distance between two destinations. Rows the old data marked as suspect (pointing at themselves, zero or negative
+ * km) are kept with suspect = true and are never used for pricing.
+ */
+export const locationDistance = masterdataSchema.table(
+  "location_distance",
+  {
+    id: serial("id").primaryKey(),
+    fromId: integer("from_id")
+      .notNull()
+      .references(() => destination.id),
+    toId: integer("to_id")
+      .notNull()
+      .references(() => destination.id),
+    /** ROAD (hand-entered, preferred) or OSM (computed) */
+    routeType: text("route_type").notNull(),
+    distanceKm: numeric("distance_km", { precision: 8, scale: 1 }).notNull(),
+    durationMinutes: integer("duration_minutes"),
+    suspect: boolean("suspect").notNull().default(false),
+  },
+  (t) => [
+    index("location_distance_pair_idx").on(t.fromId, t.toId),
+    check("location_distance_route", sql`${t.routeType} in ('ROAD', 'OSM')`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The generic versioned rate (small rate families)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const RATE_FAMILIES = [
+  "VEHICLE_PER_KM", // subject = vehicle type, season; LKR per km
+  "ATTRACTION", // subject = attraction, kind = PER_PERSON | FIXED_GROUP_BASE | EXTRA_PERSON | GUEST_ENTRY_FEE | GUIDE_ENTRY_FEE | CHILD_DISCOUNT | JEEP_RATE; optional nationality fee class
+  "GUIDE_ACCOMMODATION", // subject = destination (null = everywhere), season; LKR per night
+  "MISC_COST", // subject = misc cost type, optional nationality fee class; USD
+  "TUK_TUK", // subject = attraction; LKR fare
+  "PACKAGE", // subject = site tour package; USD per person
+  "PROMOTION_VALUE", // subject = promotion; USD or percent (by the promotion's type)
+  "PER_KM_DEFAULT", // no subject; LKR per km, used where no vehicle rate applies (outside-meal mileage)
+] as const;
+export type RateFamily = (typeof RATE_FAMILIES)[number];
+
+/**
+ * One versioned rate. Rows are never overwritten: setting a new value closes the open row the day before it starts
+ * and opens a new one. A null qualifier (season, nationality fee class) means "applies to all".
+ */
+export const rate = masterdataSchema.table(
+  "rate",
+  {
+    id: serial("id").primaryKey(),
+    family: text("family").notNull(),
+    subjectId: integer("subject_id"),
+    seasonId: integer("season_id").references(() => season.id),
+    /** A nationality fee class (LOCAL, SAARC, FOREIGN) or null for all. */
+    feeClass: text("fee_class"),
+    kind: text("kind"),
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+    currency: text("currency").notNull(),
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    effectiveTo: date("effective_to", { mode: "string" }),
+    source: source(),
+    createdAt: createdAt(),
+    createdBy: text("created_by").notNull().default("system"),
+  },
+  (t) => [
+    index("rate_lookup_idx").on(t.family, t.subjectId),
+    check("rate_currency", sql`${t.currency} in ('USD', 'LKR', 'PERCENT')`),
+    check("rate_amount", sql`${t.amount} >= 0`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rate sync runs
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const rateSyncRun = masterdataSchema.table(
+  "rate_sync_run",
+  {
+    id: serial("id").primaryKey(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** MANUAL, CRON or FILE */
+    trigger: text("trigger").notNull(),
+    actor: text("actor").notNull(),
+    /** RUNNING, APPLIED, PREVIEW (nothing applied), FAILED */
+    status: text("status").notNull(),
+    counts: jsonb("counts").$type<Record<string, number>>(),
+    /** The diff shown to Head Office afterwards (new / changed / flagged rows, errors by sheet row). */
+    diff: jsonb("diff"),
+    message: text("message"),
+  },
+  (t) => [index("rate_sync_run_started_idx").on(t.startedAt)],
+);

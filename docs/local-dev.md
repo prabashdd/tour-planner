@@ -47,6 +47,8 @@ To move it back: `alter database serene_travels set tablespace pg_default;` then
 ```bash
 cd apps/web
 npm run seed:dev    # admin, manager, agent, pending.agent (local only; the shared development password is in scripts/seed-dev.ts)
+npm run etl:legacy # master data from the old tour-management database (read-only on the source)
+npm run seed:demo   # demo hotels, fees and promotions (source = DEMO)
 npm test            # unit + integration tests; creates and migrates the database serene_travels_test on first run
 ```
 

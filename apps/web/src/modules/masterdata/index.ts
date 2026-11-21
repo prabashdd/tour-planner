@@ -1,11 +1,13 @@
 /**
- * masterdata - public API.
+ * masterdata - public API (safe in server and client code).
  *
  * Owns: destinations, hotels (rooms, contracts, rate periods, rates, supplements, child rules, inclusions),
  * vehicles, drivers, guides, attractions, restaurants, packages, promotions, distances, info articles,
- * and the Google Sheet rate sync. Phase 2.
+ * and the Google Sheet rate sync.
  *
  * Designed from its consumers: quotation and booking ask questions (priceRoom, suggestProperties, vehicleFor,
- * distanceKm, availability...) rather than reading tables. See PLAN.md section 4.
+ * distanceKm...) rather than reading tables. See PLAN.md section 4. The functions are in `server.ts`.
  */
 export const MODULE = "masterdata" as const;
+export type { RateFamily, Source } from "./schema";
+export { RATE_FAMILIES } from "./schema";

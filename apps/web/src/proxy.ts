@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
  * stale one - every page and server action still verifies the session against the database (requireUser).
  */
 const SESSION_COOKIE = "serene_session";
-const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/reset-password", "/api/health", "/api/cron"];
 
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
