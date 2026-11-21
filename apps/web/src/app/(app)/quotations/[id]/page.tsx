@@ -7,10 +7,16 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { getNationality, listMiscCostTypes } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
+import { getBooking, listClientLinks } from "@/modules/booking/server";
+import { PERMISSIONS, hasPermission } from "@/modules/identity";
+import { getEnv } from "@/modules/shared/server";
 import { promotionOptions } from "@/modules/quotation/server";
 import { KeyValue } from "../../admin/master-data/ui";
 import { copyQuotationAction } from "../actions";
 import { loadQuotation, one, parseId } from "../_lib/load";
+import { BookingPanel } from "../_components/booking-panel";
+import { ClientLinkCard } from "../_components/client-link-card";
+import { SavePackageCard } from "../_components/save-package-card";
 import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/quote-view";
 import { IssueList, Stepper } from "../_components/wizard-chrome";
 import { ViewSwitch } from "../_components/view-switch";
@@ -32,6 +38,11 @@ const EVENT_LABEL: Record<string, string> = {
   MISC_REMOVED: "Cost removed by the Manager",
   SHEET_ON: "Priced on the Manager's costing sheet",
   SHEET_OFF: "Priced on the plan again",
+  CONVERTED: "Converted to a reservation",
+  CONFIRMED: "Booking confirmed",
+  TRIP_STARTED: "Trip started",
+  TRIP_COMPLETED: "Trip completed",
+  RESERVATION_CANCELLED: "Reservation cancelled",
 };
 
 export default async function QuotationPage({ params, searchParams }: PageProps<"/quotations/[id]">) {
@@ -42,6 +53,9 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const nationality = plan.nationality ? await getNationality(plan.nationality) : null;
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
+  const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
+  const mayShare = hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && (q.agentId === actor.id || actor.role === "ADMIN") && ["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
+  const links = mayShare ? await listClientLinks(actor, id) : [];
   const errors = priced.issues.filter((i) => i.severity === "error");
   const showIssues = (q.can.edit || q.can.review) && priced.issues.length > 0;
   const guideLabel = priced.summary.guideType ?? (plan.transport.guideType ? GUIDE_TYPE_LABEL[plan.transport.guideType] : null);
@@ -158,6 +172,12 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         ) : null}
 
         <AgentActions quotation={q} />
+
+        {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
+
+        {mayShare ? <ClientLinkCard quotationId={id} links={links} appUrl={getEnv().APP_URL} canCreate /> : null}
+
+        {hasPermission(actor, PERMISSIONS.PACKAGES_MANAGE) && priced.complete && q.status !== "CANCELLED" ? <SavePackageCard quotationId={id} defaultName={q.clientName ? `${q.clientName}'s trip` : q.reference} canShare={actor.role === "ADMIN"} /> : null}
 
         {priced.stays.length ? (
           <section className="flex flex-col gap-3">

@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import type { DbOrTx } from "@/modules/shared/server";
+import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { rateLimits } from "./schema";
 
 /**
@@ -19,6 +19,11 @@ export async function consume(db: DbOrTx, key: string, limit: number, windowSeco
   `);
   const row = result.rows[0] as { count: number } | undefined;
   return (row?.count ?? 1) <= limit;
+}
+
+/** For other modules (the client itinerary link): count one attempt for `key`; false once `limit` attempts have been made in the window. */
+export async function consumeRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+  return consume(getDb(), key, limit, windowSeconds);
 }
 
 /** Forget a key, for example after a successful login. */

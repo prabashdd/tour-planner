@@ -80,6 +80,10 @@ export {
   setContractStatus,
 } from "./admin";
 export type { ContractDetail, ExpiryState, Overview, PropertyDetail, PropertyListItem, RateGridRow, RateRowView, VehicleView } from "./admin";
+export { activityDirectory, destinationDirectory, guideDirectory, hotelDirectory, publishedInfoArticles, transportDirectory } from "./info-directory";
+export type { ActivityEntry, DestinationEntry, GuideEntry, HotelEntry, InfoArticleView, VehicleTypeEntry } from "./info-directory";
+export { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "./booking-facts";
+export type { DriverCandidate, FleetCandidate, RoomUnitInfo } from "./booking-facts";
 export { classifyDestination } from "./destination-rules";
 export {
   createAttraction,

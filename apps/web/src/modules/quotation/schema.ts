@@ -134,6 +134,26 @@ export const teamPolicy = quotationSchema.table(
 );
 
 /** Per-year counters for the quotation reference. */
+/**
+ * My Packages (FR-15): a completed plan kept as a starting point for a new quotation. The plan has the client's name, the dates and the
+ * notes taken out; what was chosen (destinations, nights, hotels, meals, vehicle, activities) stays.
+ */
+export const packageTemplate = quotationSchema.table(
+  "package_template",
+  {
+    id: serial("id").primaryKey(),
+    ownerId: uuid("owner_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    plan: jsonb("plan").$type<Plan>().notNull(),
+    /** Shared with every Agent: only Head Office can share one. */
+    shared: boolean("shared").notNull().default(false),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("package_template_owner_idx").on(t.ownerId)],
+);
+
 export const quotationCounter = quotationSchema.table("quotation_counter", {
   year: smallint("year").primaryKey(),
   last: integer("last").notNull().default(0),

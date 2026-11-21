@@ -275,7 +275,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   };
 }
 
-export type QuotationFilters = { status?: QuotationStatus | "EXPIRED" | "OPEN"; q?: string; page?: number; pageSize?: number; awaitingMyReview?: boolean };
+export type QuotationFilters = { status?: QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS"; q?: string; page?: number; pageSize?: number; awaitingMyReview?: boolean };
 
 export async function listQuotations(actor: SessionUser, filters: QuotationFilters = {}): Promise<{ items: QuotationListItem[]; total: number; page: number; pageSize: number }> {
   const db = getDb();
@@ -290,7 +290,9 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
         ? and(eq(quotation.status, "FINALIZED"), or(sql`${quotation.validUntil} is null`, sql`${quotation.validUntil} >= ${today}`))
         : filters.status === "OPEN"
           ? inArray(quotation.status, ["DRAFT", "SUBMITTED"])
-          : filters.status
+          : filters.status === "BOOKINGS"
+            ? inArray(quotation.status, ["CONVERTED", "CONFIRMED", "IN_PROGRESS"])
+            : filters.status
             ? eq(quotation.status, filters.status)
             : undefined,
     filters.q ? or(ilike(quotation.reference, `%${filters.q}%`), ilike(quotation.clientName, `%${filters.q}%`)) : undefined,
@@ -337,7 +339,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
 }
 
 /** For the dashboard (FR-1.2): how many quotations are in each state, within what the user may see. */
-export async function quotationCounts(actor: SessionUser): Promise<{ draft: number; submitted: number; finalized: number; expired: number; awaitingReview: number }> {
+export async function quotationCounts(actor: SessionUser): Promise<{ draft: number; submitted: number; finalized: number; expired: number; awaitingReview: number; converted: number; confirmed: number; inProgress: number; completed: number }> {
   const db = getDb();
   const scope = visibilityFilter(actor);
   const today = todayIso();
@@ -346,7 +348,7 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
     .from(quotation)
     .where(scope)
     .groupBy(quotation.status, quotation.validUntil, quotation.managerId);
-  const out = { draft: 0, submitted: 0, finalized: 0, expired: 0, awaitingReview: 0 };
+  const out = { draft: 0, submitted: 0, finalized: 0, expired: 0, awaitingReview: 0, converted: 0, confirmed: 0, inProgress: 0, completed: 0 };
   for (const r of rows) {
     if (r.status === "DRAFT") out.draft += r.n;
     else if (r.status === "SUBMITTED") {
@@ -355,7 +357,10 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
     } else if (r.status === "FINALIZED") {
       if (r.validUntil !== null && r.validUntil < today) out.expired += r.n;
       else out.finalized += r.n;
-    }
+    } else if (r.status === "CONVERTED") out.converted += r.n;
+    else if (r.status === "CONFIRMED") out.confirmed += r.n;
+    else if (r.status === "IN_PROGRESS") out.inProgress += r.n;
+    else if (r.status === "COMPLETED") out.completed += r.n;
   }
   return out;
 }

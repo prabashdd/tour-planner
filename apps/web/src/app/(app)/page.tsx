@@ -21,7 +21,7 @@ export default async function DashboardPage() {
     <>
       <PageHeader
         title={`Welcome, ${user.firstName}`}
-        description={`You are signed in as ${ROLE_LABELS[user.role]}. Your quotations are below; current tours and confirmed bookings appear once bookings are built.`}
+        description={`You are signed in as ${ROLE_LABELS[user.role]}. Your quotations and bookings are below.`}
         actions={
           hasPermission(user, PERMISSIONS.QUOTATION_CREATE) ? <LinkButton href="/plan-tour">Plan a tour</LinkButton> : undefined
         }
@@ -86,7 +86,7 @@ async function TeamCard({ actor }: { actor: Awaited<ReturnType<typeof requireUse
 }
 
 async function QuotationsCard({ actor }: { actor: Awaited<ReturnType<typeof requireUser>> }) {
-  const [counts, recent] = await Promise.all([quotationCounts(actor), listQuotations(actor, { status: "OPEN", pageSize: 5 })]);
+  const [counts, recent, bookings] = await Promise.all([quotationCounts(actor), listQuotations(actor, { status: "OPEN", pageSize: 5 }), listQuotations(actor, { status: "BOOKINGS", pageSize: 5 })]);
   const own = actor.role === "AGENT";
   return (
     <Card title={own ? "Your quotations" : "Quotations"} description={own ? "Drafts to carry on with, and what is under review or finalized." : "Within what you can see."}>
@@ -118,6 +118,41 @@ async function QuotationsCard({ actor }: { actor: Awaited<ReturnType<typeof requ
           </Link>
         </li>
       </ul>
+      {bookings.items.length || counts.converted + counts.confirmed + counts.inProgress + counts.completed > 0 ? (
+        <div className="mt-4 border-t border-divider pt-4">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Bookings</p>
+          <ul className="mb-3 flex flex-col gap-2 text-sm">
+            {[
+              ["Converted, to confirm", counts.converted, "CONVERTED"],
+              ["Confirmed", counts.confirmed, "CONFIRMED"],
+              ["In progress", counts.inProgress, "IN_PROGRESS"],
+              ["Completed", counts.completed, "COMPLETED"],
+            ].map(([label, n, status]) => (
+              <li key={String(status)} className="flex items-center justify-between gap-3">
+                <span>{label}</span>
+                <Link href={`/quotations?status=${status}`} className="font-bold text-link hover:text-link-hover">
+                  {n}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {bookings.items.length ? (
+            <>
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Current and coming up</p>
+              <ul className="flex flex-col gap-2 text-sm">
+                {bookings.items.map((i) => (
+                  <li key={i.id} className="flex items-center justify-between gap-3">
+                    <Link href={`/quotations/${i.id}`} className="font-semibold text-link hover:text-link-hover">
+                      {i.reference} {i.clientName}
+                    </Link>
+                    <StatusBadge status={badgeFor(i.status)} label={STATUS_LABEL[i.status]} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {recent.items.length ? (
         <div className="mt-4 border-t border-divider pt-4">
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Pending</p>
@@ -133,7 +168,6 @@ async function QuotationsCard({ actor }: { actor: Awaited<ReturnType<typeof requ
           </ul>
         </div>
       ) : null}
-      <p className="mt-4 text-xs text-muted">Current tours and confirmed bookings appear here once bookings are built (the booking phase).</p>
     </Card>
   );
 }

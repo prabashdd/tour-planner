@@ -21,6 +21,11 @@ const FILTERS: { value: string; label: string }[] = [
   { value: "SUBMITTED", label: "Waiting for review" },
   { value: "FINALIZED", label: "Finalized" },
   { value: "EXPIRED", label: "Expired" },
+  { value: "BOOKINGS", label: "Bookings (converted, confirmed, in progress)" },
+  { value: "CONVERTED", label: "Converted, to confirm" },
+  { value: "CONFIRMED", label: "Confirmed" },
+  { value: "IN_PROGRESS", label: "In progress" },
+  { value: "COMPLETED", label: "Completed" },
   { value: "CANCELLED", label: "Cancelled" },
 ];
 
@@ -28,7 +33,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
   const actor = await requireAnyPagePermission([PERMISSIONS.QUOTATION_CREATE, PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_VIEW_ALL, PERMISSIONS.QUOTATION_REVIEW]);
   const sp = await searchParams;
   const statusParam = one(sp.status);
-  const status = statusParam && FILTERS.some((f) => f.value === statusParam) ? (statusParam as QuotationStatus | "EXPIRED" | "OPEN") : undefined;
+  const status = statusParam && FILTERS.some((f) => f.value === statusParam) ? (statusParam as QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS") : undefined;
   const awaiting = one(sp.review) === "1";
   const q = one(sp.q);
   const page = Math.max(Number(one(sp.page)) || 1, 1);

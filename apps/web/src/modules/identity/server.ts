@@ -38,4 +38,5 @@ export type { UserFilters } from "./users";
 export { bootstrapAdmin } from "./bootstrap";
 export { loadSessionUser } from "./session-user";
 export { createCompany, getCompany, listCompanies, listCompanyLookup, updateCompany, verifyCompany } from "./companies";
+export { consumeRateLimit } from "./rate-limit";
 export { company, identitySchema, passwordResets, rateLimits, rolePermissions, sessions, users } from "./schema";

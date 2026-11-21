@@ -40,6 +40,12 @@ export { getCostingSheet, parseSheet, saveCostingSheet, setPricingBasis, startSh
 export type { SheetView } from "./costing-service";
 export { attractionFee, attractionList, distanceBetween, hotelChoices, hotelRates, sheetLookups, vehicleOption } from "./costing";
 export type { HotelChoice, SheetLookups } from "./costing";
+export { applyPackage, deletePackage, listPackages, savePackage, shiftPlan, templatePlan } from "./packages";
+export type { PackageView } from "./packages";
+export { getItineraryForClient, isShareable } from "./client-view";
+export type { ClientItinerary } from "./client-view";
+export { LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
+export type { MovedQuotation } from "./lifecycle";
 export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";
 export type { TeamPolicyView } from "./policy";
 export type { MiscRow } from "./pricing";

@@ -1,0 +1,445 @@
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { z } from "zod";
+import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { namesFor } from "./names";
+import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
+import { getQuotation, moveQuotation, type QuotationView } from "@/modules/quotation/server";
+import { DomainError, zodFieldErrors } from "@/modules/shared";
+import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
+import { issueInvoice } from "./invoicing";
+import { clashOverride, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------------------------------------------------
+
+const guestSchema = z.object({
+  name: z.string().trim().min(1, "Enter the traveller's name").max(120),
+  nationality: z.string().trim().max(60).default(""),
+  kind: z.enum(["ADULT", "KID", "INFANT"]),
+});
+
+export const guestDetailsSchema = z
+  .object({
+    leadName: z.string().trim().min(1, "Enter the lead guest's name").max(120),
+    leadEmail: z
+      .string()
+      .trim()
+      .max(200)
+      .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Enter a valid email address"),
+    leadPhone: z.string().trim().max(40).default(""),
+    requests: z.string().trim().max(1000).default(""),
+    guests: z.array(guestSchema).max(200),
+  })
+  .refine((v) => v.leadEmail !== "" || v.leadPhone !== "", { path: ["leadEmail"], message: "Give an email address or a phone number for the lead guest" });
+
+export type GuestDetails = z.input<typeof guestDetailsSchema>;
+
+function parseDetails(input: GuestDetails, q: QuotationView) {
+  const parsed = guestDetailsSchema.safeParse(input);
+  if (!parsed.success) throw new DomainError("invalid", "Check the guest details.", zodFieldErrors(parsed.error));
+  const want = { ADULT: q.plan.adults, KID: q.plan.kidAges.length, INFANT: q.plan.infants };
+  const have = { ADULT: 0, KID: 0, INFANT: 0 };
+  for (const g of parsed.data.guests) have[g.kind]++;
+  if (want.ADULT !== have.ADULT || want.KID !== have.KID || want.INFANT !== have.INFANT) {
+    const part = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    throw new DomainError(
+      "invalid",
+      `The quotation is for ${part(want.ADULT, "adult", "adults")}, ${part(want.KID, "child", "children")} and ${part(want.INFANT, "infant", "infants")}: name each traveller.`,
+      { guests: "Name every traveller on the quotation" },
+    );
+  }
+  return parsed.data;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Who may do what
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The Agent who owns the quotation (or Head Office) converts it, gives the guest details, picks the vehicle and confirms. */
+const canManage = (actor: SessionUser, q: Pick<QuotationView, "agentId">) => hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && (q.agentId === actor.id || actor.role === "ADMIN");
+/** Managers (for their team) and Head Office accept clashes, set Settled and move a trip along. Visibility is already checked by loading the quotation. */
+const canOperate = (actor: SessionUser) => hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
+
+const forbidden = () => new DomainError("forbidden", "You do not have permission to do that.");
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What a booking looks like
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type VehicleOption = { id: number; label: string; /** Why its papers do not cover the trip; choosing it then needs a Manager to accept the clash. */ warning: string | null };
+export type DriverOption = { id: number; name: string };
+
+export type BookingView = {
+  quotationId: number;
+  reservationId: number;
+  status: QuotationView["status"];
+  startDate: string;
+  endDate: string;
+  lead: { name: string; email: string; phone: string; requests: string };
+  guests: { name: string; nationality: string; kind: "ADULT" | "KID" | "INFANT" }[];
+  needsTransport: boolean;
+  seatsNeeded: number | null;
+  vehicleTypeName: string | null;
+  vehicle: { id: number; label: string } | null;
+  driver: { id: number; name: string } | null;
+  clashes: (Clash & { overrideBy: string | null })[];
+  /** What stops Confirmed: open clashes and missing details, in words. */
+  blockers: string[];
+  freeVehicles: VehicleOption[];
+  freeDrivers: DriverOption[];
+  invoice: {
+    number: string;
+    settled: boolean;
+    settledAt: Date | null;
+    versions: { version: number; issuedAt: Date; totalCents: number; note: string | null }[];
+  } | null;
+  convertedAt: Date;
+  confirmedAt: Date | null;
+  can: { edit: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean };
+};
+
+export type BookingState = { quotation: QuotationView; booking: BookingView | null; canConvert: boolean };
+
+type Reservation = typeof reservation.$inferSelect;
+
+async function loadOthers(db: DbOrTx, mineId: number): Promise<OtherReservation[]> {
+  const rows = await db.select().from(reservation).where(and(eq(reservation.active, true), ne(reservation.id, mineId)));
+  if (!rows.length) return [];
+  const holds = await db.select().from(reservationRoom).where(inArray(reservationRoom.reservationId, rows.map((r) => r.id)));
+  return rows.map((r) => ({
+    id: r.id,
+    reference: `QT-${r.quotationId}`,
+    vehicleId: r.vehicleId,
+    driverId: r.driverId,
+    startDate: r.startDate,
+    endDate: r.endDate,
+    holds: holds.filter((h) => h.reservationId === r.id).map((h) => ({ propertyId: h.propertyId, roomId: h.roomId, checkIn: h.checkIn, checkOut: h.checkOut, rooms: h.rooms })),
+  }));
+}
+
+/** Compute availability for one reservation from the current state of every other active one. */
+async function availabilityFor(db: DbOrTx, res: Reservation, seatsNeeded: number | null): Promise<{ availability: Availability; overrides: Map<string, { reason: string; by: string; at: Date }> }> {
+  const [others, holdRows, fleet, drivers, overrideRows] = await Promise.all([
+    loadOthers(db, res.id),
+    db.select().from(reservationRoom).where(eq(reservationRoom.reservationId, res.id)),
+    fleetForBooking(db),
+    driversForBooking(db),
+    db.select().from(clashOverride).where(eq(clashOverride.reservationId, res.id)),
+  ]);
+  const holds: RoomHold[] = holdRows.map((h) => ({ propertyId: h.propertyId, roomId: h.roomId, checkIn: h.checkIn, checkOut: h.checkOut, rooms: h.rooms }));
+  const units = await roomUnits(holds.map((h) => h.roomId), db);
+  const overrides = new Map(overrideRows.map((o) => [o.key, { reason: o.reason, by: o.byUser, at: o.at }]));
+  const availability = checkAvailability({
+    mine: { id: res.id, startDate: res.startDate, endDate: res.endDate, vehicleId: res.vehicleId, driverId: res.driverId, holds, seatsNeeded },
+    others,
+    roomUnits: units,
+    fleet,
+    drivers,
+    overrides,
+  });
+  return { availability, overrides };
+}
+
+const vehicleLabel = (v: { registrationNo: string; typeName: string; seats: number }) => `${v.registrationNo} · ${v.typeName}, ${v.seats} seats`;
+
+export async function getBooking(actor: SessionUser, quotationId: number): Promise<BookingState> {
+  const q = await getQuotation(actor, quotationId); // throws "not found" for anyone who may not see the quotation
+  const db = getDb();
+  const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
+  const canConvert = q.status === "FINALIZED" && q.shownStatus !== "EXPIRED" && canManage(actor, q);
+  if (!res) return { quotation: q, booking: null, canConvert };
+
+  const seatsNeeded = q.priced.summary.seats ?? null;
+  const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
+  const { availability } = await availabilityFor(db, res, seatsNeeded);
+  const [guestRows, invoiceRows, fleet, drivers] = await Promise.all([
+    db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, res.id)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
+    db
+      .select({ version: invoice.version, issuedAt: invoice.issuedAt, totalCents: invoice.totalCents, note: invoice.note })
+      .from(invoice)
+      .where(eq(invoice.reservationId, res.id))
+      .orderBy(desc(invoice.version)),
+    fleetForBooking(db),
+    driversForBooking(db),
+  ]);
+  const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
+  const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
+  const type = res.vehicleTypeId ? fleet.find((v) => v.typeId === res.vehicleTypeId)?.typeName ?? null : null;
+  const preferred = res.vehicleTypeId;
+  const freeVehicles = [...availability.freeVehicles].sort((a, b) => Number(b.typeId === preferred) - Number(a.typeId === preferred));
+
+  const open = openClashes(availability.clashes);
+  const blockers: string[] = [];
+  if (needsTransport && !res.vehicleId) blockers.push("Choose the vehicle.");
+  if (needsTransport && !res.driverId) blockers.push("Choose the driver.");
+  for (const c of open) blockers.push(c.message);
+
+  const status = q.status;
+  const byNames = await namesFor(actor, availability.clashes.flatMap((c) => (c.override ? [c.override.by] : [])));
+  return {
+    quotation: q,
+    canConvert,
+    booking: {
+      quotationId,
+      reservationId: res.id,
+      status,
+      startDate: res.startDate,
+      endDate: res.endDate,
+      lead: { name: res.leadName, email: res.leadEmail, phone: res.leadPhone, requests: res.requests },
+      guests: guestRows.map((g) => ({ name: g.name, nationality: g.nationality, kind: g.kind as "ADULT" | "KID" | "INFANT" })),
+      needsTransport,
+      seatsNeeded,
+      vehicleTypeName: type,
+      vehicle: vehicle ? { id: vehicle.id, label: vehicleLabel(vehicle) } : null,
+      driver: driver ? { id: driver.id, name: driver.name } : null,
+      clashes: availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })),
+      blockers,
+      freeVehicles: freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })),
+      freeDrivers: availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })),
+      invoice: res.invoiceNumber
+        ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows }
+        : null,
+      convertedAt: res.convertedAt,
+      confirmedAt: res.confirmedAt,
+      can: {
+        edit: status === "CONVERTED" && canManage(actor, q),
+        assign: status === "CONVERTED" && canManage(actor, q),
+        override: status === "CONVERTED" && canOperate(actor),
+        confirm: status === "CONVERTED" && canManage(actor, q),
+        advance: (status === "CONFIRMED" || status === "IN_PROGRESS") && canOperate(actor),
+        cancel: (status === "CONVERTED" || status === "CONFIRMED") && (canManage(actor, q) || canOperate(actor)),
+        settle: res.invoiceNumber !== null && canOperate(actor),
+        reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && canOperate(actor),
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Changes
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** One availability decision at a time: two bookings confirmed in the same instant must not both take the last vehicle. */
+async function serialize(tx: Tx): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('booking-availability'))`);
+}
+
+async function writeGuests(tx: Tx, reservationId: number, details: z.output<typeof guestDetailsSchema>) {
+  await tx.delete(reservationGuest).where(eq(reservationGuest.reservationId, reservationId));
+  if (details.guests.length) await tx.insert(reservationGuest).values(details.guests.map((g, i) => ({ reservationId, sort: i, name: g.name, nationality: g.nationality, kind: g.kind })));
+}
+
+/** FR-11.1, FR-11.4: the Agent converts a Finalized quotation once the client agrees, with the guest details. FR-11.2: availability is re-checked from here on. */
+export async function convertToReservation(actor: SessionUser, quotationId: number, input: GuestDetails): Promise<{ reservationId: number }> {
+  if (!hasPermission(actor, PERMISSIONS.BOOKING_MANAGE)) throw forbidden();
+  const q = await getQuotation(actor, quotationId);
+  if (!canManage(actor, q)) throw forbidden();
+  if (q.status !== "FINALIZED") throw new DomainError("state", "Only a Finalized quotation can be converted to a reservation.");
+  if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The quotation has no travel dates.");
+  const details = parseDetails(input, q);
+  const vehicleType = q.plan.transport.vehicleTypeId ? { id: q.plan.transport.vehicleTypeId } : q.priced.summary.vehicle ? await vehicleTypeByName(q.priced.summary.vehicle) : null;
+
+  return getDb().transaction(async (tx) => {
+    await serialize(tx);
+    await moveQuotation(tx, actor.id, quotationId, "CONVERTED");
+    const [res] = await tx
+      .insert(reservation)
+      .values({
+        quotationId,
+        startDate: q.plan.startDate!,
+        endDate: q.plan.endDate!,
+        vehicleTypeId: vehicleType?.id ?? null,
+        leadName: details.leadName,
+        leadEmail: details.leadEmail,
+        leadPhone: details.leadPhone,
+        requests: details.requests,
+        convertedBy: actor.id,
+      })
+      .returning({ id: reservation.id });
+    await writeGuests(tx, res!.id, details);
+    // the rooms this booking holds, per hotel stay, for everyone else's availability check
+    const holds = q.priced.stays.flatMap((s) => {
+      const stay = q.plan.stays.find((x) => x.position === s.position);
+      return stay ? [{ reservationId: res!.id, propertyId: stay.propertyId, roomId: stay.roomId, checkIn: s.checkIn, checkOut: s.checkOut, rooms: Math.max(1, s.rooms.length) }] : [];
+    });
+    if (holds.length) await tx.insert(reservationRoom).values(holds);
+    await audit(tx, { actor: actor.id, action: "booking.converted", subjectType: "quotation", subjectId: String(quotationId), detail: { reservationId: res!.id } });
+    return { reservationId: res!.id };
+  });
+}
+
+async function loadForChange(actor: SessionUser, quotationId: number, tx: Tx) {
+  const q = await getQuotation(actor, quotationId);
+  const [res] = await tx.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1).for("update");
+  if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
+  return { q, res };
+}
+
+/** Change the guest details while the booking is still Converted. */
+export async function saveGuestDetails(actor: SessionUser, quotationId: number, input: GuestDetails): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    const details = parseDetails(input, q);
+    await tx.update(reservation).set({ leadName: details.leadName, leadEmail: details.leadEmail, leadPhone: details.leadPhone, requests: details.requests, updatedAt: new Date() }).where(eq(reservation.id, res.id));
+    await writeGuests(tx, res.id, details);
+    await audit(tx, { actor: actor.id, action: "booking.guests_saved", subjectType: "quotation", subjectId: String(quotationId) });
+  });
+}
+
+/** FR-11.2: the Agent picks the vehicle and the driver, from those free on the trip's dates. */
+export async function assignResources(actor: SessionUser, quotationId: number, pick: { vehicleId: number | null; driverId: number | null }): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    await serialize(tx);
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    const { availability } = await availabilityFor(tx, { ...res, vehicleId: null, driverId: null }, q.priced.summary.seats ?? null);
+    if (pick.vehicleId !== null && !availability.freeVehicles.some((v) => v.id === pick.vehicleId)) throw new DomainError("invalid", "That vehicle is not free for the trip dates.", { vehicleId: "Choose one of the vehicles that are free" });
+    if (pick.driverId !== null && !availability.freeDrivers.some((d) => d.id === pick.driverId)) throw new DomainError("invalid", "That driver is not free for the trip dates.", { driverId: "Choose one of the drivers who are free" });
+    await tx.update(reservation).set({ vehicleId: pick.vehicleId, driverId: pick.driverId, updatedAt: new Date() }).where(eq(reservation.id, res.id));
+    // a changed vehicle or driver starts without the old one's accepted clash
+    await tx.delete(clashOverride).where(and(eq(clashOverride.reservationId, res.id), inArray(clashOverride.key, ["vehicle", "driver"])));
+    await audit(tx, { actor: actor.id, action: "booking.assigned", subjectType: "quotation", subjectId: String(quotationId), detail: pick });
+  });
+}
+
+/** FR-11.3: a Manager or Head Office accepts a clash, with the reason, so the booking can be confirmed. */
+export async function acceptClash(actor: SessionUser, quotationId: number, key: string, reason: string): Promise<void> {
+  if (!canOperate(actor)) throw forbidden();
+  const why = reason.trim();
+  if (why.length < 5) throw new DomainError("invalid", "Say why the clash is acceptable (at least a few words).", { reason: "Write a short reason" });
+  if (why.length > 500) throw new DomainError("invalid", "Keep the reason under 500 characters.", { reason: "At most 500 characters" });
+  await getDb().transaction(async (tx) => {
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (q.status !== "CONVERTED") throw new DomainError("state", "Clashes can be accepted until the booking is confirmed.");
+    const { availability } = await availabilityFor(tx, res, q.priced.summary.seats ?? null);
+    if (!availability.clashes.some((c) => c.key === key)) throw new DomainError("not_found", "That clash no longer exists.");
+    await tx
+      .insert(clashOverride)
+      .values({ reservationId: res.id, key, reason: why, byUser: actor.id })
+      .onConflictDoUpdate({ target: [clashOverride.reservationId, clashOverride.key], set: { reason: why, byUser: actor.id, at: new Date() } });
+    await audit(tx, { actor: actor.id, action: "booking.clash_accepted", subjectType: "quotation", subjectId: String(quotationId), detail: { key, reason: why } });
+  });
+}
+
+/** FR-11.5, FR-12.2: confirm the booking and issue invoice version 1, once the details are complete and no clash stands. */
+export async function confirmReservation(actor: SessionUser, quotationId: number): Promise<{ invoiceNumber: string }> {
+  return getDb().transaction(async (tx) => {
+    await serialize(tx);
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    const needsTransport = q.plan.tripType === "ROUND_TOUR" || q.plan.tripType === "TRANSPORT_ONLY";
+    const { availability } = await availabilityFor(tx, res, q.priced.summary.seats ?? null);
+    const problems: string[] = [];
+    if (needsTransport && !res.vehicleId) problems.push("choose the vehicle");
+    if (needsTransport && !res.driverId) problems.push("choose the driver");
+    const open = openClashes(availability.clashes);
+    if (open.length) problems.push(`resolve ${open.length === 1 ? "the availability clash" : `the ${open.length} availability clashes`}`);
+    if (problems.length) throw new DomainError("incomplete", `Before this can be confirmed: ${problems.join(", ")}.`);
+
+    const moved = await moveQuotation(tx, actor.id, quotationId, "CONFIRMED");
+    const now = new Date();
+    await tx.update(reservation).set({ confirmedAt: now, updatedAt: now }).where(eq(reservation.id, res.id));
+    const issued = await issueInvoice(tx, { reservationId: res.id, quotation: moved, actorId: actor.id, note: null, now });
+    await audit(tx, { actor: actor.id, action: "booking.confirmed", subjectType: "quotation", subjectId: String(quotationId), detail: { invoice: issued.number } });
+    return { invoiceNumber: issued.number };
+  });
+}
+
+/** FR-11.5: In Progress, then Completed (Managers and Head Office; the daily job does the same on the trip dates). */
+export async function advanceReservation(actor: SessionUser, quotationId: number, to: "IN_PROGRESS" | "COMPLETED"): Promise<void> {
+  if (!canOperate(actor)) throw forbidden();
+  await getDb().transaction(async (tx) => {
+    const { res } = await loadForChange(actor, quotationId, tx);
+    await moveQuotation(tx, actor.id, quotationId, to);
+    if (to === "COMPLETED") await tx.update(reservation).set({ active: false, updatedAt: new Date() }).where(eq(reservation.id, res.id));
+  });
+}
+
+/** FR-11.6: cancel a reservation. Only the status changes: no refund handling. The rooms, vehicle and driver are freed. */
+export async function cancelReservation(actor: SessionUser, quotationId: number, reason: string): Promise<void> {
+  const why = reason.trim();
+  if (why.length < 3) throw new DomainError("invalid", "Say why the reservation is cancelled.", { reason: "Write a short reason" });
+  await getDb().transaction(async (tx) => {
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (!(canManage(actor, q) || canOperate(actor))) throw forbidden();
+    await moveQuotation(tx, actor.id, quotationId, "CANCELLED", { comment: why });
+    await tx.update(reservation).set({ active: false, updatedAt: new Date() }).where(eq(reservation.id, res.id));
+  });
+}
+
+/** FR-12.5: the office's own Settled / Not settled flag. */
+export async function setSettled(actor: SessionUser, quotationId: number, settled: boolean): Promise<void> {
+  if (!canOperate(actor)) throw forbidden();
+  await getDb().transaction(async (tx) => {
+    const { res } = await loadForChange(actor, quotationId, tx);
+    if (!res.invoiceNumber) throw new DomainError("state", "There is no invoice yet.");
+    await tx.update(reservation).set({ settledAt: settled ? new Date() : null, settledBy: settled ? actor.id : null, updatedAt: new Date() }).where(eq(reservation.id, res.id));
+    await audit(tx, { actor: actor.id, action: settled ? "invoice.settled" : "invoice.unsettled", subjectType: "quotation", subjectId: String(quotationId), detail: { invoice: res.invoiceNumber } });
+  });
+}
+
+/** FR-12.6: issue a new version of the invoice from the quotation as it stands, keeping every earlier one. */
+export async function reissueInvoice(actor: SessionUser, quotationId: number, note: string): Promise<{ number: string; version: number }> {
+  if (!canOperate(actor)) throw forbidden();
+  const why = note.trim();
+  if (why.length < 3) throw new DomainError("invalid", "Say what changed.", { note: "Write a short note" });
+  const q = await getQuotation(actor, quotationId);
+  return getDb().transaction(async (tx) => {
+    const { res } = await loadForChange(actor, quotationId, tx);
+    if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "An invoice is re-issued for a confirmed booking.");
+    const issued = await issueInvoice(tx, {
+      reservationId: res.id,
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate },
+      actorId: actor.id,
+      note: why,
+    });
+    await audit(tx, { actor: actor.id, action: "invoice.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: issued });
+    return issued;
+  });
+}
+
+/** An invoice version as a PDF (the latest when no version is given). Whoever may see the quotation may download it. */
+export async function getInvoicePdf(actor: SessionUser, quotationId: number, version?: number): Promise<{ filename: string; bytes: Buffer } | null> {
+  await getQuotation(actor, quotationId);
+  const db = getDb();
+  const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
+  if (!res) return null;
+  const [row] = await db
+    .select({ number: invoice.number, version: invoice.version, pdf: invoice.pdf })
+    .from(invoice)
+    .where(and(eq(invoice.reservationId, res.id), version ? eq(invoice.version, version) : undefined))
+    .orderBy(desc(invoice.version))
+    .limit(1);
+  if (!row) return null;
+  return { filename: `${row.number}${row.version > 1 ? `-v${row.version}` : ""}.pdf`, bytes: row.pdf };
+}
+
+/**
+ * The daily job: Confirmed trips whose first day has come become In Progress, and those whose last day has passed become Completed.
+ * Each is its own transaction; one that is not in a state to move (a Converted booking, say) is skipped.
+ */
+export async function runDailyProgress(today: string = new Date().toISOString().slice(0, 10)): Promise<{ started: number; completed: number }> {
+  const db = getDb();
+  const active = await db.select().from(reservation).where(eq(reservation.active, true));
+  const out = { started: 0, completed: 0 };
+  const attempt = async (id: number, to: "IN_PROGRESS" | "COMPLETED", reservationId: number): Promise<boolean> => {
+    try {
+      await db.transaction(async (tx) => {
+        await moveQuotation(tx, "system:cron", id, to, { today });
+        if (to === "COMPLETED") await tx.update(reservation).set({ active: false, updatedAt: new Date() }).where(eq(reservation.id, reservationId));
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof DomainError && error.code === "state") return false;
+      throw error;
+    }
+  };
+  for (const r of active) {
+    if (r.startDate <= today && (await attempt(r.quotationId, "IN_PROGRESS", r.id))) out.started++;
+    if (r.endDate < today && (await attempt(r.quotationId, "COMPLETED", r.id))) out.completed++;
+  }
+  return out;
+}

@@ -26,6 +26,8 @@ export const PERMISSIONS = {
   QUOTATION_COSTING_SHEET: "quotation_costing_sheet_access",
   // Bookings
   BOOKING_MANAGE: "booking_manage_access",
+  /** Accept an availability clash with a reason, set an invoice Settled, move a trip In Progress or Completed (Managers and Head Office). */
+  BOOKING_OPERATIONS: "booking_operations_access",
   BOOKING_VIEW_TEAM: "booking_view_team_access",
   BOOKING_VIEW_ALL: "booking_view_all_access",
   /** See photos of a chosen hotel or attraction while planning (looked up on Google, never stored): Agents. */
@@ -50,6 +52,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.QUOTATION_REVIEW,
     PERMISSIONS.QUOTATION_MISC_COSTS,
     PERMISSIONS.QUOTATION_COSTING_SHEET,
+    PERMISSIONS.BOOKING_MANAGE,
+    PERMISSIONS.BOOKING_OPERATIONS,
     PERMISSIONS.BOOKING_VIEW_TEAM,
     PERMISSIONS.REPORTS_VIEW,
     PERMISSIONS.INFO_VIEW,

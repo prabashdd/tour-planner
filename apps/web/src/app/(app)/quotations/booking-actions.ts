@@ -1,0 +1,182 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { PERMISSIONS } from "@/modules/identity";
+import { requirePermission, requireUser } from "@/modules/identity/server";
+import {
+  acceptClash,
+  advanceReservation,
+  assignResources,
+  cancelReservation,
+  confirmReservation,
+  convertToReservation,
+  createClientLink,
+  reissueInvoice,
+  revokeClientLink,
+  saveGuestDetails,
+  setSettled,
+  type GuestDetails,
+} from "@/modules/booking/server";
+import { text, toFormState, type FormState } from "@/lib/form-state";
+
+const quotationId = (fd: FormData): number => {
+  const n = Number(text(fd, "quotationId"));
+  if (!Number.isInteger(n) || n < 1) throw new Error("Missing quotation");
+  return n;
+};
+
+const OK = (message: string): FormState => ({ ok: true, message });
+
+/** The field-level problems in the same sentence, since these forms show one message above the fields. */
+function failed(error: unknown, fd: FormData): FormState {
+  const state = toFormState(error, fd);
+  const details = state.fieldErrors ? Object.values(state.fieldErrors).join(". ") : "";
+  return details && !state.message?.includes(details) ? { ...state, message: `${state.message ?? ""} ${details}.`.trim() } : state;
+}
+
+function guestsFrom(fd: FormData): GuestDetails {
+  const count = Math.min(Math.max(Number(text(fd, "guestCount")) || 0, 0), 200);
+  const guests: GuestDetails["guests"] = [];
+  for (let i = 0; i < count; i++) {
+    const kind = text(fd, `g${i}kind`);
+    guests.push({ name: text(fd, `g${i}name`), nationality: text(fd, `g${i}nat`), kind: kind === "KID" || kind === "INFANT" ? kind : "ADULT" });
+  }
+  return { leadName: text(fd, "leadName"), leadEmail: text(fd, "leadEmail"), leadPhone: text(fd, "leadPhone"), requests: text(fd, "requests"), guests };
+}
+
+function done(id: number, message: string): FormState {
+  revalidatePath(`/quotations/${id}`, "layout");
+  revalidatePath("/quotations");
+  revalidatePath("/");
+  return OK(message);
+}
+
+export async function convertAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  try {
+    await convertToReservation(actor, id, guestsFrom(formData));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "Converted to a reservation. Choose the vehicle and driver, then confirm it.");
+}
+
+export async function saveGuestsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  try {
+    await saveGuestDetails(actor, id, guestsFrom(formData));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "Guest details saved.");
+}
+
+const optionalId = (fd: FormData, name: string): number | null => {
+  const raw = text(fd, name);
+  return raw === "" ? null : Number(raw);
+};
+
+export async function assignAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  try {
+    await assignResources(actor, id, { vehicleId: optionalId(formData, "vehicleId"), driverId: optionalId(formData, "driverId") });
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "Vehicle and driver saved.");
+}
+
+export async function acceptClashAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  try {
+    await acceptClash(actor, id, text(formData, "key"), text(formData, "reason"));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "Clash accepted, with your reason on record.");
+}
+
+export async function confirmReservationAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  let invoice = "";
+  try {
+    invoice = (await confirmReservation(actor, id)).invoiceNumber;
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, `Confirmed. Invoice ${invoice} was issued.`);
+}
+
+export async function advanceAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  const to = text(formData, "to") === "COMPLETED" ? "COMPLETED" : "IN_PROGRESS";
+  try {
+    await advanceReservation(actor, id, to);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, to === "COMPLETED" ? "Marked as completed." : "Marked as in progress.");
+}
+
+export async function cancelReservationAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requireUser();
+  const id = quotationId(formData);
+  try {
+    await cancelReservation(actor, id, text(formData, "reason"));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "The reservation is cancelled.");
+}
+
+export async function settleAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  const settled = text(formData, "settled") === "yes";
+  try {
+    await setSettled(actor, id, settled);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, settled ? "Marked as settled." : "Marked as not settled.");
+}
+
+export async function reissueAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  let version = 0;
+  try {
+    version = (await reissueInvoice(actor, id, text(formData, "note"))).version;
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, `Invoice version ${version} issued. The earlier versions are kept.`);
+}
+
+export async function createLinkAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  try {
+    await createClientLink(actor, id);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "A link was made. Copy it and send it to the client.");
+}
+
+export async function revokeLinkAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const id = quotationId(formData);
+  try {
+    await revokeClientLink(actor, id, Number(text(formData, "linkId")));
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "The link is switched off: it no longer opens.");
+}
