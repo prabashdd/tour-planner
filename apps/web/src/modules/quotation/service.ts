@@ -7,7 +7,7 @@ import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity
 import { namesForQuotations } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
-import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canCancel, canEdit, canReview, canSeeSheet, canUseSheet, canView, forbidden, isOwner, notFound, visibilityFilter } from "./access";
 import type { ItineraryDay } from "./engine/itinerary";
 import type { PricedQuotation } from "./engine/types";
@@ -447,6 +447,12 @@ export async function returnToAgent(actor: SessionUser, id: number, comment: str
     if (!canReview(actor, row)) throw forbidden();
     await tx.update(quotation).set({ status: "DRAFT", lastComment: text, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "RETURNED", text);
+    await publishEvent(tx, {
+      type: "quotation.returned",
+      subjectType: "quotation",
+      subjectId: String(id),
+      payload: { quotationId: id, reference: row.reference, agentId: row.agentId, clientName: row.clientName, comment: text, managerName: `${actor.firstName} ${actor.lastName}`.trim() },
+    });
     await revertReviewerSheet(tx, row, actor);
     await audit(tx, { actor: actor.id, action: "quotation.returned", subjectType: "quotation", subjectId: String(id) });
   });
@@ -475,7 +481,13 @@ async function lockFinalized(tx: Tx, row: Row, actor: SessionUser, kind: "APPROV
     })
     .where(eq(quotation.id, row.id));
   await recordEvent(tx, row.id, actor.id, kind, comment, { total: result.priced.totalCents, validUntil: until });
-  // The notification module (Phase 4) tells the Agent when it sees this audit entry (FR-10.5).
+  // FR-10.5 / FR-13.1: the notification module tells the Agent when it reads this event (ADR 0011).
+  await publishEvent(tx, {
+    type: "quotation.finalized",
+    subjectType: "quotation",
+    subjectId: String(row.id),
+    payload: { quotationId: row.id, reference: row.reference, agentId: row.agentId, clientName: row.clientName, totalCents: result.priced.totalCents, validUntil: until, by: kind, managerName: kind === "APPROVED" ? `${actor.firstName} ${actor.lastName}`.trim() : null },
+  });
   await audit(tx, { actor: actor.id, action: "quotation.finalized", subjectType: "quotation", subjectId: String(row.id), detail: { by: kind, agentId: row.agentId, reference: row.reference, total: result.priced.totalCents } });
 }
 

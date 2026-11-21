@@ -18,6 +18,7 @@ export {
   assignCompany,
   assignManager,
   changeUserRole,
+  contactsFor,
   countPendingVerifications,
   createUser,
   getOwnProfile,

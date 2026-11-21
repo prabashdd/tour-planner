@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { notifySoon } from "@/lib/notify";
 import {
   assignCompany,
   assignManager,
@@ -111,6 +112,7 @@ export async function sendResetLinkAction(_previous: FormState, formData: FormDa
   const actor = await requirePermission(PERMISSIONS.USERS_MANAGE);
   try {
     await sendPasswordResetLink(actor, text(formData, "id"));
+    notifySoon();
   } catch (error) {
     return toFormState(error);
   }

@@ -4,7 +4,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import type { SessionUser } from "@/modules/identity";
 import { lkrToUsd } from "@/modules/shared";
 import { isDomainError } from "@/modules/shared";
-import { auditLog, getDb } from "@/modules/shared/server";
+import { auditLog, domainEvent, getDb } from "@/modules/shared/server";
 import { saveSettings } from "@/modules/settings/server";
 import * as md from "@/modules/masterdata/server";
 import {
@@ -599,6 +599,11 @@ describe("FR-10: the review workflow", () => {
     const entries = await getDb().select().from(auditLog).where(eq(auditLog.action, "quotation.finalized"));
     expect(entries).toHaveLength(1);
     expect(entries[0]!.detail).toMatchObject({ agentId: agent.id });
+    // FR-10.5: the Agent is told through an event written in the same transaction
+    const events = await getDb().select().from(domainEvent).where(eq(domainEvent.type, "quotation.finalized"));
+    expect(events).toHaveLength(1);
+    expect(events[0]!.subjectId).toBe(String(id));
+    expect(events[0]!.payload).toMatchObject({ quotationId: id, agentId: agent.id, by: "FINALIZED", totalCents: frozenTotal });
   });
 
   it("FR-10.2, FR-10.3: submit, return with comments, resubmit and approve, as many times as it takes", async () => {
@@ -626,6 +631,10 @@ describe("FR-10: the review workflow", () => {
     expect(q.status).toBe("FINALIZED");
     expect(q.events.map((e) => e.kind)).toEqual(["CREATED", "SUBMITTED", "RETURNED", "SUBMITTED", "RETURNED", "SUBMITTED", "APPROVED"]);
     expect(q.events.find((e) => e.kind === "RETURNED")?.actorName).toContain("MANAGER");
+    const published = await getDb().select().from(domainEvent).orderBy(domainEvent.at);
+    expect(published.map((e) => e.type)).toEqual(["quotation.returned", "quotation.returned", "quotation.finalized"]);
+    expect(published[0]!.payload).toMatchObject({ agentId: agent.id, comment: "Raise the markup to 8%." });
+    expect(published[2]!.payload).toMatchObject({ by: "APPROVED" });
   });
 
   it("the Agent can withdraw a submitted quotation", async () => {

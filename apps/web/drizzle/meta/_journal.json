@@ -71,6 +71,13 @@
       "when": 1795347176456,
       "tag": "0009_place_photos_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795347236456,
+      "tag": "0010_notifications",
+      "breakpoints": true
     }
   ]
 }

@@ -17,6 +17,8 @@ type Props = {
   roleLabel: string;
   envLabel: string | null;
   signOut: (formData: FormData) => void | Promise<void>;
+  /** The notification bell, rendered on the server. */
+  bell?: ReactNode;
   children: ReactNode;
 };
 
@@ -54,7 +56,7 @@ function NavGroup({ title, items, pathname, onNavigate }: { title: string; items
 }
 
 /** The signed-in frame: sidebar (a drawer on phones), top bar with the user, theme and sign-out. */
-export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, children }: Props) {
+export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, bell, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -93,6 +95,7 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
               <p className="text-sm font-bold leading-tight">{userName}</p>
               <p className="text-xs text-muted">{roleLabel}</p>
             </div>
+            {bell}
             <ThemeToggle />
             <form action={signOut}>
               <button type="submit" className="inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3.5 text-sm font-semibold text-ink-2 hover:bg-brand-tint hover:text-brand-ink">

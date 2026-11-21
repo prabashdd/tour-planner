@@ -385,3 +385,14 @@ export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: st
   const row = await loadUser(getDb(), actor.id);
   return { firstName: row.firstName, lastName: row.lastName, email: row.email, phone: row.phone ?? "" };
 }
+
+/**
+ * How to reach people, for the notification module only (it has no permission to check: the caller is the system acting
+ * on an event). Unknown ids are left out. `active` is false for a deactivated account.
+ */
+export async function contactsFor(ids: readonly string[]): Promise<Map<string, { id: string; email: string; firstName: string; active: boolean }>> {
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (unique.length === 0) return new Map();
+  const rows = await getDb().select({ id: users.id, email: users.email, firstName: users.firstName, active: users.active }).from(users).where(inArray(users.id, unique));
+  return new Map(rows.map((r) => [r.id, r]));
+}

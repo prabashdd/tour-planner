@@ -8,7 +8,7 @@ import { emailOutbox, getDb, getEnv } from "@/modules/shared/server";
 
 export const metadata: Metadata = { title: "Dev mailbox" };
 
-/** Local development only: the emails the system queued (password reset links), since no mail server is attached yet. */
+/** Local development only: the emails the system queued (reset links, Finalized and Returned notices), which stay here when no email service is set up. */
 export default async function DevMailboxPage() {
   await requirePagePermission(PERMISSIONS.SETTINGS_MANAGE);
   if (getEnv().APP_ENV !== "local") notFound();
@@ -16,9 +16,9 @@ export default async function DevMailboxPage() {
   const mails = await getDb().select().from(emailOutbox).orderBy(desc(emailOutbox.createdAt)).limit(30);
   return (
     <>
-      <PageHeader title="Dev mailbox" description="Local only. Real email delivery arrives with the notification module; until then queued messages are listed here." />
+      <PageHeader title="Dev mailbox" description="Local only. With no email service set (RESEND_API_KEY), nothing leaves this machine: every message the system sends is listed here instead." />
       {mails.length === 0 ? (
-        <EmptyState title="No emails yet">Ask for a password reset to see one here.</EmptyState>
+        <EmptyState title="No emails yet">Ask for a password reset, or finalize a quotation, to see one here.</EmptyState>
       ) : (
         <div className="flex max-w-3xl flex-col gap-4">
           {mails.map((m) => (

@@ -25,7 +25,7 @@ export const auditLog = sharedSchema.table(
 
 /**
  * Emails waiting to be sent. Modules queue a message in the same transaction as the change that causes it;
- * the notification module delivers pending rows (Phase 4). Until then, local development reads them in the dev mailbox.
+ * the notification module delivers pending rows (ADR 0011). Local development without a mail provider reads them in the dev mailbox.
  */
 export const emailOutbox = sharedSchema.table(
   "email_outbox",
@@ -37,9 +37,37 @@ export const emailOutbox = sharedSchema.table(
     bodyText: text("body_text").notNull(),
     /** PENDING | SENT | FAILED */
     status: text("status").notNull().default("PENDING"),
+    /** What the message is for ("quotation.finalized", "auth.password_reset"...), as written to the notification log. */
+    kind: text("kind").notNull().default("system"),
+    /** What it is about, as "<subject>:<id>" (for example "quotation:12"), or null. */
+    ref: text("ref"),
+    /** The user it is for, when it is for a person of this system. */
+    userId: text("user_id"),
+    eventId: uuid("event_id"),
     attempts: integer("attempts").notNull().default(0),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     lastError: text("last_error"),
   },
   (table) => [index("email_outbox_status_idx").on(table.status, table.createdAt)],
+);
+
+/**
+ * Something that happened, written in the same transaction as the change (`publishEvent`). The notification module
+ * reacts to it (ADR 0011); the payload carries everything a receiver needs, so it never reads the sender's tables.
+ */
+export const domainEvent = sharedSchema.table(
+  "domain_event",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** Dotted name, for example "quotation.finalized". */
+    type: text("type").notNull(),
+    subjectType: text("subject_type").notNull(),
+    subjectId: text("subject_id").notNull(),
+    payload: jsonb("payload").notNull(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+  },
+  (table) => [index("domain_event_pending_idx").on(table.processedAt, table.at)],
 );

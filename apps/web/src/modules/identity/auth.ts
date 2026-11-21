@@ -195,6 +195,8 @@ export async function issueResetLink(db: DbOrTx, userId: string, email: string, 
     await tx.insert(passwordResets).values({ userId, tokenHash: hash, expiresAt });
     await queueEmail(tx, {
       to: email,
+      kind: "auth.password_reset",
+      userId,
       subject: "Reset your Serene Travels password",
       text: [
         `Hello ${firstName},`,

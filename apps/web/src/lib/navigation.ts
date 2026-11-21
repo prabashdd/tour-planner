@@ -1,7 +1,7 @@
 import { PERMISSIONS, type Permission } from "@/modules/identity";
 
 export type NavIcon =
-  | "dashboard" | "map" | "package" | "file" | "chart" | "info" | "users" | "building" | "settings" | "database" | "mail";
+  | "dashboard" | "map" | "package" | "file" | "chart" | "info" | "users" | "building" | "settings" | "database" | "mail" | "bell";
 
 export type NavItem = {
   label: string;
@@ -34,6 +34,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { label: "Master data", href: "/admin/master-data", icon: "database", anyOf: [PERMISSIONS.MASTERDATA_READ] },
   { label: "Settings", href: "/admin/settings", icon: "settings", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
   { label: "Review policy", href: "/admin/review-policy", icon: "file", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
+  { label: "Notification log", href: "/admin/notification-log", icon: "bell", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
   { label: "Dev mailbox", href: "/admin/dev-mailbox", icon: "mail", anyOf: [PERMISSIONS.SETTINGS_MANAGE], localOnly: true },
 ];
 

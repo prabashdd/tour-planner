@@ -4,6 +4,7 @@ import { ADMIN_NAV, MAIN_NAV, visibleNav } from "@/lib/navigation";
 import { displayName, ROLE_LABELS } from "@/modules/identity";
 import { requireUser } from "@/modules/identity/server";
 import { getEnv } from "@/modules/shared/server";
+import { NotificationBell } from "@/components/notification-bell";
 import { signOutAction } from "./actions";
 
 // Everything signed-in reads the session, so it streams in behind this boundary.
@@ -27,6 +28,11 @@ async function Shell({ children }: { children: React.ReactNode }) {
       roleLabel={ROLE_LABELS[user.role]}
       envLabel={env === "production" ? null : env === "uat" ? "UAT" : "Local"}
       signOut={signOutAction}
+      bell={
+        <Suspense fallback={null}>
+          <NotificationBell user={user} />
+        </Suspense>
+      }
     >
       {children}
     </AppShell>

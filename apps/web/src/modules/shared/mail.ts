@@ -5,6 +5,13 @@ export type OutgoingEmail = {
   to: string;
   subject: string;
   text: string;
+  /** What it is for, as written to the notification log. */
+  kind?: string;
+  /** What it is about, as "<subject>:<id>". */
+  ref?: string;
+  /** The user it is for. */
+  userId?: string;
+  eventId?: string;
 };
 
 /**
@@ -16,5 +23,9 @@ export async function queueEmail(db: DbOrTx, email: OutgoingEmail): Promise<void
     toAddress: email.to,
     subject: email.subject,
     bodyText: email.text,
+    kind: email.kind ?? "system",
+    ref: email.ref ?? null,
+    userId: email.userId ?? null,
+    eventId: email.eventId ?? null,
   });
 }

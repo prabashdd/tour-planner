@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { notifySoon } from "@/lib/notify";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission, requireUser } from "@/modules/identity/server";
 import {
@@ -324,6 +325,7 @@ async function workflow(formData: FormData, run: (actor: Awaited<ReturnType<type
   }
   revalidatePath(`/quotations/${id}`, "layout");
   revalidatePath("/quotations");
+  notifySoon(); // an approval or a return tells the Agent (FR-13.1); a no-op when nothing was published
   return OK(done);
 }
 

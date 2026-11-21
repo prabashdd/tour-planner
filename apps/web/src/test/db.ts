@@ -10,7 +10,7 @@ import { getDb } from "@/modules/shared/server";
 export async function resetDatabase(): Promise<void> {
   await getDb().execute(sql`
     truncate identity.users, identity.company, identity.sessions, identity.password_resets, identity.rate_limits,
-             settings.setting, shared.audit_log, shared.email_outbox,
+             settings.setting, shared.audit_log, shared.email_outbox, shared.domain_event, notification.inbox, notification.log,
              masterdata.destination, masterdata.season, masterdata.nationality, masterdata.meal_plan, masterdata.dietary_category,
              masterdata.property_type, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
              masterdata.vehicle_type, masterdata.driver, masterdata.guide, masterdata.misc_cost_type, masterdata.rate,
