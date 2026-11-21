@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+/* Dark mode follows <html data-theme="dark">, set before first paint by the inline script in layout.tsx. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
+ * Design tokens carried over from the old front end (red-apple-fe, utils/theme.ts): brand red #C41E3A,
+ * Plus Jakarta Sans, 10px / 18px radii, one light and one dark value per token.
+ * Always use the token utilities (bg-surface, text-ink, border-line, bg-brand ...), never raw hex,
+ * so dark mode keeps working. Status colours never use red - red is the brand.
+ */
+:root {
+  color-scheme: light;
+  --page-bg: #f6f7f9;
+  --surface: #ffffff;
+  --border: #e4e6ea;
+  --input-border: #d3d7dd;
+  --row-divider: #f0f1f4;
+  --text-primary: #1d2025;
+  --text-secondary: #3a3f47;
+  --text-muted: #5a606b;
+  --placeholder: #8a9099;
+  --primary-tint: #fcebee;
+  --brand-text: #c41e3a;
+  --link: #a3172f;
+  --link-hover: #851226;
+
+  --status-draft-bg: #eef0f3;
+  --status-draft-fg: #3a3f47;
+  --status-review-bg: #fff4db;
+  --status-review-fg: #7a5000;
+  --status-finalized-bg: #e8f0fb;
+  --status-finalized-fg: #1f55a0;
+  --status-confirmed-bg: #e6f4ec;
+  --status-confirmed-fg: #1a6b45;
+  --status-progress-bg: #e9e8fb;
+  --status-progress-fg: #3b3a9e;
+  --status-completed-bg: #dff3f1;
+  --status-completed-fg: #146a63;
+  --status-cancelled-bg: #f0eeee;
+  --status-cancelled-fg: #6a6363;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-bg: #1a1a1a;
+  --surface: #242424;
+  --border: #383838;
+  --input-border: #4a4a4a;
+  --row-divider: #2e2e2e;
+  --text-primary: #e6e6e6;
+  --text-secondary: #c9c9c9;
+  --text-muted: #a3a3a3;
+  --placeholder: #7a7a7a;
+  --primary-tint: rgba(196, 30, 58, 0.22);
+  --brand-text: #e9798b;
+  --link: #f1a8b4;
+  --link-hover: #f9d4da;
+
+  --status-draft-bg: #383838;
+  --status-draft-fg: #c9c9c9;
+  --status-review-bg: rgba(214, 150, 20, 0.24);
+  --status-review-fg: #f2cb74;
+  --status-finalized-bg: rgba(62, 130, 220, 0.24);
+  --status-finalized-fg: #9dc2f5;
+  --status-confirmed-bg: rgba(46, 160, 103, 0.22);
+  --status-confirmed-fg: #7dd9a9;
+  --status-progress-bg: rgba(110, 108, 220, 0.26);
+  --status-progress-fg: #b9b8f5;
+  --status-completed-bg: rgba(40, 170, 160, 0.22);
+  --status-completed-fg: #86dcd4;
+  --status-cancelled-bg: #333030;
+  --status-cancelled-fg: #b3acac;
+}
+
+@theme inline {
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+
+  /* Brand red scale, #C41E3A at 600 (the old appleRed palette). */
+  --color-brand-50: #fdecef;
+  --color-brand-100: #f9d4da;
+  --color-brand-200: #f1a8b4;
+  --color-brand-300: #e9798b;
+  --color-brand-400: #e25269;
+  --color-brand-500: #dd3a53;
+  --color-brand-600: #c41e3a;
+  --color-brand-700: #a3172f;
+  --color-brand-800: #851226;
+  --color-brand-900: #690d1d;
+  --color-brand: #c41e3a;
+
+  --color-page: var(--page-bg);
+  --color-surface: var(--surface);
+  --color-line: var(--border);
+  --color-line-input: var(--input-border);
+  --color-divider: var(--row-divider);
+  --color-ink: var(--text-primary);
+  --color-ink-2: var(--text-secondary);
+  --color-muted: var(--text-muted);
+  --color-placeholder: var(--placeholder);
+  --color-brand-tint: var(--primary-tint);
+  --color-brand-ink: var(--brand-text);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+
+  --color-status-draft-bg: var(--status-draft-bg);
+  --color-status-draft-fg: var(--status-draft-fg);
+  --color-status-review-bg: var(--status-review-bg);
+  --color-status-review-fg: var(--status-review-fg);
+  --color-status-finalized-bg: var(--status-finalized-bg);
+  --color-status-finalized-fg: var(--status-finalized-fg);
+  --color-status-confirmed-bg: var(--status-confirmed-bg);
+  --color-status-confirmed-fg: var(--status-confirmed-fg);
+  --color-status-progress-bg: var(--status-progress-bg);
+  --color-status-progress-fg: var(--status-progress-fg);
+  --color-status-completed-bg: var(--status-completed-bg);
+  --color-status-completed-fg: var(--status-completed-fg);
+  --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --color-status-cancelled-fg: var(--status-cancelled-fg);
+
+  --radius-md: 10px;
+  --radius-lg: 18px;
+}
+
+body {
+  background: var(--page-bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+/* Touch targets of at least 44px for primary controls; visible keyboard focus everywhere. */
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}

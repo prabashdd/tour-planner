@@ -1,0 +1,150 @@
+# Serene Travels Agent System - Build Plan
+
+Status: DRAFT v1 (2026-11-21). Source of requirements: `D:\dev\Agent_System_FRS_latest.docx` (v2.1) - **unchanged**.
+Reference project for conventions: `D:\Amandi\houseofoud` (same author, same habits).
+
+## 1. Decisions
+
+| Area | Decision |
+|---|---|
+| Architecture | **One deployable**: a TypeScript modular monolith inside a Next.js 16 app (App Router). No microservices, no gateway, no Consul. |
+| Hosting | **Vercel** (functions + static), Postgres on **Neon** via the Vercel Marketplace, files in **Vercel Blob**, email via **Resend** |
+| Environments | **UAT** and **PROD**: separate Vercel environments, separate Neon projects, separate Blob stores, separate Google Sheets, separate secrets. `main` -> PROD, `uat` -> UAT, every PR -> preview |
+| UI | Tailwind CSS (v4) with the old FE's look: brand red `#C41E3A`, Plus Jakarta Sans, 10px / 18px radii, light + dark tokens, status badges, logo SVGs from `D:\dev\front-end\red-apple-fe` |
+| Auth | **In-app auth** (users, roles and sessions in our Postgres) because Keycloak cannot run on Vercel. Roles stay `ADMIN` (Head Office), `MANAGER`, `AGENT`. Custom login / register / forgot-password pages kept. **Decided 2026-11-21: Keycloak dropped, same roles and permissions** (ADR 0002). |
+| DB access | Drizzle ORM + SQL migrations in git, applied by the deploy workflow. One Postgres schema per module. |
+| Money | Integer cents in code (USD), `numeric(12,2)` in the database. LKR-denominated rates are converted with the Head Office-maintained FX rate. No floats for money. |
+| Old DB | `tour-management` is **read-only**. A one-off ETL script copies what we need into the new DB. |
+| Master data | Rebuilt **from the consumers' needs**, not table-by-table CRUD (section 4). |
+| Rates | Hotel rates (and other rates) can be synced from a **Google Sheet**; a Settings area controls it (section 5). |
+
+## 2. Module layout (the "modulith")
+
+```
+apps/web/src/              (the Next.js app lives in apps/web; docs, workflows and tools stay at the repository root; still one deployable)
+  app/                     routes only: pages, layouts, route handlers (thin)
+  components/              shared UI built on the brand tokens
+  modules/
+    identity/              users, roles, teams (manager -> agents), companies, sessions
+    settings/              typed, audited, HO-editable configuration (as in Oud)
+    masterdata/            read facade for others + the few HO tools that are really needed
+    quotation/             planning, pricing engine, review workflow, packages
+    booking/               reservation, availability re-check, voucher, invoice, client link
+    notification/          outbox, in-app + email delivery, notification log
+    shared/                money, dates, errors, db client, audit, outbox
+```
+
+Rules (enforced in CI, the equivalent of Spring Modulith's `verify()`):
+- A module exposes **only** `modules/<name>/index.ts` (public API + types). Importing anything else from another module fails lint (`eslint-plugin-boundaries` or `dependency-cruiser`).
+- A module owns its tables. Other modules never query them; they call the public API or react to a domain event.
+- Allowed dependencies: `quotation -> masterdata, settings, identity`; `booking -> quotation, masterdata, notification`; `notification -> identity, settings`; nothing depends on `quotation` except `booking`.
+- Pages call modules through server actions / route handlers that validate with zod. The pricing engine is pure TypeScript (no I/O) so it is fully unit-testable.
+
+## 3. Requirement map (FRS -> module)
+
+| FRS | Module | Notes |
+|---|---|---|
+| FR-1, NFR-3 | identity | Role-based access: HO sees all, Manager sees own team, Agent own, Client read-only link |
+| FR-2 | quotation | Plan: nationality, dates (>= 2 nights), season from dates, flights, destinations + nights must sum, pax (adult 12+, kid 3-12, infant <2), trip type |
+| FR-3 | quotation + masterdata | Suggestions by destination/dates/nationality/group/dietary; per-property child rule; extra beds only on Double/Single; baby cot; guide accommodation as separate line; hotel inclusions as separate lines |
+| FR-4 | quotation | Meal plan and dietary set **per day**; closed-day restaurants excluded; HB/BB "meals outside" = +15 km (rate from settings) |
+| FR-5, FR-6 | quotation | Vehicle by guests + guide; capacity table in master data; guide rules (Car/Van optional, Mini Coach+ National Guide compulsory); chauffeur guide 10-guest limit flag |
+| FR-7 | quotation | Entry fees (guest, +18% tax; guide fee without tax), safari ticket + jeeps (6 per jeep), per-person vs fixed-group pricing, site-tour packages, Tuk Tuk or walk |
+| FR-8, FR-9 | quotation | Itinerary, live running cost, draft at any step, USD itemised quotation with subtotal / tax / discounts / total / validity |
+| FR-10, FR-18, FR-19 | quotation | Manager review (required when markup < 8%, configurable per team), send-back loop, Manager-added misc costs and National Guide accommodation, promotions |
+| FR-11, FR-12, FR-14 | booking | Convert -> availability re-check -> guest details -> Confirmed; voucher (no prices) + invoice PDFs, numbering, versions kept, Settled flag; client read-only link |
+| FR-13, NFR-4 | notification | Agent notified at Finalized; every notification logged (who, what, when) |
+| FR-15, FR-16 | quotation / masterdata | My Packages (templates); Info articles |
+| FR-17, NFR-1 | masterdata + settings | Everything rate- or rule-like is data, not code |
+
+## 4. Master data, designed from the consumers
+
+The old service had CRUD for ~40 tables. The new `masterdata` module is built backwards from what the other modules ask it, and the admin UI only covers what Head Office really edits by hand.
+
+**Read facade used by quotation / booking (the contract):**
+- `seasonFor(date)`; `nationalities()`; `destinations()`; `distanceKm(from, to)` (prefers road rows, falls back to computed OSM rows)
+- `suggestProperties({destination, dates, nationality, adults, kids, infants, dietary})` -> properties with room options, child rule applied and explained, dietary suitability, cheapest first
+- `priceRoom({property, room, season, nationality, occupancy, mealPlan, at})` -> price + which rate matched (exact vs fallback)
+- `vehicleFor(seatsNeeded)`; `perKmRate()`; `guideRules(vehicleType)`; `guideAccommodationRate(destination, season)`
+- `attractionsFor(destination)`, `priceAttraction({attraction, nationality, pax, at})` (per-person / fixed-group / safari + jeeps / package), `tukTukFor(attraction)`
+- `miscCostRate(type, nationality)`; `activePromotions({destination, season, groupSize, at})`; `taxRate()`; `restaurantsOpen(destination, date, dietary)`
+- `availability(property|vehicle|driver, dates)` for the re-check at conversion
+
+**Rate model:** one generic versioned-rate pattern (effective_from / effective_to, never overwritten, set = close old + open new), as in the old rate engine, but only the families the engine uses.
+
+**Admin UI (Head Office):** Settings, Rate sync (section 5), Hotels (properties, rooms, child rules, inclusions, dietary), Vehicles & drivers & guides (with expiry alerts), Attractions and Tuk Tuk and packages, Promotions, Info articles, Seasons. Lists and edits only where a sheet is not the source.
+
+**Source data and the clean-up:** ETL reads `tour-management` (read-only) into one canonical model. Proposed: `property_v2` + room/rate-sheet model as the base; the 1,320 legacy properties come across as "unrated" shells; legacy hotel rates (all expired) kept as history only. Suspect `location_distance` rows (self-pointing, zero or negative) are flagged, not loaded as valid.
+
+**Demo data:** empty families (nationalities, attraction fees, per-km, misc costs, Tuk Tuk, packages, promotions, current hotel rates for a handful of hotels) get clearly flagged `source = 'DEMO'` rows so the quotation engine runs end to end. A switch in Settings hides demo data; real sheet data supersedes it.
+
+## 5. Google Sheet rate sync + Settings
+
+- **Direction:** sheet -> database only. The sheet is the source of truth for the rates it covers.
+- **Access:** a Google service account with read-only access to the sheet (the sheet is shared with the service account's email). Credentials live in Vercel environment variables, never in git or in the UI.
+- **Flow:** fetch tabs -> validate every row (known hotel / room / season / nationality, numbers, date ranges, no overlaps) -> build a **diff preview** (new / changed / ended rates) -> apply atomically using the close-and-open rule. Rows with errors are reported by sheet row number and skipped; clean runs can auto-apply.
+- **When:** nightly Vercel Cron per environment, plus a "Sync now" button. Each run is stored (who/when/counts/errors).
+- **UAT and PROD** point at different sheets (or tabs) via settings.
+- **Decisions (2026-11-21):**
+  1. **Real contract structure.** Rates follow each hotel's own contract periods (not only the three global seasons), as in `D:\dev\costing\Rate_Sheets_Review.xlsx`: contract, periods, room x meal plan x occupancy, supplements, child policy, cancellation and stay rules. Market (for example Russia/CIS) maps to nationality. Offers with booking windows come later.
+  2. **Who fills it:** Head Office staff only, copying from hotel contracts. One long-format row per rate.
+  3. **Scope:** hotels first. Other families (per-km, attraction fees, misc costs, tuk-tuk, packages, promotions, guide accommodation) become extra tabs on the same mechanism later.
+  4. **Sync behaviour:** new and changed rows that pass validation are applied automatically (close-and-open); the diff is shown afterward. Rows that disappear from the sheet are only flagged, never auto-ended. Rows with errors are reported by sheet row and skipped.
+  5. **Tax and service charge:** stored as a flag per contract (tax included, service charge included) and shown on the quotation.
+- **Sheet layout:** tabs `Contracts`, `Periods`, `Rates`, `Supplements`, `Child policy`, `Cancellation & stay`, `Notes` (the same shape as `Rate_Sheets_Review.xlsx`, which already carries a Checked / Comment column pair for staff review). Template to be produced in Phase 2.
+- **Settings page** (typed, validated, audited, optimistic-locked, per-field errors, as in Oud): company profile and letterhead, USD/LKR rate, tax % (18), outside-meal km (15) and per-km rate, markup threshold (8%) and default markup, quotation validity and payment terms, invoice numbering, season date ranges, review-required per team, sheet sync config, notification settings, demo-data switch. Secrets are not editable in the UI.
+
+## 6. Environments, CI/CD, GitHub workflows
+
+| | UAT | PROD |
+|---|---|---|
+| Git branch | `uat` | `main` |
+| Vercel | custom environment `uat` + domain `uat.<domain>` | Production + `<domain>` |
+| Database | Neon project `serene-uat` (scale-to-zero) | Neon project `serene-prod` |
+| Blob / email / sheet | own store, own Resend domain/key, own sheet | own |
+| Feature previews | every PR gets a preview deployment against a Neon branch of UAT | - |
+
+Workflows (`.github/workflows`, adapted from Oud's `ci.yml`, `deploy.yml`, `security.yml`):
+- `ci.yml` (PR + push): install, lint, typecheck, module-boundary check, unit tests (pricing engine), integration tests against a Postgres service container, `next build`.
+- `deploy.yml`: on `uat` and `main` -> run DB migrations for that environment, then deploy through Vercel (CLI or Git integration), then a smoke test. Production uses a protected GitHub environment with a required reviewer.
+- `security.yml`: CodeQL, dependency review, secret scan.
+- Config only; I will not link Vercel, create the GitHub repo, or push anything until you say so.
+
+## 7. Cost contrast: AWS plan vs Vercel (monthly, USD, estimates)
+
+AWS figures are from your `Serene_Travels_AWS_Hosting_Plan.pdf` (six Java processes + Keycloak on one EC2 per environment, RDS for production). Vercel figures use currently published prices (see sources in the chat reply); real bills depend on traffic and must be checked in each vendor's calculator.
+
+| Item | AWS plan (UAT + PROD) | Vercel (UAT + PROD) |
+|---|---|---|
+| Compute / hosting | EC2 t4g.large x2: $18-55 + $55 | Vercel Pro: $20 per deploying seat (includes $20 usage credit), both environments in one team |
+| Database | RDS small $34 (prod) + UAT on the server | Neon, usage based: PROD about $15-40, UAT about $3-8 (scale-to-zero) |
+| Files | S3, CloudFront | Vercel Blob about $1-2 |
+| Email | SES (cents) | Resend free tier (3,000/month) for UAT; $20 Pro for PROD only if needed |
+| HTTPS, domain routing, backups, snapshots, alarms | $4-9 | included (Neon point-in-time restore on paid plans) |
+| Identity (Keycloak) | on the same server | in-app: $0 |
+| **Total** | **about $137 (UAT scheduled) to $174 (UAT always on)** | **about $45-95** |
+| Not in the numbers | OS and Docker patching, no failover, my time to run it | per-seat cost for each extra developer ($20), usage overage if traffic spikes (set a spend limit), cold starts |
+
+**Superseded by `docs/hosting-plan.md`** (detailed, with scenarios and usage maths): Vercel + Neon is about **$32 lean / $48 expected / $120 comfortable** per month for UAT + PROD, against $137-174 for the old Java AWS plan. Most of that saving comes from dropping Java microservices and Keycloak, not from the platform: an AWS server running the new modulith would be cheaper still at about $29 / 35 / 83 (low / expected / high; own estimate), so Vercel is chosen for convenience, not price. Editable maths: `docs/Serene-Travels-Cost-Sheet.xlsx`. Region: Singapore (`sin1`) for functions and Neon; Mumbai could not be confirmed on Neon.
+
+## 8. Phases (target: today = 1-3, then iterate)
+
+| Phase | Content |
+|---|---|
+| 0 | **DONE 2026-11-21**: repo, Next.js 16 + Tailwind brand tokens (light/dark), Drizzle + `shared.audit_log` migration, module skeleton with enforced boundaries, money helpers with tests, env validation, `/api/health`, CI / deploy / preview / security workflows (deploy and preview untested until Vercel exists), ADRs 0001-0004 |
+| 1 | identity + settings: login/register/forgot, roles, teams, companies, settings framework, audit |
+| 2 | masterdata: schema, ETL from `tour-management`, demo data, read facade, Head Office screens, Google Sheet sync |
+| 3 | quotation: pricing engine (unit-tested against FRS rules), Plan Tour wizard, running cost, drafts, review workflow, misc costs, promotions |
+| 4 | notification: outbox, in-app + email, notification log, Agent notified at Finalized |
+| 5 | booking: conversion + availability, voucher + invoice PDFs, client link, My Packages, Info, dashboard + reports |
+
+## 9. Open questions
+
+Resolved (2026-11-21): auth is in-app with the same roles and permissions (ADR 0002); the 9 Keycloak users are test accounts;
+region is Singapore for functions and Neon (Mumbai not confirmed on Neon); the Google Sheet template is mine to design (decisions in section 5).
+
+Still open:
+- **B. Google Cloud service account.** Who owns it (needed in Phase 2 for the rate sync)?
+- **C. Domain.** Production domain name and the `uat.` subdomain.
+- **E. Auth library spike (Phase 1).** Confirm Better Auth against the permission model, or implement sessions in the `identity` module.
+- **F. Vercel and GitHub set-up.** Guided walk-through when you are ready (hosting-plan.md section 9); nothing has been created, linked or pushed.

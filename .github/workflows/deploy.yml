@@ -1,0 +1,89 @@
+name: Deploy
+
+# main -> PROD (GitHub environment "production", with a required reviewer)
+# uat  -> UAT  (GitHub environment "uat", the Vercel custom environment "uat")
+#
+# UNTESTED until the Vercel project and GitHub environments exist (see docs/hosting-plan.md section 9).
+# The Vercel CLI flags (--environment / --target for a custom environment) must be confirmed on the first run.
+#
+# Vercel's own Git deployments are switched off in vercel.json, so a deploy happens only here, after CI passes.
+# That also means developers who only push to GitHub need no Vercel seat.
+
+on:
+  push:
+    branches: [main, uat]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.ref_name == 'main' && 'production' || 'uat' }}
+
+    # npm and migration steps run in the app folder. The Vercel steps run from the repository root:
+    # the Vercel project's Root Directory is set to apps/web, so the CLI must start one level above it.
+    defaults:
+      run:
+        working-directory: apps/web
+
+    env:
+      TARGET: ${{ github.ref_name == 'main' && 'production' || 'uat' }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - run: npm ci
+
+      # Migrations must be backward compatible (add first, remove later): the old version keeps serving until
+      # the new one is live.
+      - name: Apply database migrations
+        run: npm run db:migrate
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+
+      - name: Pull Vercel environment settings
+        working-directory: .
+        run: npx --yes vercel pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
+
+      - name: Build
+        working-directory: .
+        run: npx --yes vercel build --target="$TARGET" --token="$VERCEL_TOKEN"
+
+      - name: Deploy
+        working-directory: .
+        run: npx --yes vercel deploy --prebuilt --target="$TARGET" --token="$VERCEL_TOKEN"
+
+      - name: Smoke test
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          code=000
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o health.json -w "%{http_code}" -H "x-vercel-protection-bypass: ${BYPASS}" "${APP_URL}/api/health" || true)
+            if [ "$code" = "200" ]; then cat health.json; exit 0; fi
+            sleep 10
+          done
+          echo "Health check failed (last status $code)"
+          exit 1
