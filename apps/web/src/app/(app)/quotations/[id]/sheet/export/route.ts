@@ -12,7 +12,7 @@ export async function GET(_request: Request, { params }: RouteContext<"/quotatio
   if (!Number.isInteger(id) || id < 1) return new Response("Not found", { status: 404 });
   try {
     const view = await getCostingSheet(actor, id);
-    const { buffer } = await buildCostingWorkbook({ reference: view.reference, clientName: view.clientName, tripType: view.plan.tripType, persons: view.persons, children: view.plan.kidAges.length, sheet: view.sheet });
+    const { buffer } = await buildCostingWorkbook({ reference: view.reference, clientName: view.clientName, tripType: view.plan.tripType, persons: view.persons, children: view.plan.kidAges.length, extraKm: view.extraKm.km, sheet: view.sheet });
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -15,6 +15,8 @@ export type ExportInput = {
   persons: number;
   /** How many of the paying guests are children. */
   children?: number;
+  /** Distance a Manager added in review: exported as one more programme row, so the kilometres add up as on screen. */
+  extraKm?: number;
   sheet: Sheet;
 };
 
@@ -35,7 +37,8 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   const { sheet } = input;
   const accommodation = input.tripType !== "TRANSPORT_ONLY";
   const transport = input.tripType !== "ACCOMMODATION_ONLY";
-  const result = computeSheet(sheet, { persons: input.persons, transport, accommodation });
+  const extraKm = Math.max(0, input.extraKm ?? 0);
+  const result = computeSheet(sheet, { persons: input.persons, transport, accommodation, extraKm });
 
   // The vehicle columns: the options, or one empty column for a trip with no transport.
   const vehicles: SheetVehicle[] = transport
@@ -100,12 +103,14 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   const progHead = 23;
   head(progHead, ["Programme and hotels (day)", "Hotel", "KMs", "SGL", "DBL", "TPL", "B", "L", "D", "Guide room (LKR)", "Child (per night)"]);
   const first = progHead + 1;
-  const n = Math.max(sheet.days.length, 1);
+  const extraRow = extraKm > 0 ? 1 : 0;
+  const n = Math.max(sheet.days.length + extraRow, 1);
   const last = progHead + n;
   for (let i = 0; i < n; i++) {
-    const d = sheet.days[i];
+    const isExtra = extraRow === 1 && i === sheet.days.length;
+    const d = isExtra ? ({ km: extraKm } as Partial<Sheet["days"][number]>) : sheet.days[i];
     const r = first + i;
-    set(`A${r}`, d?.label || `Day ${i + 1}`, { input: true });
+    set(`A${r}`, isExtra ? "Extra distance (added in review)" : d?.label || `Day ${i + 1}`, { input: true });
     set(`B${r}`, d?.hotel ?? "", { input: true });
     const nums = [d?.km ?? 0, d?.sgl ?? 0, d?.dbl ?? 0, d?.tpl ?? 0, d?.breakfast ?? 0, d?.lunch ?? 0, d?.dinner ?? 0, d?.guideAccomLkr ?? 0, d?.child ?? 0];
     nums.forEach((v, k) => set(`${letter(3 + k)}${r}`, v, { fmt: k === 0 || k === 7 ? LKR : MONEY, input: true }));

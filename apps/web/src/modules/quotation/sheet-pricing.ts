@@ -67,10 +67,15 @@ export function withPlanEntrance(sheet: Sheet, planned: PricedQuotation, plan: P
   return { ...sheet, entrance: [...planEntranceLines(planned, plan), ...typed].slice(0, SHEET_LIMITS.entrance) };
 }
 
-export function priceFromSheet(built: PricedQuotation, plan: Plan, sheetAsSaved: Sheet): PricedQuotation {
+/** The options the sheet is computed with, here and in the browser: the guests, what the trip type needs, and the Manager's extra distance. */
+export function sheetOptions(plan: Pick<Plan, "adults" | "kidAges" | "tripType">, extraKm = 0) {
+  return { persons: payingGuests(plan), transport: plan.tripType !== "ACCOMMODATION_ONLY", accommodation: plan.tripType !== "TRANSPORT_ONLY", extraKm };
+}
+
+export function priceFromSheet(built: PricedQuotation, plan: Plan, sheetAsSaved: Sheet, extraKm = 0): PricedQuotation {
   const sheet = withPlanEntrance(sheetAsSaved, built, plan);
   const persons = payingGuests(plan);
-  const options = { persons, transport: plan.tripType !== "ACCOMMODATION_ONLY", accommodation: plan.tripType !== "TRANSPORT_ONLY" };
+  const options = sheetOptions(plan, extraKm);
   const result = computeSheet(sheet, options);
   const pricing = sheetLines(result, sheet, { persons, children: plan.kidAges.length });
 

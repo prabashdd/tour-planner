@@ -28,6 +28,8 @@ export const PERMISSIONS = {
   BOOKING_MANAGE: "booking_manage_access",
   BOOKING_VIEW_TEAM: "booking_view_team_access",
   BOOKING_VIEW_ALL: "booking_view_all_access",
+  /** See photos of a chosen hotel or attraction while planning (looked up on Google, never stored): Agents. */
+  PLACE_PHOTOS: "place_photos_view_access",
   // Other modules
   PACKAGES_MANAGE: "packages_manage_access",
   REPORTS_VIEW: "reports_view_access",
@@ -54,6 +56,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   ],
   AGENT: [
     PERMISSIONS.QUOTATION_CREATE,
+    PERMISSIONS.PLACE_PHOTOS,
     PERMISSIONS.BOOKING_MANAGE,
     PERMISSIONS.PACKAGES_MANAGE,
     PERMISSIONS.INFO_VIEW,

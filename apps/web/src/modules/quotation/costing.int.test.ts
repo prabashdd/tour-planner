@@ -26,6 +26,7 @@ import {
   saveDestinations,
   savePricing,
   saveTrip,
+  setManagerExtraKm,
   setPricingBasis,
   sheetLookups,
   startSheetQuotation,
@@ -248,6 +249,26 @@ describe("the review rule and the workflow", () => {
     await saveTrip(manager.user, id, TRIP);
     await fails(submitForReview(manager.user, id));
     await fails(finalizeQuotation(manager.user, id));
+  });
+
+  it("the Manager's extra distance from the review panel is counted in the sheet's kilometres", async () => {
+    const id = await agentPlan();
+    await submitForReview(agent.user, id);
+    await setPricingBasis(manager.user, id, "SHEET");
+    const before = await getQuotation(manager.user, id);
+    const kmBefore = before.priced.summary.totalKm!;
+    await setManagerExtraKm(manager.user, id, { km: 50, note: "Airport pick-up from Colombo" });
+    const after = await getQuotation(manager.user, id);
+    expect(after.priced.summary.totalKm).toBeCloseTo(kmBefore + 50, 1);
+    expect(after.priced.totalCents).toBeGreaterThan(before.priced.totalCents); // Rs 100 a km, shared by the guests
+    const [stored] = await getDb().select({ total: quotation.totalCents, priced: quotation.priced }).from(quotation).where(eq(quotation.id, id));
+    expect(stored!.total).toBe(after.priced.totalCents); // the saved price (what the list and the Agent read) moved too
+    expect(stored!.priced?.summary.totalKm).toBeCloseTo(kmBefore + 50, 1);
+    const view = await getCostingSheet(manager.user, id);
+    expect(view.extraKm).toEqual({ km: 50, note: "Airport pick-up from Colombo" });
+    expect(view.sheet.days.reduce((a, d) => a + d.km, 0)).toBeCloseTo(kmBefore, 1); // the day rows are untouched
+    await setManagerExtraKm(manager.user, id, { km: null, note: "" });
+    expect((await getQuotation(manager.user, id)).priced.totalCents).toBe(before.priced.totalCents);
   });
 
   it("the reviewing Manager may change the sheet of a Submitted quotation, and only then", async () => {

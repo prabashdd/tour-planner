@@ -76,4 +76,12 @@ describe.skipIf(!existsSync(LIBREOFFICE))("the exported formulas, recalculated b
     const engineTotal = sheetLines(result, sheet, { persons, children }).totalCents / 100;
     expect(resultOf(ws.getCell(cells.total))).toBeCloseTo(engineTotal, 1); // within a few cents: Excel rounds per person, the system per line
   }, 180_000);
+
+  it("a Manager's extra distance is one more programme row, so the workbook's kilometres match the screen", async () => {
+    const sheet = trial();
+    const { ws, cells } = await recalculated("extra-km", { reference: "QT-2027-0001", clientName: "Test", tripType: "ROUND_TOUR", persons: 2, extraKm: 40, sheet });
+    const result = computeSheet(sheet, { persons: 2, extraKm: 40 });
+    expect(result.totalKm).toBeCloseTo(computeSheet(sheet, { persons: 2 }).totalKm + 40, 6);
+    for (const c of result.columns) expect(resultOf(ws.getCell(cells.sellPp[c.vehicleId]!)), `selling price, ${c.name}`).toBeCloseTo(c.sellPp, 6);
+  }, 180_000);
 });

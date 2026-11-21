@@ -10,7 +10,8 @@ import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
 import { loadFacts } from "./facts";
 import { planSchema, tripDates } from "./plan";
-import { loadAdditions, priceAndCorrect, recordEvent } from "./service";
+import { columnsFor, loadAdditions, priceAndCorrect, recordEvent } from "./service";
+import { pricingSheet } from "./sheet-pricing";
 import { quotation, quotationMiscCost } from "./schema";
 
 type Row = typeof quotation.$inferSelect;
@@ -24,8 +25,12 @@ async function load(tx: Tx, actor: SessionUser, id: number): Promise<Row> {
 
 /** Keep the stored price in step after a cost is added or removed. */
 async function reprice(tx: Tx, row: Row) {
-  const { priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
-  await tx.update(quotation).set({ priced, totalCents: priced.totalCents, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, row.id));
+  // On a quotation priced by the costing sheet, the Manager's extra distance is part of the sheet's kilometres.
+  const { plan, priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), pricingSheet(row));
+  await tx
+    .update(quotation)
+    .set({ priced, totalCents: priced.totalCents, ...(row.pricingBasis === "SHEET" ? columnsFor(plan, priced) : {}), updatedAt: new Date(), version: row.version + 1 })
+    .where(eq(quotation.id, row.id));
 }
 
 const parseQuantity = (v: number): number => {

@@ -2,6 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { Alert, Card } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { LinkButton } from "@/components/ui/button";
+import { PlacePhotosButton } from "@/components/place-photos-button";
 import type { ActivityChoices, QuotationView } from "@/modules/quotation/server";
 import { addActivityAction, removeActivityAction, saveDayNoteAction, setTukTukAction } from "../actions";
 import { weekdayDate } from "./quote-view";
@@ -50,6 +51,11 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
                       <span>
                         <strong>{label}</strong>
                         {a.packageId ? <span className="ml-2 text-xs text-muted">combined ticket</span> : null}
+                        {a.attractionId ? (
+                          <span className="ml-3 inline-block align-middle">
+                            <PlacePhotosButton kind="attraction" id={a.attractionId} name={label} />
+                          </span>
+                        ) : null}
                       </span>
                       <span className="flex flex-wrap items-center gap-3">
                         {ref?.tukTuk ? (

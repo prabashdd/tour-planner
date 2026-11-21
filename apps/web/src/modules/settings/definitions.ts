@@ -101,6 +101,8 @@ export const SETTING_DEFINITIONS = [
 
   // ---- System
   { key: "system.demo_data_visible", group: "system", label: "Show demo data", type: "boolean", default: true, help: "Demo rates and records are flagged DEMO. Turn off before go-live." },
+  { key: "system.place_photos_enabled", group: "system", label: "Photos of hotels and attractions for Agents", type: "boolean", default: true, help: "Shows a Photos button beside a chosen hotel or attraction, with pictures looked up on Google and never stored (ADR 0008). It also needs the GOOGLE_PLACES_API_KEY environment variable; turn this off to stop it at once, whatever the key." },
+  { key: "system.live_distances_enabled", group: "system", label: "Live distances from Google for planners", type: "boolean", default: true, help: "Shows a \"Find live\" button beside a distance, which asks Google for the road distance between two places as a suggestion (never saved by itself, never changes a price on its own). It also needs the GOOGLE_ROUTES_API_KEY environment variable; turn this off to stop it at once, whatever the key. Each press is one billed request." },
 ] as const satisfies readonly SettingDefinition[];
 
 export type SettingKey = (typeof SETTING_DEFINITIONS)[number]["key"];

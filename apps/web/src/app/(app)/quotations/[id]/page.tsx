@@ -155,7 +155,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           </div>
         </section>
 
-        {q.can.addMisc || q.can.review ? (
+        {q.can.addMisc || q.can.review || q.can.setExtraKm ? (
           <ReviewPanel
             quotation={q}
             miscTypes={miscTypes}
@@ -168,7 +168,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         {priced.stays.length ? (
           <section className="flex flex-col gap-3">
             <h2 className="text-lg font-extrabold">Hotels, terms and child rules</h2>
-            <StayNotes priced={priced} />
+            <StayNotes priced={priced} photos />
           </section>
         ) : null}
 

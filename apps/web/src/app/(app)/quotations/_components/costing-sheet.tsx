@@ -23,6 +23,8 @@ type Props = {
   /** The viewer may switch what prices the quotation. */
   canSwitch: boolean;
   persons: number;
+  /** Distance a Manager added to the whole trip in review; counted in the kilometres. */
+  extraKm: { km: number; note: string | null };
   /** The children's ages: they pay the child price. */
   childAges: number[];
   tripType: string;
@@ -38,7 +40,7 @@ type Save = { state: "idle" } | { state: "saving" } | { state: "saved"; at: Date
 const TH = "px-1 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-muted";
 const TD = "px-1 py-1 align-middle";
 
-export function CostingSheet({ id, initial, editable, basis, derived, frozen, canSwitch, persons, childAges, tripType, nationality, startDate, lookups, tripIssues }: Props) {
+export function CostingSheet({ id, initial, editable, basis, derived, frozen, canSwitch, persons, extraKm, childAges, tripType, nationality, startDate, lookups, tripIssues }: Props) {
   const router = useRouter();
   const [sheet, setSheet] = useState<Sheet>(initial);
   const [save, setSave] = useState<Save>({ state: "idle" });
@@ -69,7 +71,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
     }, 700);
   };
 
-  const options = useMemo(() => ({ persons, transport: tripType !== "ACCOMMODATION_ONLY", accommodation: tripType !== "TRANSPORT_ONLY" }), [persons, tripType]);
+  const options = useMemo(() => ({ persons, transport: tripType !== "ACCOMMODATION_ONLY", accommodation: tripType !== "TRANSPORT_ONLY", extraKm: extraKm.km }), [persons, tripType, extraKm.km]);
   const result = useMemo(() => computeSheet(sheet, options), [sheet, options]);
   const children = childAges.length;
   const pricing = useMemo(() => sheetLines(result, sheet, { persons, children }), [result, sheet, persons, children]);
@@ -186,6 +188,19 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                 ) : null}
               </tbody>
               <tfoot>
+                {extraKm.km > 0 ? (
+                  <tr className="border-t border-divider text-sm">
+                    <td className="px-2 py-2" colSpan={2}>
+                      <span className="font-semibold">Extra distance added in review</span>
+                      <span className="ml-2 rounded-full bg-brand-tint px-2 py-0.5 text-xs font-semibold text-brand-ink">From the review</span>
+                      {extraKm.note ? <span className="ml-2 text-xs text-muted">{extraKm.note}</span> : null}
+                    </td>
+                    <td className="px-1 py-2 text-right tabular-nums">{km2(extraKm.km)}</td>
+                    <td className="px-2 py-2 text-xs text-muted" colSpan={9}>
+                      Counted in the total kilometres below. Change it in the review panel on the quotation.
+                    </td>
+                  </tr>
+                ) : null}
                 <tr className="border-t-2 border-line bg-page/60 text-sm font-bold">
                   <td className="px-2 py-2" colSpan={2}>Total</td>
                   <td className="px-1 py-2 text-right tabular-nums">{km2(result.totalKm)}</td>

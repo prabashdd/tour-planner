@@ -126,7 +126,7 @@ export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: Manager
   const built = buildQuotation(current, facts, additions);
   // A costing sheet, where the Manager uses one, replaces the price; the plan still supplies the itinerary and the trip checks.
   // `planned` is always the plan's own price: the costing sheet reads the Agent's Step 6 places from it.
-  if (sheet) return { plan: current, ...built, planned: built.priced, priced: priceFromSheet(built.priced, current, sheet), facts };
+  if (sheet) return { plan: current, ...built, planned: built.priced, priced: priceFromSheet(built.priced, current, sheet, additions.extraKm), facts };
   return { plan: current, ...built, planned: built.priced, facts };
 }
 
@@ -264,7 +264,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       finalize: editable && priced.complete && !review.required,
       review: canReview(actor, row),
       addMisc: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
-      setExtraKm: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
+      setExtraKm: canAddMisc(actor, row), // on a sheet-priced quotation the sheet counts it in its kilometres
       cancel: canCancel(actor, row),
       withdraw: owner && row.status === "SUBMITTED",
       duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),

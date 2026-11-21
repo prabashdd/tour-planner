@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PlacePhotosButton } from "@/components/place-photos-button";
 import { formatUsd } from "@/modules/shared";
 import { SECTION_LABEL, type ItineraryDay, type PricedQuotation, type Section } from "@/modules/quotation";
 
@@ -165,7 +166,7 @@ export function ItineraryView({ days }: { days: ItineraryDay[] }) {
 const flag = (v: boolean | null) => (v === null ? "not stated" : v ? "included" : "not included");
 
 /** Hotel terms the client should see: tax and service charge, the child rule applied and why, dietary notes, cancellation (FR-3.6). */
-export function StayNotes({ priced }: { priced: PricedQuotation }) {
+export function StayNotes({ priced, photos = false }: { priced: PricedQuotation; /** Offer a hotel's photos (the Agent's page, not the printed copy). */ photos?: boolean }) {
   if (!priced.stays.length) return null;
   return (
     <div className="flex flex-col gap-4">
@@ -173,6 +174,11 @@ export function StayNotes({ priced }: { priced: PricedQuotation }) {
         <div key={s.position} className="rounded-lg border border-line bg-surface p-4 text-sm print:break-inside-avoid">
           <h3 className="font-bold">
             {s.property} <span className="font-normal text-muted">({s.destination}, {s.roomType})</span>
+            {photos && s.propertyId ? (
+              <span className="ml-3 inline-block align-middle">
+                <PlacePhotosButton kind="property" id={s.propertyId} name={s.property} />
+              </span>
+            ) : null}
           </h3>
           <p className="mt-0.5 text-xs text-muted">
             {shortDate(s.checkIn)} to {shortDate(s.checkOut)}, {s.nights} night{s.nights === 1 ? "" : "s"}. Tax {flag(s.taxIncluded)}; service charge {flag(s.serviceChargeIncluded)} in the rate.

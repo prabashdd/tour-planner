@@ -64,6 +64,13 @@
       "when": 1795260776456,
       "tag": "0008_costing_sheet_permission",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795347176456,
+      "tag": "0009_place_photos_permission",
+      "breakpoints": true
     }
   ]
 }

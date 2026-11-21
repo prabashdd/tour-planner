@@ -4,6 +4,7 @@ import { Alert, Card } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { buttonClass } from "@/components/ui/button";
+import { PlacePhotosButton } from "@/components/place-photos-button";
 import { formatUsd } from "@/modules/shared";
 import type { QuotationView, StayOptions } from "@/modules/quotation/server";
 import { chooseStayAction, removeStayAction } from "../actions";
@@ -77,6 +78,7 @@ export function StayStep({
                   <Link href={`/quotations/${quotation.id}/plan/stay?change=${seg.position}#stay-${seg.position}`} className={buttonClass("secondary")}>
                     Choose a different hotel
                   </Link>
+                  <PlacePhotosButton kind="property" id={chosen.propertyId} name={note.property} />
                   <ActionForm action={removeStayAction} className="flex items-center gap-3">
                     <input type="hidden" name="quotationId" value={quotation.id} />
                     <input type="hidden" name="position" value={seg.position} />

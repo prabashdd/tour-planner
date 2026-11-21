@@ -31,6 +31,8 @@ export type SheetView = {
   plan: Plan;
   priced: PricedQuotation;
   persons: number;
+  /** Distance a Manager added to the whole trip in review: counted in the sheet's kilometres, changed in the review panel. */
+  extraKm: { km: number; note: string | null };
   nationalityName: string | null;
   clientName: string;
   canEdit: boolean;
@@ -86,6 +88,7 @@ export async function getCostingSheet(actor: SessionUser, id: number): Promise<S
     plan,
     priced,
     persons: payingGuests(plan),
+    extraKm: { km: additions.extraKm, note: additions.extraKmNote },
     nationalityName: nationality?.name ?? null,
     clientName: plan.clientName,
     canEdit: canUseSheet(actor, row) && !frozen,

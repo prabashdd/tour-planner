@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { addDaysIso, type DayRow, type EntranceLine, type HotelChoice } from "@/modules/quotation";
+import { liveDistanceAction } from "@/components/live-distance-actions";
 import { attractionFeeAction, attractionListAction, distanceAction, hotelChoicesAction, hotelRatesAction } from "../sheet-actions";
 import { n2, SELECT } from "./sheet-fields";
 import type { Lookups } from "./sheet-transport";
@@ -120,7 +121,7 @@ export function HotelPicker({
 export function DistanceHelper({ lookups, rows, onUse }: { lookups: Lookups; rows: number; onUse: (row: number, km: number) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [found, setFound] = useState<{ km: number; minutes: number | null } | null | undefined>(undefined);
+  const [found, setFound] = useState<{ km: number; minutes: number | null; live?: boolean } | null | undefined>(undefined);
   const [target, setTarget] = useState("1");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -133,6 +134,21 @@ export function DistanceHelper({ lookups, rows, onUse }: { lookups: Lookups; row
     setBusy(false);
     if (!r.ok) return setMessage(r.message);
     setFound(r.value);
+  }
+
+  /** Google's road distance, as a suggestion: it goes in a row only if the Manager presses Use. */
+  async function findLive() {
+    if (!from || !to) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const r = await liveDistanceAction(Number(from), Number(to));
+      if (!r.ok) setMessage(r.message);
+      else setFound({ km: r.km, minutes: r.minutes, live: true });
+    } catch {
+      setMessage("Could not ask Google just now. Type the kilometres yourself.");
+    }
+    setBusy(false);
   }
 
   const picker = (label: string, value: string, set: (v: string) => void) => (
@@ -158,10 +174,16 @@ export function DistanceHelper({ lookups, rows, onUse }: { lookups: Lookups; row
         <Button variant="secondary" disabled={!from || !to || busy} onClick={find} className="h-9 px-3">
           Find
         </Button>
+        {lookups.liveDistances ? (
+          <Button variant="secondary" disabled={!from || !to || busy} onClick={findLive} className="h-9 px-3">
+            Find live
+          </Button>
+        ) : null}
         {found ? (
           <>
             <span className="pb-2 text-sm font-semibold">
               {found.km} km{found.minutes ? `, about ${Math.round(found.minutes / 6) / 10} hours` : ""}
+              {found.live ? <span className="ml-1 font-normal text-muted">live, from Google</span> : null}
             </span>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Put it in row

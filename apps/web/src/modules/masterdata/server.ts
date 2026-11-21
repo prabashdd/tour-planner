@@ -2,6 +2,10 @@
 export { importLegacy, markRated } from "./legacy-import";
 export type { ImportReport } from "./legacy-import";
 export * from "./schema";
+export { activeRoutesConfig, liveDistance } from "./live-distance";
+export type { LiveDistance } from "./live-distance";
+export { activePlacesConfig, fetchPlacePhoto, placePhotos } from "./photos";
+export type { PhotoKind, PlacePhoto, PlacePhotos } from "./photos";
 export { seedDemoData } from "./demo";
 export type { DemoReport } from "./demo";
 export { findRate, setRate, demoHidden } from "./rates";

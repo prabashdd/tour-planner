@@ -5,6 +5,7 @@ import { formatUsd } from "@/modules/shared";
 import { CHAUFFEUR_GUIDE_LIMIT, GUIDE_TYPE_LABEL, TRANSPORT_COST_LABEL, TRANSPORT_COST_KINDS, tripDates, type GuideType } from "@/modules/quotation";
 import type { QuotationView, transportFacts } from "@/modules/quotation/server";
 import { addTransportCostAction, removeTransportCostAction, saveTransportAction } from "../actions";
+import { LiveDistanceButton } from "@/components/live-distance-button";
 import { StepButtons } from "./step-buttons";
 import { ExtraKmForm } from "./workflow-panel";
 import { weekdayDate } from "./quote-view";
@@ -100,6 +101,7 @@ export function TransportStep({ quotation, facts, extraKm }: { quotation: Quotat
                               aria-label={`Distance from ${l.fromName} to ${l.toName} in km`}
                               className="h-10 w-28 rounded-md border border-line-input bg-surface px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
                             />
+                            <LiveDistanceButton fromId={l.fromId} toId={l.toId} fieldName={`leg.${l.key}`} />
                           </td>
                         </tr>
                       );

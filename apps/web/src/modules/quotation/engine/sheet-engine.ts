@@ -104,6 +104,8 @@ export type SheetOptions = {
   transport?: boolean;
   /** False for a transport-only trip: no hotel rows are costed. */
   accommodation?: boolean;
+  /** Kilometres a Manager added to the whole trip in review: counted with the day rows, so every vehicle option is costed on them. */
+  extraKm?: number;
 };
 
 const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
@@ -115,7 +117,7 @@ export function computeSheet(sheet: Sheet, options: SheetOptions = {}): SheetRes
   const withTransport = options.transport !== false;
   const withHotels = options.accommodation !== false;
   const days = sheet.days;
-  const totalKm = Math.round(sum(days.map((d) => d.km)) * 100) / 100; // D31 (two places: 105.1 + 40 + 56 + 150.2 is 351.3, not 351.29999999999995)
+  const totalKm = Math.round((sum(days.map((d) => d.km)) + Math.max(0, options.extraKm ?? 0)) * 100) / 100; // D31 (two places: 105.1 + 40 + 56 + 150.2 is 351.3, not 351.29999999999995)
   const tripDays = sheet.tripDays || days.length; // P5
   const guideAccomLkr = sum(days.map((d) => d.guideAccomLkr)); // M33
 

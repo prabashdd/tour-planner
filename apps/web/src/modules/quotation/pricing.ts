@@ -54,6 +54,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         position: stay.position,
         destination: stay.destinationName,
         property: property.name,
+        propertyId: property.id,
         roomType: stay.option.roomName,
         checkIn: stay.segment.checkIn,
         checkOut: stay.segment.checkOut,

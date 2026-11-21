@@ -88,6 +88,7 @@ export default async function CostingSheetPage({ params }: PageProps<"/quotation
           frozen={view.frozen}
           canSwitch={view.canEdit}
           persons={view.persons}
+          extraKm={view.extraKm}
           childAges={plan.kidAges}
           tripType={plan.tripType}
           nationality={plan.nationality}

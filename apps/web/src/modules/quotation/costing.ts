@@ -5,6 +5,7 @@
  */
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import {
+  activeRoutesConfig,
   attractionsFor,
   distanceKm,
   getAttractionRefs,
@@ -192,6 +193,8 @@ export type SheetLookups = {
   destinations: { id: number; name: string }[];
   mealPlans: { code: string; name: string }[];
   fleet: { vehicleTypeId: number; name: string; maxCapacity: number }[];
+  /** Live distances from Google are set up and switched on: the distance helper offers "Find live". */
+  liveDistances: boolean;
 };
 
 export async function sheetLookups(actor: SessionUser): Promise<SheetLookups> {
@@ -202,6 +205,7 @@ export async function sheetLookups(actor: SessionUser): Promise<SheetLookups> {
     destinations: destinations.map((d) => ({ id: d.id, name: d.name })),
     mealPlans: mealPlans.map((m) => ({ code: m.code, name: m.name })),
     fleet: fleet.map((f) => ({ vehicleTypeId: f.vehicleTypeId, name: f.name, maxCapacity: f.maxCapacity })),
+    liveDistances: (await activeRoutesConfig()) !== null,
   };
 }
 

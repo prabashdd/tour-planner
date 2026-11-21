@@ -27,6 +27,18 @@ describe("the accommodation block (rows 30 to 35)", () => {
   });
 });
 
+describe("a Manager's extra distance", () => {
+  it("adds to the kilometres every vehicle is costed on, and a negative amount counts as nothing", () => {
+    const sheet = trial();
+    const base = computeSheet(sheet);
+    const more = computeSheet(sheet, { extraKm: 40 });
+    expect(more.totalKm).toBe(base.totalKm + 40);
+    const car = (r: typeof base) => r.columns.find((c) => c.vehicleId === sheet.vehicles[0]!.id)!;
+    expect(car(more).kmCost - car(base).kmCost).toBeCloseTo(40 * sheet.vehicles[0]!.perKm, 6);
+    expect(computeSheet(sheet, { extraKm: -5 }).totalKm).toBe(base.totalKm);
+  });
+});
+
 describe("the transport block against what the Excel sheet printed", () => {
   it("car: kilometres, guide and miscellaneous per vehicle, then per guest in rupees and dollars", () => {
     const car = col(trial(), "car");

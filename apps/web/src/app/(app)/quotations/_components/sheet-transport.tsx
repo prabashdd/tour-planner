@@ -10,6 +10,8 @@ export type Lookups = {
   destinations: { id: number; name: string }[];
   mealPlans: { code: string; name: string }[];
   fleet: { vehicleTypeId: number; name: string; maxCapacity: number }[];
+  /** Live distances from Google are available: the distance helper offers "Find live". */
+  liveDistances?: boolean;
 };
 export type Update = (change: (sheet: Sheet) => void) => void;
 

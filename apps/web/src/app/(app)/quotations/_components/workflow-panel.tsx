@@ -136,7 +136,10 @@ export function ExtraKmForm({ quotation }: { quotation: QuotationView }) {
         <SubmitButton variant="secondary">Save</SubmitButton>
       </ActionForm>
       <p className="text-xs text-muted">
-        Added to the trip&apos;s total mileage ({quotation.priced.summary.totalKm} km now) and priced at the vehicle&apos;s per-kilometre rate as its own line. Leave it blank or 0 to remove it. The Agent sees it but cannot change it.
+        {quotation.pricingBasis === "SHEET"
+          ? `Added to the trip's total mileage (${quotation.priced.summary.totalKm} km now): every vehicle on the costing sheet is costed on it, so it is in the price, not a line of its own.`
+          : `Added to the trip's total mileage (${quotation.priced.summary.totalKm} km now) and priced at the vehicle's per-kilometre rate as its own line.`}{" "}
+        Leave it blank or 0 to remove it. The Agent sees it but cannot change it.
       </p>
     </div>
   );
@@ -242,6 +245,10 @@ export function ReviewPanel({
               </ActionForm>
             </div>
           ) : null}
+        </Card>
+      ) : quotation.can.setExtraKm ? (
+        <Card title="Extra distance" description="The costing sheet prices this quotation, so the sheet's own costs stand. Distance you add here is counted in its kilometres.">
+          <ExtraKmForm quotation={quotation} />
         </Card>
       ) : null}
 
