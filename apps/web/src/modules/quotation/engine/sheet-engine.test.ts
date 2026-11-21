@@ -152,6 +152,81 @@ describe("what a Manager can change", () => {
   });
 });
 
+describe("children (the sheet has no child rule; this one does)", () => {
+  const withChild = (overrides: Partial<Sheet> = {}) => {
+    const sheet = trial(overrides);
+    [20, 20, 20, 20, 0].forEach((v, i) => void (sheet.days[i]!.child = v));
+    return sheet;
+  };
+
+  it("a child pays its own room and its share of the meals and the entrance fees, with the same transport", () => {
+    const c = col(withChild(), "car");
+    expect(c.childAccommodationPp).toBeCloseTo(80 + 115, 6); // four nights at 20, all the meals
+    expect(c.childEntrancePp).toBeCloseTo(33, 6);
+    expect(c.childCostPp).toBeCloseTo(c.transportPp + 195 + 33, 6);
+    expect(c.childSellPp).toBeCloseTo(c.childCostPp + (c.childCostPp * 0.15) * 1.18, 6);
+  });
+
+  it("takes a share of the meals and of the entrance fees", () => {
+    const c = col(withChild({ childMealsPercent: 50, childEntrancePercent: 50 }), "car");
+    expect(c.childAccommodationPp).toBeCloseTo(80 + 57.5, 6);
+    expect(c.childEntrancePp).toBeCloseTo(16.5, 6);
+  });
+
+  it("is quoted as adult lines and child lines that add up exactly, sharing the transport line", () => {
+    const sheet = withChild();
+    const priced = sheetLines(computeSheet(sheet, { persons: 3 }), sheet, { persons: 3, children: 1 });
+    const c = computeSheet(sheet, { persons: 3 }).selected!;
+    expect(priced.totalCents).toBe(2 * toCents(c.sellPp) + toCents(c.childSellPp));
+    expect(priced.perChildCents).toBe(toCents(c.childSellPp));
+    const byKey = Object.fromEntries(priced.lines.map((l) => [l.key, l]));
+    expect(byKey["sheet-accommodation"]).toMatchObject({ quantity: 2 });
+    expect(byKey["sheet-accommodation-child"]).toMatchObject({ quantity: 1, label: "Hotels and meals (children)" });
+    expect(byKey["sheet-entrance"]).toMatchObject({ quantity: 3 }); // a child pays the adult fee here: one line
+    expect(byKey["sheet-transport"]).toMatchObject({ quantity: 3 });
+    expect(priced.lines.every((l) => l.sellCents >= l.costCents)).toBe(true);
+  });
+
+  it("splits the entrance line too when a child pays a share", () => {
+    const sheet = withChild({ childEntrancePercent: 50 });
+    const priced = sheetLines(computeSheet(sheet, { persons: 3 }), sheet, { persons: 3, children: 1 });
+    expect(priced.lines.map((l) => l.key)).toEqual(expect.arrayContaining(["sheet-entrance", "sheet-entrance-child"]));
+  });
+
+  it("is the same as before when no child travels", () => {
+    const sheet = withChild();
+    const a = sheetLines(computeSheet(sheet, { persons: 2 }), sheet, { persons: 2 });
+    const b = sheetLines(computeSheet(sheet, { persons: 2 }), sheet, { persons: 2, children: 0 });
+    expect(b).toEqual(a);
+    expect(a.perChildCents).toBe(0);
+  });
+
+  it("a single supplement or triple reduction is for adults only", () => {
+    const sheet = withChild({ singles: 5 });
+    const priced = sheetLines(computeSheet(sheet, { persons: 3 }), sheet, { persons: 3, children: 1 });
+    expect(priced.lines.find((l) => l.key === "sheet-single")?.quantity).toBe(2);
+  });
+
+  it("warns when children travel and no child rate is on the sheet", () => {
+    const sheet = trial();
+    const warn = sheetIssues(sheet, computeSheet(sheet, { persons: 3 }), { persons: 3, tripType: "ROUND_TOUR", children: 1 }).map((i) => i.code);
+    expect(warn).toContain("sheet_child");
+    const ok = withChild();
+    expect(sheetIssues(ok, computeSheet(ok, { persons: 3 }), { persons: 3, tripType: "ROUND_TOUR", children: 1 }).map((i) => i.code)).not.toContain("sheet_child");
+  });
+});
+
+describe("kilometres", () => {
+  it("add up to two decimal places, without floating point noise in the quotation line", () => {
+    const sheet = trial();
+    [105.1, 40, 0, 56, 150.2].forEach((km, i) => void (sheet.days[i]!.km = km));
+    const result = computeSheet(sheet, { persons: 2 });
+    expect(result.totalKm).toBe(351.3);
+    const priced = sheetLines(result, sheet, { persons: 2 });
+    expect(priced.lines.find((l) => l.key === "sheet-transport")!.detail).toContain("351.3 km");
+  });
+});
+
 describe("whole cents", () => {
   it("rounds half away from zero", () => {
     expect(toCents(565.645)).toBe(56565);

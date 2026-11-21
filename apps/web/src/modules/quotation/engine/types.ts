@@ -112,7 +112,7 @@ export type PricedQuotation = Totals & {
   /** What priced it: the Agent's plan (absent on older snapshots) or the Manager's costing sheet. */
   basis?: "PLAN" | "SHEET";
   /** For a costing-sheet price: the price per person (twin share) the Manager quoted, and the option it is for. */
-  perPerson?: { cents: Cents; option: string };
+  perPerson?: { cents: Cents; option: string; childCents?: Cents };
   computedAt: string;
   /** The exchange rate (LKR per USD) the rupee-priced items were converted at; kept so a Finalized quotation shows what it was built on. */
   usdToLkr: number;

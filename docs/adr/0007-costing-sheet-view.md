@@ -48,7 +48,10 @@ markup. Its formulas are mapped in `docs/costing-sheet-analysis.md`.
 - Standing rates (guide, driver and assistant bata, the big-vehicle day rate, miscellaneous per vehicle, the two VAT rates) start
   from Settings (taken from the sheet, "to confirm") and can be changed per quotation.
 - A promotion chosen in the plan does not apply to a sheet price (the sheet has none); the Manager is told.
-- Infants travel free; children pay as adults (the sheet has no child rule).
+- **A child rule the Excel sheet lacks.** A child pays its own price: a per-night room amount on each day row (filled from the
+  contract's child rule, per child, for the party's children), a share of the meals and a share of the entrance fees (both settable,
+  100% by default), with the same transport and other costs and the same markup. Adults and children are quoted on separate lines
+  where they differ; a single supplement and a triple reduction are for adults only. Infants travel free.
 - Manager extra distance and other costs (migration 0005 tools) are not used while the sheet prices a quotation: kilometres and
   "others per person" are on the sheet itself.
 
@@ -64,4 +67,4 @@ markup. Its formulas are mapped in `docs/costing-sheet-analysis.md`.
 
 - `exceljs` is a new dependency (its `uuid` has a moderate advisory that does not reach the high-severity gate).
 - Open questions for the business: what the sheet's unlabelled day-rate row (row 8) and `156` in `G3` mean; whether entrance fees
-  carry the 12% its label mentions or the 18% guest entry tax; whether children should have a rule.
+  carry the 12% its label mentions or the 18% guest entry tax; what share of the meals and entrance fees a child pays.

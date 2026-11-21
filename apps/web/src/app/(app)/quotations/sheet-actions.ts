@@ -62,7 +62,7 @@ export async function hotelChoicesAction(input: { destinationId: number; date: s
   return answer(() => hotelChoices(actor, input));
 }
 
-export async function hotelRatesAction(input: { roomId: number; date: string; mealPlan: string; nationality: string | null }): Promise<Answer<{ sgl: number; dbl: number; tpl: number; notes: string[] }>> {
+export async function hotelRatesAction(input: { roomId: number; date: string; mealPlan: string; nationality: string | null; childAges?: number[] }): Promise<Answer<{ sgl: number; dbl: number; tpl: number; child: number; notes: string[] }>> {
   const actor = await requirePermission(PERMISSIONS.QUOTATION_COSTING_SHEET);
   return answer(() => hotelRates(actor, input));
 }

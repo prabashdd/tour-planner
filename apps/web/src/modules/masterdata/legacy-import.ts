@@ -26,7 +26,28 @@ const SEASON_RANGES: Record<string, { code: string; start: string | null; end: s
   Standard: { code: "STANDARD", start: null, end: null },
 };
 
-const MEAL_PLAN_ORDER = ["RO", "BB", "HB", "FB", "AI", "BO", "LC", "DO"];
+/** Spelling and naming corrections for the old system's attractions, by their old id (shown to Agents, so kept tidy). */
+const ATTRACTION_NAME_FIXES: Record<number, string> = {
+  9: "Yapahuwa",
+  13: "Aluvihare",
+  24: "Colombo Museum",
+  25: "Colombo City Tour",
+  30: "Ella Trekking Charges",
+  50: "Lankathilaka Sri Vishnu Devalaya",
+  58: "Muthurajawela Entrance",
+  63: "Pinnawala Elephant Orphanage (Saarc Region)",
+  64: "Pinnawala Elephant Orphanage (Non Tour Advance Type)",
+  65: "Pinnawala Zoo",
+  66: "Pinnawala Elephant Orphanage",
+  67: "Pinnawala RTW (Saga)",
+  75: "Kitulgala Jungle Walk",
+  85: "Muthurajawela Boat Ride",
+  92: "Wilpattu Jeep Safari",
+  96: "Kaudulla Park Jeep Safari - Gayan",
+  99: "Kandy City Tour",
+};
+
+const MEAL_PLAN_ORDER =["RO", "BB", "HB", "FB", "AI", "BO", "LC", "DO"];
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -228,7 +249,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   for (const r of attractionRows) {
     const values = {
       destinationId: destMap.get(num(r.destination_id)!)!,
-      name: String(r.name),
+      name: ATTRACTION_NAME_FIXES[num(r.id)!] ?? String(r.name),
       pricingMethod: String(r.pricing_method) === "FIXED_GROUP" ? "FIXED_GROUP" : "PER_PERSON",
       isSafari: Boolean(r.is_safari),
       jeepCapacity: num(r.jeep_capacity),

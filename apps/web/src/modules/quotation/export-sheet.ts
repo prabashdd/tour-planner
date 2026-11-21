@@ -13,6 +13,8 @@ export type ExportInput = {
   clientName: string;
   tripType: string;
   persons: number;
+  /** How many of the paying guests are children. */
+  children?: number;
   sheet: Sheet;
 };
 
@@ -85,16 +87,18 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
     ["VAT on transport, %", sheet.vatTransportPercent, MONEY],
     ["VAT on markup, %", sheet.vatMarkupPercent, MONEY],
     ["Entrance multiplier", sheet.entranceFactor, "0.00"],
+    ["Child: share of the meals, %", sheet.childMealsPercent, MONEY],
+    ["Child: share of the entrance fees, %", sheet.childEntrancePercent, MONEY],
   ];
   rules.forEach(([label, value, fmt], i) => {
     set(`A${5 + i}`, label);
     set(`B${5 + i}`, value, { fmt, input: true });
   });
-  const R = { rate: "$B$5", days: "$B$6", dayRate: "$B$7", guide: "$B$8", driver: "$B$9", assistant: "$B$10", other: "$B$11", jeep: "$B$12", highway: "$B$13", others: "$B$14", markupPct: "$B$15", markupFixed: "$B$16", vatT: "$B$17", vatM: "$B$18", entFactor: "$B$19" };
+  const R = { rate: "$B$5", days: "$B$6", dayRate: "$B$7", guide: "$B$8", driver: "$B$9", assistant: "$B$10", other: "$B$11", jeep: "$B$12", highway: "$B$13", others: "$B$14", markupPct: "$B$15", markupFixed: "$B$16", vatT: "$B$17", vatM: "$B$18", entFactor: "$B$19", childMeals: "$B$20", childEnt: "$B$21" };
 
   // ---- Programme and hotels
-  const progHead = 22;
-  head(progHead, ["Programme and hotels (day)", "Hotel", "KMs", "SGL", "DBL", "TPL", "B", "L", "D", "Guide room (LKR)"]);
+  const progHead = 23;
+  head(progHead, ["Programme and hotels (day)", "Hotel", "KMs", "SGL", "DBL", "TPL", "B", "L", "D", "Guide room (LKR)", "Child (per night)"]);
   const first = progHead + 1;
   const n = Math.max(sheet.days.length, 1);
   const last = progHead + n;
@@ -103,12 +107,12 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
     const r = first + i;
     set(`A${r}`, d?.label || `Day ${i + 1}`, { input: true });
     set(`B${r}`, d?.hotel ?? "", { input: true });
-    const nums = [d?.km ?? 0, d?.sgl ?? 0, d?.dbl ?? 0, d?.tpl ?? 0, d?.breakfast ?? 0, d?.lunch ?? 0, d?.dinner ?? 0, d?.guideAccomLkr ?? 0];
+    const nums = [d?.km ?? 0, d?.sgl ?? 0, d?.dbl ?? 0, d?.tpl ?? 0, d?.breakfast ?? 0, d?.lunch ?? 0, d?.dinner ?? 0, d?.guideAccomLkr ?? 0, d?.child ?? 0];
     nums.forEach((v, k) => set(`${letter(3 + k)}${r}`, v, { fmt: k === 0 || k === 7 ? LKR : MONEY, input: true }));
   }
   const T = last + 1; // totals
   set(`A${T}`, "Total", { bold: true, fill: TOTAL_FILL });
-  for (let c = 3; c <= 10; c++) set(`${letter(c)}${T}`, { formula: `SUM(${letter(c)}${first}:${letter(c)}${last})` }, { fmt: c === 3 || c === 10 ? LKR : MONEY, bold: true, fill: TOTAL_FILL });
+  for (let c = 3; c <= 11; c++) set(`${letter(c)}${T}`, { formula: `SUM(${letter(c)}${first}:${letter(c)}${last})` }, { fmt: c === 3 || c === 10 ? LKR : MONEY, bold: true, fill: TOTAL_FILL });
   set(`A${T + 1}`, "Per person (room shared by 1, 2, 3)");
   set(`D${T + 1}`, { formula: `D${T}` }, { fmt: MONEY });
   set(`E${T + 1}`, { formula: `E${T}/2` }, { fmt: MONEY });
@@ -122,7 +126,10 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   set(`D${T + 4}`, { formula: `D${T + 3}-E${T + 3}` }, { fmt: MONEY });
   set(`A${T + 5}`, "Triple reduction (TPL RED)");
   set(`D${T + 5}`, { formula: `E${T + 3}-F${T + 3}` }, { fmt: MONEY });
+  set(`A${T + 6}`, "Child: room and share of meals, per child");
+  set(`D${T + 6}`, { formula: `(K${T}+$D$${T + 2}*${R.childMeals}/100)*${hotels}` }, { fmt: MONEY, bold: true });
   const km = `$C$${T}`;
+  const childRoom = `$D$${T + 6}`;
   const guideRoom = `$J$${T}`;
   const sglPp = `$D$${T + 3}`;
   const dblPp = `$E$${T + 3}`;
@@ -130,7 +137,7 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   const tplRed = `$D$${T + 5}`;
 
   // ---- Entrance fees
-  const entHead = T + 7;
+  const entHead = T + 8;
   head(entHead, ["Entrance fees (per person)", "Amount", "In", "Rate (LKR per USD)", "USD"]);
   const entFirst = entHead + 1;
   const lines = sheet.entrance;
@@ -148,16 +155,20 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   set(`E${entTotal}`, { formula: lines.length ? `SUM(E${entFirst}:E${entLast})` : "0" }, { fmt: MONEY, bold: true, fill: TOTAL_FILL });
   set(`A${entTotal + 1}`, "With the multiplier");
   set(`E${entTotal + 1}`, { formula: `E${entTotal}*${R.entFactor}` }, { fmt: MONEY, bold: true });
+  set(`A${entTotal + 2}`, "For a child (its share)");
+  set(`E${entTotal + 2}`, { formula: `E${entTotal + 1}*${R.childEnt}/100` }, { fmt: MONEY, bold: true });
   const entrance = `$E$${entTotal + 1}`;
+  const childEntrance = `$E$${entTotal + 2}`;
 
   // ---- Transport, one column per vehicle option
-  const vHead = entTotal + 3;
+  const vHead = entTotal + 4;
   head(vHead, ["Transport (vehicle option)", ...vehicles.map((v) => v.name)]);
   const rows = [
     "perKm", "pax", "count", "fDay", "fGuide", "fDriver", "fAsst", "fGuideAcc", "guideDays",
     "kmCost", "dayRate", "guide", "driver", "assistant", "misc", "other", "perVehicle", "transportCost",
     "guideAccom", "jeep", "highway", "totalLkr", "ppLkr", "ppUsd", "transportPp", "accommodation", "entrance", "others", "costPp",
     "markupFixed", "markupPct", "markupVat", "sellPp", "sglSup", "totalSingle", "tplRed", "totalTriple", "withLeader",
+    "childAcc", "childEnt", "childCost", "childMarkupVat", "childSell",
   ] as const;
   type Key = (typeof rows)[number];
   const at = (k: Key) => vHead + 1 + rows.indexOf(k);
@@ -167,8 +178,9 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
     guideAccom: "Guide accommodation", jeep: "Jeep / boat hire", highway: "Airport highway", totalLkr: "Total cost, LKR", ppLkr: "Per person, LKR", ppUsd: "Per person, USD", transportPp: "Transport with VAT",
     accommodation: "Accommodation (double, with meals)", entrance: "Entrance", others: "Others per person", costPp: "Total cost per person", markupFixed: "Markup, fixed", markupPct: "Markup, %", markupVat: "Markup with VAT",
     sellPp: "Selling price per person (twin share)", sglSup: "Single room supplement", totalSingle: "Total single", tplRed: "Triple room reduction", totalTriple: "Total triple", withLeader: "With tour leader",
+    childAcc: "Child: accommodation", childEnt: "Child: entrance", childCost: "Child: total cost per person", childMarkupVat: "Child: markup with VAT", childSell: "Child: selling price",
   };
-  const strong = new Set<Key>(["perVehicle", "totalLkr", "costPp", "sellPp", "totalSingle", "totalTriple", "withLeader"]);
+  const strong = new Set<Key>(["perVehicle", "totalLkr", "costPp", "sellPp", "totalSingle", "totalTriple", "withLeader", "childCost", "childSell"]);
   for (const k of rows) set(`A${at(k)}`, labels[k], { bold: strong.has(k) });
 
   vehicles.forEach((v, i) => {
@@ -225,10 +237,15 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
     set(x("tplRed"), { formula: tplRed }, { fmt: MONEY });
     set(x("totalTriple"), { formula: `${x("sellPp")}-${x("tplRed")}` }, { fmt: MONEY, bold: true });
     set(x("withLeader"), { formula: `${x("sellPp")}+IF(${x("pax")}>0,(${sglPp}+${entrance})/${x("pax")},0)` }, { fmt: MONEY, bold: true });
+    set(x("childAcc"), { formula: childRoom }, { fmt: MONEY });
+    set(x("childEnt"), { formula: childEntrance }, { fmt: MONEY });
+    set(x("childCost"), { formula: `${x("transportPp")}+${x("childAcc")}+${x("childEnt")}+${x("others")}` }, { fmt: MONEY, bold: true, fill: TOTAL_FILL });
+    set(x("childMarkupVat"), { formula: `(${x("childCost")}*${R.markupPct}/100+${x("markupFixed")})*(1+${R.vatM}/100)` }, { fmt: MONEY });
+    set(x("childSell"), { formula: `${x("childCost")}+${x("childMarkupVat")}` }, { fmt: MONEY, bold: true, fill: TOTAL_FILL });
   });
 
   // ---- The quotation
-  const q = at("withLeader") + 2;
+  const q = at("childSell") + 2;
   head(q, ["The quotation", "Value"]);
   const selectedIndex = Math.max(0, vehicles.findIndex((v) => v.id === (transport ? sheet.selectedVehicleId : "none")));
   const sc = letter(2 + selectedIndex);
@@ -240,15 +257,19 @@ export async function buildCostingWorkbook(input: ExportInput): Promise<Exported
   set(`B${q + 3}`, sheet.includeTourLeader ? 1 : 0, { fmt: "0", input: true });
   set(`A${q + 4}`, "Paying guests");
   set(`B${q + 4}`, input.persons, { fmt: "0", input: true });
-  set(`A${q + 5}`, "Guests in single rooms");
-  set(`B${q + 5}`, sheet.singles, { fmt: "0", input: true });
-  set(`A${q + 6}`, "Guests sharing a triple room");
-  set(`B${q + 6}`, sheet.triples, { fmt: "0", input: true });
-  set(`A${q + 7}`, "Total (USD)", { bold: true, fill: TOTAL_FILL });
-  set(`B${q + 7}`, { formula: `(ROUND(B${q + 2},2)+B${q + 3}*ROUND(${sc}${at("withLeader")}-${sc}${at("sellPp")},2))*B${q + 4}+MIN(B${q + 5},B${q + 4})*ROUND(${sglSup},2)-MIN(B${q + 6},B${q + 4})*ROUND(${tplRed},2)` }, { fmt: MONEY, bold: true, fill: TOTAL_FILL });
-  set(`A${q + 8}`, "The system rounds each price to whole cents; this sheet rounds the price per person, the leader's share and the supplements.");
-  ws.getCell(`A${q + 8}`).font = { name: "Arial", size: 9, italic: true };
+  set(`A${q + 5}`, "Children among them");
+  set(`B${q + 5}`, Math.min(input.children ?? 0, input.persons), { fmt: "0", input: true });
+  set(`A${q + 6}`, "Adults in single rooms");
+  set(`B${q + 6}`, sheet.singles, { fmt: "0", input: true });
+  set(`A${q + 7}`, "Adults sharing a triple room");
+  set(`B${q + 7}`, sheet.triples, { fmt: "0", input: true });
+  const adults = `(B${q + 4}-B${q + 5})`;
+  const leader = `B${q + 3}*ROUND(${sc}${at("withLeader")}-${sc}${at("sellPp")},2)`;
+  set(`A${q + 8}`, "Total (USD)", { bold: true, fill: TOTAL_FILL });
+  set(`B${q + 8}`, { formula: `(ROUND(B${q + 2},2)+${leader})*${adults}+(ROUND(${sc}${at("childSell")},2)+${leader})*B${q + 5}+MIN(B${q + 6},${adults})*ROUND(${sglSup},2)-MIN(B${q + 7},${adults})*ROUND(${tplRed},2)` }, { fmt: MONEY, bold: true, fill: TOTAL_FILL });
+  set(`A${q + 9}`, "The system rounds each price to whole cents; this sheet rounds the price per adult, per child, the leader's share and the supplements.");
+  ws.getCell(`A${q + 9}`).font = { name: "Arial", size: 9, italic: true };
 
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
-  return { buffer, cells: { total: `B${q + 7}`, sellPp: Object.fromEntries(vehicles.map((v, i) => [v.id, `${letter(2 + i)}${at("sellPp")}`])) } };
+  return { buffer, cells: { total: `B${q + 8}`, sellPp: Object.fromEntries(vehicles.map((v, i) => [v.id, `${letter(2 + i)}${at("sellPp")}`])) } };
 }

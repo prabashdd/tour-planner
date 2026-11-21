@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 /** Two decimals with thousands separators, as the Excel sheet shows its figures. */
 export const n2 = (x: number): string => (Number.isFinite(x) ? x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "0.00");
+/** Kilometres: at most two decimal places, no trailing zeros. */
+export const km2 = (x: number): string => String(Math.round(x * 100) / 100);
 export const n0 = (x: number): string => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "0");
 
 const CELL = "h-9 w-full min-w-0 rounded-md border border-line-input bg-surface px-2 text-right text-sm tabular-nums text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:border-transparent disabled:bg-transparent";

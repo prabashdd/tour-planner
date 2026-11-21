@@ -58,6 +58,12 @@ export type SheetColumn = {
   leaderCost: number;
   leaderShare: number;
   withLeader: number;
+  /** The same price for a child: the child's room and meals and entrance fees, the same transport and others. */
+  childAccommodationPp: number;
+  childEntrancePp: number;
+  childCostPp: number;
+  childMarkupWithVat: number;
+  childSellPp: number;
   /** The cost rows the Manager typed over. */
   overridden: Overridable[];
   warnings: string[];
@@ -68,6 +74,9 @@ export type SheetResult = {
   tripDays: number;
   /** Rows 30 to 35 of the left block. */
   rooms: {
+    /** What a child adds over the nights, and a child's total with its share of the meals. */
+    childRoomTotal: number;
+    childPp: number;
     sglTotal: number;
     dblTotal: number;
     tplTotal: number;
@@ -82,7 +91,7 @@ export type SheetResult = {
     tripleReduction: number;
   };
   guideAccomLkr: number;
-  entrance: { lines: { label: string; usd: number }[]; total: number; withFactor: number };
+  entrance: { lines: { label: string; usd: number }[]; total: number; withFactor: number; childWithFactor: number };
   columns: SheetColumn[];
   /** The option the quotation is priced on, if one is chosen. */
   selected: SheetColumn | null;
@@ -106,7 +115,7 @@ export function computeSheet(sheet: Sheet, options: SheetOptions = {}): SheetRes
   const withTransport = options.transport !== false;
   const withHotels = options.accommodation !== false;
   const days = sheet.days;
-  const totalKm = sum(days.map((d) => d.km)); // D31
+  const totalKm = Math.round(sum(days.map((d) => d.km)) * 100) / 100; // D31 (two places: 105.1 + 40 + 56 + 150.2 is 351.3, not 351.29999999999995)
   const tripDays = sheet.tripDays || days.length; // P5
   const guideAccomLkr = sum(days.map((d) => d.guideAccomLkr)); // M33
 
@@ -130,18 +139,21 @@ export function computeSheet(sheet: Sheet, options: SheetOptions = {}): SheetRes
   const entranceTotal = sum(lines.map((l) => l.usd)); // G57
   const entranceWithFactor = entranceTotal * sheet.entranceFactor; // D58
 
-  const rooms = { sglTotal, dblTotal, tplTotal, breakfastTotal, lunchTotal, dinnerTotal, mealsPp, sglPp, dblPp, tplPp, singleSupplement, tripleReduction };
-  const shared = { sheet, totalKm, tripDays, guideAccomLkr, entrancePp: entranceWithFactor, rooms, persons: options.persons ?? 0 };
+  const childRoomTotal = sum(days.map((d) => d.child));
+  const childPp = (childRoomTotal + (mealsPp * sheet.childMealsPercent) / 100) * hotel;
+  const childWithFactor = (entranceWithFactor * sheet.childEntrancePercent) / 100;
+  const rooms = { childRoomTotal, childPp, sglTotal, dblTotal, tplTotal, breakfastTotal, lunchTotal, dinnerTotal, mealsPp, sglPp, dblPp, tplPp, singleSupplement, tripleReduction };
+  const shared = { sheet, totalKm, tripDays, guideAccomLkr, entrancePp: entranceWithFactor, childEntrancePp: childWithFactor, rooms, persons: options.persons ?? 0 };
 
   const columns: SheetColumn[] = [];
   if (!withTransport) columns.push(bareColumn(shared));
   else for (const v of sheet.vehicles) columns.push(vehicleColumn(v, shared));
 
   const selected = withTransport ? (columns.find((c) => c.vehicleId === sheet.selectedVehicleId) ?? null) : (columns[0] ?? null);
-  return { totalKm, tripDays, rooms, guideAccomLkr, entrance: { lines, total: entranceTotal, withFactor: entranceWithFactor }, columns, selected };
+  return { totalKm, tripDays, rooms, guideAccomLkr, entrance: { lines, total: entranceTotal, withFactor: entranceWithFactor, childWithFactor }, columns, selected };
 }
 
-type Shared = { sheet: Sheet; totalKm: number; tripDays: number; guideAccomLkr: number; entrancePp: number; rooms: SheetResult["rooms"]; persons: number };
+type Shared = { sheet: Sheet; totalKm: number; tripDays: number; guideAccomLkr: number; entrancePp: number; childEntrancePp: number; rooms: SheetResult["rooms"]; persons: number };
 
 /** Rows 29 onward, the part every column shares once it has a transport cost per person. */
 function priceColumn(base: Pick<SheetColumn, "vehicleId" | "name" | "pax" | "overridden" | "warnings"> & Partial<SheetColumn>, transportPpUsd: number, s: Shared): SheetColumn {
@@ -160,6 +172,12 @@ function priceColumn(base: Pick<SheetColumn, "vehicleId" | "name" | "pax" | "ove
   const leaderCost = rooms.sglPp + s.entrancePp; // Q50 = Q48 + Q49, Q48 = G33, Q49 = D58
   const leaderShare = base.pax > 0 ? leaderCost / base.pax : 0; // Q52 = Q50 / Q51
   const withLeader = sellPp + leaderShare; // Q54 = Q52 + Q40
+  // A child: its own room and meals and entrance fees, the same transport and others, the same markup rule.
+  const childAccommodationPp = rooms.childPp;
+  const childEntrancePp = s.childEntrancePp;
+  const childCostPp = transportPp + childAccommodationPp + childEntrancePp + othersPp;
+  const childMarkupWithVat = ((childCostPp * sheet.markupPercent) / 100 + markupFixed) * (1 + sheet.vatMarkupPercent / 100);
+  const childSellPp = childCostPp + childMarkupWithVat;
   return {
     kmCost: 0, dayRate: 0, guide: 0, driver: 0, assistant: 0, misc: 0, other: 0, perVehicle: 0, count: 1, transportCost: 0, guideAccom: 0, jeepBoat: 0, highway: 0, totalLkr: 0, ppLkr: 0, ppUsd: 0,
     ...base,
@@ -179,6 +197,11 @@ function priceColumn(base: Pick<SheetColumn, "vehicleId" | "name" | "pax" | "ove
     leaderCost,
     leaderShare,
     withLeader,
+    childAccommodationPp,
+    childEntrancePp,
+    childCostPp,
+    childMarkupWithVat,
+    childSellPp,
   };
 }
 
@@ -248,12 +271,16 @@ export function splitCents(total: Cents, weights: readonly number[]): Cents[] {
 export type SheetParty = {
   /** Guests who pay (adults and children). */
   persons: number;
+  /** How many of them are children: they pay the child price (their own room and meal share and entrance fees). */
+  children?: number;
 };
 
 export type SheetPricing = {
   lines: PricedLine[];
-  /** The price per person in cents, twin share, after markup, tax and the tour leader's share. */
+  /** The price per adult in cents, twin share, after markup, tax and the tour leader's share. */
   perPersonCents: Cents;
+  /** The price per child in cents, with the same transport and others; 0 when no child travels. */
+  perChildCents: Cents;
   costCents: Cents;
   markupCents: Cents;
   totalCents: Cents;
@@ -261,54 +288,73 @@ export type SheetPricing = {
   effectiveMarkupPercent: number;
 };
 
+type Part = { key: string; section: Section; label: string; detail: string; cost: Cents; sell: Cents };
+
 /**
  * The selected option as quotation lines: hotels and meals, transport (VAT included), entrance fees and other costs, each with the
- * markup (and its VAT) built in as the client expects, then the single supplement and triple reduction for the rooming. The lines add
- * up to exactly the per-person price times the guests.
+ * markup (and its VAT) built in as the client expects, then the single supplement and triple reduction for the rooming. Adults and
+ * children each get their own price; a line the two share (transport, others) is one line. The lines add up to exactly the price
+ * per adult times the adults plus the price per child times the children, plus the supplements.
  */
 export function sheetLines(result: SheetResult, sheet: Sheet, party: SheetParty): SheetPricing {
   const col = result.selected;
   const persons = Math.max(0, party.persons);
-  const empty: SheetPricing = { lines: [], perPersonCents: 0, costCents: 0, markupCents: 0, totalCents: 0, effectiveMarkupPercent: sheet.markupPercent };
+  const children = Math.min(Math.max(0, party.children ?? 0), persons);
+  const adults = persons - children;
+  const empty: SheetPricing = { lines: [], perPersonCents: 0, perChildCents: 0, costCents: 0, markupCents: 0, totalCents: 0, effectiveMarkupPercent: sheet.markupPercent };
   if (!col) return empty;
 
-  type Part = { key: string; section: Section; label: string; detail: string; taxable: boolean; cost: Cents };
-  const parts: Part[] = ([
-    { key: "sheet-accommodation", section: "ACCOMMODATION", label: "Hotels and meals", detail: "Per person, sharing a double room, meals as listed", taxable: false, cost: toCents(col.accommodationPp) },
-    { key: "sheet-transport", section: "TRANSPORT", label: `Transport: ${col.name}`, detail: `${result.totalKm} km, ${col.count} vehicle${col.count === 1 ? "" : "s"}, shared by ${col.pax} guest${col.pax === 1 ? "" : "s"}${sheet.vatTransportPercent ? `, ${sheet.vatTransportPercent}% VAT included` : ""}`, taxable: false, cost: toCents(col.transportPp) },
-    { key: "sheet-entrance", section: "ACTIVITIES", label: "Entrance fees", detail: result.entrance.lines.map((l) => l.label).join(", ") || "Per person", taxable: false, cost: toCents(col.entrancePp) },
-    { key: "sheet-others", section: "MISC", label: "Other costs per person", detail: "Per person", taxable: false, cost: toCents(col.othersPp) },
-  ] as Part[]).filter((p) => p.cost !== 0);
+  const percent = sheet.markupPercent / 100;
+  const vat = 1 + sheet.vatMarkupPercent / 100;
+  const transportDetail = `${result.totalKm} km, ${col.count} vehicle${col.count === 1 ? "" : "s"}, shared by ${col.pax} guest${col.pax === 1 ? "" : "s"}${sheet.vatTransportPercent ? `, ${sheet.vatTransportPercent}% VAT included` : ""}`;
 
-  const costPp = sum(parts.map((p) => p.cost));
-  const sellPpTarget = toCents(col.sellPp);
-  const markupPp = sellPpTarget - costPp;
-  const shares = splitCents(markupPp, parts.map((p) => p.cost));
-
-  const lines: PricedLine[] = parts.map((p, i) => ({
-    key: p.key,
-    section: p.section,
-    label: p.label,
-    detail: p.detail,
-    quantity: persons,
-    unitCents: p.cost,
-    costCents: p.cost * persons,
-    taxable: p.taxable,
-    sellCents: (p.cost + shares[i]!) * persons,
-  }));
-
-  let perPersonCents = sellPpTarget;
-  if (sheet.includeTourLeader && col.leaderShare > 0) {
-    const share = toCents(col.leaderShare);
-    perPersonCents += share;
-    lines.push({ key: "sheet-leader", section: "MISC", label: "Tour leader share", detail: "The leader's single room and entrance fees, shared across the group", quantity: persons, unitCents: share, costCents: share * persons, taxable: false, sellCents: share * persons });
+  /** One price per person for a group: each part rounded to cents, the markup in it, and the group's total tied to the sheet's price. */
+  function group(accommodation: number, entrance: number, sellPp: number, forChild: boolean): Part[] {
+    const defs = [
+      { key: "sheet-accommodation", section: "ACCOMMODATION" as Section, label: "Hotels and meals", detail: forChild ? "Per child: the child's share of the room and meals" : "Per person, sharing a double room, meals as listed", value: accommodation },
+      { key: "sheet-transport", section: "TRANSPORT" as Section, label: `Transport: ${col!.name}`, detail: transportDetail, value: col!.transportPp },
+      { key: "sheet-entrance", section: "ACTIVITIES" as Section, label: "Entrance fees", detail: result.entrance.lines.map((l) => l.label).join(", ") || "Per person", value: entrance },
+      { key: "sheet-others", section: "MISC" as Section, label: "Other costs per person", detail: "Per person", value: col!.othersPp },
+    ].filter((d) => toCents(d.value) !== 0);
+    // The percent markup follows each part; a fixed markup (with its VAT) goes on the first.
+    const parts: Part[] = defs.map((d, i) => {
+      const markup = d.value * percent * vat + (i === 0 ? sheet.markupFixed * vat : 0);
+      return { key: d.key, section: d.section, label: d.label, detail: d.detail, cost: toCents(d.value), sell: toCents(d.value + markup) };
+    });
+    if (parts.length) parts[0]!.sell += toCents(sellPp) - sum(parts.map((p) => p.sell)); // rounding: the group's price is the sheet's
+    return parts;
   }
-  const singles = Math.min(sheet.singles, persons);
+
+  const adultParts = group(col.accommodationPp, col.entrancePp, col.sellPp, false);
+  const childParts = children > 0 ? group(col.childAccommodationPp, col.childEntrancePp, col.childSellPp, true) : [];
+
+  const lines: PricedLine[] = [];
+  const push = (p: Part, quantity: number, key: string, label: string) =>
+    lines.push({ key, section: p.section, label, detail: p.detail, quantity, unitCents: p.cost, costCents: p.cost * quantity, taxable: false, sellCents: p.sell * quantity });
+  for (const a of adultParts) {
+    const c = childParts.find((x) => x.key === a.key);
+    if (c && c.cost === a.cost && c.sell === a.sell) push(a, persons, a.key, a.label); // the same for a child: one line
+    else {
+      if (adults > 0) push(a, adults, a.key, a.label);
+      if (c && children > 0) push(c, children, `${a.key}-child`, `${c.label} (children)`);
+    }
+  }
+  for (const c of childParts) {
+    if (!adultParts.some((x) => x.key === c.key)) push(c, children, `${c.key}-child`, `${c.label} (children)`);
+  }
+
+  let perPersonCents = toCents(col.sellPp);
+  const leaderCents = sheet.includeTourLeader && col.leaderShare > 0 ? toCents(col.leaderShare) : 0;
+  if (leaderCents) {
+    perPersonCents += leaderCents;
+    lines.push({ key: "sheet-leader", section: "MISC", label: "Tour leader share", detail: "The leader's single room and entrance fees, shared across the group", quantity: persons, unitCents: leaderCents, costCents: leaderCents * persons, taxable: false, sellCents: leaderCents * persons });
+  }
+  const singles = Math.min(sheet.singles, adults);
   if (singles > 0 && col.singleSupplement !== 0) {
     const unit = toCents(col.singleSupplement);
     lines.push({ key: "sheet-single", section: "ACCOMMODATION", label: "Single room supplement", detail: `${singles} guest${singles === 1 ? "" : "s"} in a single room`, quantity: singles, unitCents: unit, costCents: unit * singles, taxable: false, sellCents: unit * singles });
   }
-  const triples = Math.min(sheet.triples, persons);
+  const triples = Math.min(sheet.triples, adults);
   if (triples > 0 && col.tripleReduction !== 0) {
     const unit = -toCents(col.tripleReduction);
     lines.push({ key: "sheet-triple", section: "ACCOMMODATION", label: "Triple room reduction", detail: `${triples} guest${triples === 1 ? "" : "s"} sharing a triple room`, quantity: triples, unitCents: unit, costCents: unit * triples, taxable: false, sellCents: unit * triples });
@@ -318,7 +364,15 @@ export function sheetLines(result: SheetResult, sheet: Sheet, party: SheetParty)
   const totalCents = sum(lines.map((l) => l.sellCents));
   const basis = col.costPp;
   const effective = basis > 0 ? ((col.markupPercentAmount + col.markupFixed) / basis) * 100 : sheet.markupPercent;
-  return { lines, perPersonCents, costCents, markupCents: totalCents - costCents, totalCents, effectiveMarkupPercent: Math.round(effective * 100) / 100 };
+  return {
+    lines,
+    perPersonCents,
+    perChildCents: children > 0 ? toCents(col.childSellPp) + leaderCents : 0,
+    costCents,
+    markupCents: totalCents - costCents,
+    totalCents,
+    effectiveMarkupPercent: Math.round(effective * 100) / 100,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -328,7 +382,7 @@ export function sheetLines(result: SheetResult, sheet: Sheet, party: SheetParty)
 export type SheetIssue = { code: string; severity: "error" | "warning"; message: string };
 
 /** What the sheet still needs before the quotation can be sent (the wizard's checks do not apply when the sheet prices it). */
-export function sheetIssues(sheet: Sheet, result: SheetResult, input: { persons: number; tripType: string }): SheetIssue[] {
+export function sheetIssues(sheet: Sheet, result: SheetResult, input: { persons: number; tripType: string; children?: number }): SheetIssue[] {
   const out: SheetIssue[] = [];
   const stays = input.tripType !== "TRANSPORT_ONLY";
   const drives = input.tripType !== "ACCOMMODATION_ONLY";
@@ -349,6 +403,9 @@ export function sheetIssues(sheet: Sheet, result: SheetResult, input: { persons:
       }
     }
     if (result.totalKm <= 0) out.push({ code: "sheet_km", severity: "warning", message: "No kilometres are entered, so transport costs only its fixed rows." });
+  }
+  if (stays && (input.children ?? 0) > 0 && !sheet.days.some((d) => d.child > 0)) {
+    out.push({ code: "sheet_child", severity: "warning", message: "Children travel, but no child rate is on the day rows, so they pay nothing for the room (right only where the hotel lets them share free)." });
   }
   if (sheet.singles + sheet.triples > input.persons && input.persons > 0) out.push({ code: "sheet_rooming", severity: "error", message: "More guests are in single and triple rooms than are travelling." });
   if (result.selected && result.selected.sellPp <= 0) out.push({ code: "sheet_price", severity: "error", message: "The price per person is zero." });

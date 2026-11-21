@@ -46,11 +46,11 @@ export function priceFromSheet(built: PricedQuotation, plan: Plan, sheet: Sheet)
   const persons = payingGuests(plan);
   const options = { persons, transport: plan.tripType !== "ACCOMMODATION_ONLY", accommodation: plan.tripType !== "TRANSPORT_ONLY" };
   const result = computeSheet(sheet, options);
-  const pricing = sheetLines(result, sheet, { persons });
+  const pricing = sheetLines(result, sheet, { persons, children: plan.kidAges.length });
 
   // The wizard's checks that still apply are the trip details (step 1); everything else is the sheet's to say.
   const issues: Issue[] = built.issues.filter((i) => i.step === 1);
-  for (const i of sheetIssues(sheet, result, { persons, tripType: plan.tripType })) issues.push({ code: i.code, step: 7, severity: i.severity, message: i.message, where: "sheet" });
+  for (const i of sheetIssues(sheet, result, { persons, tripType: plan.tripType, children: plan.kidAges.length })) issues.push({ code: i.code, step: 7, severity: i.severity, message: i.message, where: "sheet" });
   if (plan.promotionId) issues.push({ code: "sheet_promotion", step: 7, severity: "warning", message: "A promotion chosen in the plan does not apply to a costing-sheet price.", where: "sheet" });
 
   const selected = result.selected;
@@ -60,7 +60,7 @@ export function priceFromSheet(built: PricedQuotation, plan: Plan, sheet: Sheet)
   return {
     ...built,
     basis: "SHEET",
-    perPerson: selected ? { cents: pricing.perPersonCents, option: selected.name } : undefined,
+    perPerson: selected ? { cents: pricing.perPersonCents, option: selected.name, ...(pricing.perChildCents ? { childCents: pricing.perChildCents } : {}) } : undefined,
     lines: pricing.lines,
     costCents: pricing.costCents,
     markupPercent: pricing.effectiveMarkupPercent,

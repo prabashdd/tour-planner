@@ -42,6 +42,8 @@ export const dayRowSchema = z.object({
   sgl: amount(100000).default(0),
   dbl: amount(100000).default(0),
   tpl: amount(100000).default(0),
+  /** What one child adds to the room that night, in US dollars (the child rule of the contract: sharing the parents' bed, an extra bed, a share of the adult rate). */
+  child: amount(100000).default(0),
   /** Meals per person that day in US dollars (columns J, K, L). */
   breakfast: amount(100000).default(0),
   lunch: amount(100000).default(0),
@@ -50,7 +52,7 @@ export const dayRowSchema = z.object({
   guideAccomLkr: amount().default(0),
   /** Where the row's rates came from, and what master data said then: a rate the Manager has typed over is shaded, with the original in its tooltip. */
   source: words(200).default(""),
-  master: z.object({ sgl: amount(100000), dbl: amount(100000), tpl: amount(100000) }).nullable().default(null),
+  master: z.object({ sgl: amount(100000), dbl: amount(100000), tpl: amount(100000), child: amount(100000).default(0) }).nullable().default(null),
 });
 export type DayRow = z.infer<typeof dayRowSchema>;
 
@@ -116,6 +118,9 @@ export const sheetSchema = z.object({
   highwayLkr: amount().default(0),
   vehicles: z.array(sheetVehicleSchema).max(SHEET_LIMITS.vehicles).default([]),
   entrance: z.array(entranceLineSchema).max(SHEET_LIMITS.entrance).default([]),
+  /** A child's share of the meals typed on the day rows, and of the entrance fees, in percent (the sheet has no child rule; the plan's contracts do). */
+  childMealsPercent: z.number().min(0).max(100).default(100),
+  childEntrancePercent: z.number().min(0).max(100).default(100),
   /** The entrance total is multiplied by this (D58; the sheet has 1 while its label talks of 12% tax). */
   entranceFactor: z.number().min(0).max(10).default(1),
   /** "Others per person" in dollars (P32). */

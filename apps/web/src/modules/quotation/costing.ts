@@ -100,7 +100,7 @@ export async function startingSheet(db: DbOrTx, plan: Plan): Promise<Sheet> {
     sheet.vehicles = await startingVehicles(db, { at, persons, defaults });
     sheet.selectedVehicleId = sheet.vehicles[0]?.id ?? null;
   }
-  sheet.singles = persons % 2 === 1 ? 1 : 0;
+  sheet.singles = plan.adults % 2 === 1 ? 1 : 0; // an odd adult takes a single room; children share
   sheet.markupPercent = plan.markupPercent ?? defaults.markupPercent;
   return sheet;
 }
@@ -109,16 +109,23 @@ export async function startingSheet(db: DbOrTx, plan: Plan): Promise<Sheet> {
 // Filling the sheet from an Agent's plan (a Manager reviewing it in the sheet's layout)
 // ---------------------------------------------------------------------------------------------------------------------
 
-type RoomRates = { sgl: number; dbl: number; tpl: number; notes: string[] };
+type RoomRates = { sgl: number; dbl: number; tpl: number; /** What one child adds to the room for a night. */ child: number; notes: string[] };
 
 /** What one room type charges a night for one, two and three guests, in dollars. Nothing is invented: a rate that cannot be found is 0 and says why. */
-export async function roomRates(db: DbOrTx, input: { roomId: number; date: string; mealPlan: string; nationality: string | null }): Promise<RoomRates> {
-  const out: RoomRates = { sgl: 0, dbl: 0, tpl: 0, notes: [] };
+export async function roomRates(db: DbOrTx, input: { roomId: number; date: string; mealPlan: string; nationality: string | null; childAges?: readonly number[] }): Promise<RoomRates> {
+  const out: RoomRates = { sgl: 0, dbl: 0, tpl: 0, child: 0, notes: [] };
   for (const [adults, key] of [[1, "sgl"], [2, "dbl"], [3, "tpl"]] as const) {
     const r = await priceRoomOption(input.roomId, { checkIn: input.date, nights: 1, mealPlan: input.mealPlan, adults, nationality: input.nationality }, db);
     if (!r.ok) out.notes.push(`${key.toUpperCase()}: ${r.reason}`);
     else if (r.option.rooms.length !== 1) out.notes.push(`${key.toUpperCase()}: needs more than one room`);
     else out[key] = r.option.totalUsdCents / 100;
+  }
+  // A child: what the contract's child rule adds to a double room for the party's children, per child (an extra room, if needed, is counted).
+  const ages = input.childAges ?? [];
+  if (ages.length > 0 && out.dbl > 0) {
+    const r = await priceRoomOption(input.roomId, { checkIn: input.date, nights: 1, mealPlan: input.mealPlan, adults: 2, childAges: [...ages], nationality: input.nationality }, db);
+    if (!r.ok) out.notes.push(`Child: ${r.reason}`);
+    else out.child = Math.max(0, (r.option.totalUsdCents / 100 - out.dbl) / ages.length);
   }
   return out;
 }
@@ -140,11 +147,12 @@ export async function seedSheetFromPlan(db: DbOrTx, plan: Plan, priced: PricedQu
       row.hotel = stay.property;
       row.propertyId = planned.propertyId;
       row.roomId = planned.roomId;
-      const rates = await roomRates(db, { roomId: planned.roomId, date: day.date, mealPlan: mealPlanOn(day.date), nationality: plan.nationality });
+      const rates = await roomRates(db, { roomId: planned.roomId, date: day.date, mealPlan: mealPlanOn(day.date), nationality: plan.nationality, childAges: plan.kidAges });
       row.sgl = rates.sgl;
       row.dbl = rates.dbl;
       row.tpl = rates.tpl;
-      row.master = { sgl: rates.sgl, dbl: rates.dbl, tpl: rates.tpl };
+      row.child = Math.round(rates.child * 100) / 100;
+      row.master = { sgl: rates.sgl, dbl: rates.dbl, tpl: rates.tpl, child: row.child };
       row.source = `${stay.roomType}, ${mealPlanOn(day.date)}${rates.notes.length ? ` (${rates.notes.join("; ")})` : ""}`;
     } else if (day.location) row.hotel = "";
     days.push(row);
@@ -222,7 +230,7 @@ export async function hotelChoices(actor: SessionUser, input: { destinationId: n
 
 export type RoomRateResult = RoomRates & { propertyId: number | null };
 
-export async function hotelRates(actor: SessionUser, input: { roomId: number; date: string; mealPlan: string; nationality: string | null }): Promise<RoomRates> {
+export async function hotelRates(actor: SessionUser, input: { roomId: number; date: string; mealPlan: string; nationality: string | null; childAges?: number[] }): Promise<RoomRates> {
   assertSheetUser(actor);
   return roomRates(getDb(), input);
 }

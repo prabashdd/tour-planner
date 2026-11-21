@@ -16,6 +16,7 @@ export function HotelPicker({
   index,
   startDate,
   nationality,
+  childAges,
   lookups,
   onUse,
   onClose,
@@ -24,8 +25,9 @@ export function HotelPicker({
   index: number;
   startDate: string | null;
   nationality: string | null;
+  childAges: number[];
   lookups: Lookups;
-  onUse: (fill: Pick<DayRow, "hotel" | "propertyId" | "roomId" | "sgl" | "dbl" | "tpl" | "source" | "master">) => void;
+  onUse: (fill: Pick<DayRow, "hotel" | "propertyId" | "roomId" | "sgl" | "dbl" | "tpl" | "child" | "source" | "master">) => void;
   onClose: () => void;
 }) {
   const date = addDaysIso(startDate ?? new Date().toISOString().slice(0, 10), index);
@@ -49,10 +51,10 @@ export function HotelPicker({
   async function use(c: HotelChoice) {
     setBusy(true);
     setMessage(null);
-    const r = await hotelRatesAction({ roomId: c.roomId, date, mealPlan, nationality });
+    const r = await hotelRatesAction({ roomId: c.roomId, date, mealPlan, nationality, childAges });
     setBusy(false);
     if (!r.ok) return setMessage(r.message);
-    onUse({ hotel: c.property, propertyId: c.propertyId, roomId: c.roomId, sgl: r.value.sgl, dbl: r.value.dbl, tpl: r.value.tpl, master: { sgl: r.value.sgl, dbl: r.value.dbl, tpl: r.value.tpl }, source: `${c.room}, ${mealPlan}, rates for ${date}${r.value.notes.length ? ` (${r.value.notes.join("; ")})` : ""}` });
+    onUse({ hotel: c.property, propertyId: c.propertyId, roomId: c.roomId, sgl: r.value.sgl, dbl: r.value.dbl, tpl: r.value.tpl, child: Math.round(r.value.child * 100) / 100, master: { sgl: r.value.sgl, dbl: r.value.dbl, tpl: r.value.tpl, child: Math.round(r.value.child * 100) / 100 }, source: `${c.room}, ${mealPlan}, rates for ${date}${r.value.notes.length ? ` (${r.value.notes.join("; ")})` : ""}` });
     if (r.value.notes.length) setMessage(`Filled in. ${r.value.notes.join("; ")}: type those rates yourself if you have them.`);
     else onClose();
   }

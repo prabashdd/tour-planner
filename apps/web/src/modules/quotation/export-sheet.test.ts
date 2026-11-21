@@ -60,17 +60,20 @@ describe.skipIf(!existsSync(LIBREOFFICE))("the exported formulas, recalculated b
   }
 
   const cases = [
-    ["plain", { singles: 0, triples: 0 }, 2],
-    ["rooming", { singles: 1, triples: 0 }, 3],
-    ["triple and leader", { triples: 3, includeTourLeader: true, markupFixed: 7.5, othersPp: 12 }, 3],
+    ["plain", { singles: 0, triples: 0 }, 2, 0],
+    ["rooming", { singles: 1, triples: 0 }, 3, 0],
+    ["triple and leader", { triples: 2, includeTourLeader: true, markupFixed: 7.5, othersPp: 12 }, 3, 0],
+    ["a child", { singles: 1, childMealsPercent: 50, childEntrancePercent: 75 }, 3, 1],
+    ["children and leader", { includeTourLeader: true, markupFixed: 5, childMealsPercent: 100, childEntrancePercent: 100 }, 4, 2],
   ] as const;
 
-  it.each(cases)("%s", async (name, overrides, persons) => {
+  it.each(cases)("%s", async (name, overrides, persons, children) => {
     const sheet = trial({ ...overrides });
-    const { ws, cells } = await recalculated(name.replace(/\W+/g, "-"), { reference: "QT-2027-0001", clientName: "Test", tripType: "ROUND_TOUR", persons, sheet });
+    [20, 20, 20, 20, 0].forEach((v, i) => void (sheet.days[i]!.child = v));
+    const { ws, cells } = await recalculated(name.replace(/\W+/g, "-"), { reference: "QT-2027-0001", clientName: "Test", tripType: "ROUND_TOUR", persons, children, sheet });
     const result = computeSheet(sheet, { persons });
     for (const c of result.columns) expect(resultOf(ws.getCell(cells.sellPp[c.vehicleId]!)), `selling price, ${c.name}`).toBeCloseTo(c.sellPp, 6);
-    const engineTotal = sheetLines(result, sheet, { persons }).totalCents / 100;
+    const engineTotal = sheetLines(result, sheet, { persons, children }).totalCents / 100;
     expect(resultOf(ws.getCell(cells.total))).toBeCloseTo(engineTotal, 1); // within a few cents: Excel rounds per person, the system per line
   }, 180_000);
 });

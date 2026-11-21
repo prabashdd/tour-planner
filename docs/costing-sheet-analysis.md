@@ -83,7 +83,7 @@ label in F (for example "USD 8"), and `G = D / E` (USD). `G40` (water) is typed 
 
 See ADR 0007. The formulas above are `apps/web/src/modules/quotation/engine/sheet-engine.ts`; its tests use the invented tour of this
 note's trial and the numbers the sheet itself printed; the Excel export is recalculated in LibreOffice and compared with the engine.
-The slips (items 1 to 3 above) are not copied. Questions still open with the business: the unlabelled row 8 (called the
+The slips (items 1 to 3 above) are not copied. The sheet also gained a child rule (ADR 0007), which the Excel sheet does not have. Questions still open with the business: the unlabelled row 8 (called the
 big-vehicle day rate), `156` in `G3`, and whether entrance fees carry 12% or 18%.
 
 ## How this differs from the quotation engine (ADR 0006)

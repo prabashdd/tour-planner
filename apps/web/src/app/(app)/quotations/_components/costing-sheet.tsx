@@ -7,7 +7,7 @@ import { Alert, Card } from "@/components/ui/layout";
 import { computeSheet, emptyDay, sheetIssues, sheetLines, SHEET_LIMITS, type Issue, type Sheet } from "@/modules/quotation";
 import { formatUsd } from "@/modules/shared";
 import { saveSheetAction, switchPricingBasisAction } from "../sheet-actions";
-import { Calc, n0, n2, NumInput, SELECT, SectionTitle, TextInput } from "./sheet-fields";
+import { Calc, km2, n0, n2, NumInput, SELECT, SectionTitle, TextInput } from "./sheet-fields";
 import { AttractionPicker, DistanceHelper, HotelPicker } from "./sheet-pickers";
 import { StandingRates, TransportGrid, type Lookups, type Update } from "./sheet-transport";
 
@@ -23,6 +23,8 @@ type Props = {
   /** The viewer may switch what prices the quotation. */
   canSwitch: boolean;
   persons: number;
+  /** The children's ages: they pay the child price. */
+  childAges: number[];
   tripType: string;
   nationality: string | null;
   startDate: string | null;
@@ -36,7 +38,7 @@ type Save = { state: "idle" } | { state: "saving" } | { state: "saved"; at: Date
 const TH = "px-1 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-muted";
 const TD = "px-1 py-1 align-middle";
 
-export function CostingSheet({ id, initial, editable, basis, derived, frozen, canSwitch, persons, tripType, nationality, startDate, lookups, tripIssues }: Props) {
+export function CostingSheet({ id, initial, editable, basis, derived, frozen, canSwitch, persons, childAges, tripType, nationality, startDate, lookups, tripIssues }: Props) {
   const router = useRouter();
   const [sheet, setSheet] = useState<Sheet>(initial);
   const [save, setSave] = useState<Save>({ state: "idle" });
@@ -69,8 +71,9 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
 
   const options = useMemo(() => ({ persons, transport: tripType !== "ACCOMMODATION_ONLY", accommodation: tripType !== "TRANSPORT_ONLY" }), [persons, tripType]);
   const result = useMemo(() => computeSheet(sheet, options), [sheet, options]);
-  const pricing = useMemo(() => sheetLines(result, sheet, { persons }), [result, sheet, persons]);
-  const issues = useMemo(() => sheetIssues(sheet, result, { persons, tripType }), [sheet, result, persons, tripType]);
+  const children = childAges.length;
+  const pricing = useMemo(() => sheetLines(result, sheet, { persons, children }), [result, sheet, persons, children]);
+  const issues = useMemo(() => sheetIssues(sheet, result, { persons, tripType, children }), [sheet, result, persons, tripType, children]);
   const selected = result.selected;
   const date = startDate ?? new Date().toISOString().slice(0, 10);
 
@@ -112,7 +115,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
       )}
       {switchError ? <Alert tone="error">{switchError}</Alert> : null}
 
-      <SummaryBar selectedName={selected?.name ?? null} perPersonCents={pricing.perPersonCents} totalCents={pricing.totalCents} persons={persons} save={save} editable={editable} planBasis={basis === "PLAN"} markup={pricing.effectiveMarkupPercent} />
+      <SummaryBar selectedName={selected?.name ?? null} perPersonCents={pricing.perPersonCents} perChildCents={pricing.perChildCents} totalCents={pricing.totalCents} persons={persons} save={save} editable={editable} planBasis={basis === "PLAN"} markup={pricing.effectiveMarkupPercent} />
 
       {options.accommodation ? (
         <section aria-labelledby="programme">
@@ -127,6 +130,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                   <th className={`${TH} w-20 text-right`}>SGL</th>
                   <th className={`${TH} w-20 text-right`}>DBL</th>
                   <th className={`${TH} w-20 text-right`}>TPL</th>
+                  <th className={`${TH} w-20 text-right`} title="What one child adds to the room each night">Child</th>
                   <th className={`${TH} w-16 text-right`}>B</th>
                   <th className={`${TH} w-16 text-right`}>L</th>
                   <th className={`${TH} w-16 text-right`}>D</th>
@@ -144,14 +148,14 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                       <TextInput label={`Hotel, row ${i + 1}`} value={d.hotel} placeholder="Hotel" disabled={!editable} onChange={(v) => row(i, (x) => { x.hotel = v; x.propertyId = null; x.roomId = null; x.master = null; })} />
                       {d.source ? <span className="block truncate px-2 text-[11px] text-muted" title={d.source}>{d.source}</span> : null}
                     </td>
-                    {(["km", "sgl", "dbl", "tpl", "breakfast", "lunch", "dinner", "guideAccomLkr"] as const).map((k) => (
+                    {(["km", "sgl", "dbl", "tpl", "child", "breakfast", "lunch", "dinner", "guideAccomLkr"] as const).map((k) => (
                       <td key={k} className={TD}>
                         <NumInput
                           label={`${k === "guideAccomLkr" ? "Guide room" : k}, row ${i + 1}`}
                           value={d[k]}
                           disabled={!editable}
-                          tint={(k === "sgl" || k === "dbl" || k === "tpl") && d.master !== null && d.master[k] !== d[k]}
-                          title={(k === "sgl" || k === "dbl" || k === "tpl") && d.master !== null && d.master[k] !== d[k] ? `Typed over. Master data: ${n2(d.master[k])}` : undefined}
+                          tint={(k === "sgl" || k === "dbl" || k === "tpl" || k === "child") && d.master !== null && d.master[k] !== d[k]}
+                          title={(k === "sgl" || k === "dbl" || k === "tpl" || k === "child") && d.master !== null && d.master[k] !== d[k] ? `Typed over. Master data: ${n2(d.master[k])}` : undefined}
                           onChange={(v) => row(i, (x) => void (x[k] = v))}
                         />
                       </td>
@@ -175,7 +179,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                 ))}
                 {!sheet.days.length ? (
                   <tr>
-                    <td colSpan={11} className="px-3 py-6 text-center text-sm text-muted">
+                    <td colSpan={12} className="px-3 py-6 text-center text-sm text-muted">
                       No days yet. {editable ? "Add a day below, then fill in the hotel and its rates (or use Rates to read them from master data)." : ""}
                     </td>
                   </tr>
@@ -184,10 +188,11 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
               <tfoot>
                 <tr className="border-t-2 border-line bg-page/60 text-sm font-bold">
                   <td className="px-2 py-2" colSpan={2}>Total</td>
-                  <td className="px-1 py-2 text-right tabular-nums">{n0(result.totalKm)}</td>
+                  <td className="px-1 py-2 text-right tabular-nums">{km2(result.totalKm)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.sglTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.dblTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.tplTotal)}</td>
+                  <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.childRoomTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.breakfastTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.lunchTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.dinnerTotal)}</td>
@@ -200,6 +205,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.sglTotal)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.dblTotal / 2)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.tplTotal / 3)}</td>
+                  <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.childRoomTotal)}</td>
                   <td className="px-2 py-2 text-right text-xs font-semibold text-muted" colSpan={3}>meals {n2(result.rooms.mealsPp)}</td>
                   <td colSpan={2} />
                 </tr>
@@ -209,6 +215,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.sglPp)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.dblPp)}</td>
                   <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.tplPp)}</td>
+                  <td className="px-1 py-2 text-right tabular-nums">{n2(result.rooms.childPp)}</td>
                   <td colSpan={5} className="px-2 py-2 text-right text-xs font-semibold text-muted">
                     Single supplement {n2(result.rooms.singleSupplement)} · triple reduction {n2(result.rooms.tripleReduction)}
                   </td>
@@ -231,6 +238,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                   index={pickerRow}
                   startDate={startDate}
                   nationality={nationality}
+                  childAges={childAges}
                   lookups={lookups}
                   onUse={(fill) => row(pickerRow, (x) => Object.assign(x, fill))}
                   onClose={() => setPickerRow(null)}
@@ -248,7 +256,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
           <div className="mb-4 rounded-lg border border-line bg-surface p-4">
             <StandingRates sheet={sheet} update={update} editable={editable} autoDays={sheet.days.length} />
           </div>
-          <TransportGrid sheet={sheet} result={result} update={update} editable={editable} lookups={lookups} date={date} persons={persons} />
+          <TransportGrid sheet={sheet} result={result} update={update} editable={editable} lookups={lookups} date={date} persons={persons} childCount={children} />
         </section>
       ) : null}
 
@@ -314,7 +322,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
               </tr>
               <tr className="text-sm">
                 <td className="px-2 py-2 font-semibold" colSpan={3}>
-                  Multiplied by <span className="font-normal text-muted">(the sheet&apos;s D58: 1 means no tax added here)</span>
+                  Multiplied by <span className="font-normal text-muted">(1 means no tax added here)</span>
                 </td>
                 <td className="px-1 py-2">
                   <NumInput label="Entrance multiplier" value={sheet.entranceFactor} placeholder="1" disabled={!editable} onChange={(v) => update((s) => void (s.entranceFactor = v))} />
@@ -338,19 +346,29 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
       <section aria-labelledby="pricing">
         <SectionTitle title="Markup, tax and rooming" />
         <div className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Others per person" unit="USD (P32)">
+          <Field label="Others per person" unit="USD">
             <NumInput label="Others per person" value={sheet.othersPp} disabled={!editable} onChange={(v) => update((s) => void (s.othersPp = v))} />
           </Field>
-          <Field label="Markup" unit="% of the cost per person (P36)">
+          <Field label="Markup" unit="% of the cost per person">
             <NumInput label="Markup percent" value={sheet.markupPercent} max={500} disabled={!editable} onChange={(v) => update((s) => void (s.markupPercent = v))} />
           </Field>
-          <Field label="Fixed markup" unit="USD per person (P35)">
+          <Field label="Fixed markup" unit="USD per person">
             <NumInput label="Fixed markup" value={sheet.markupFixed} disabled={!editable} onChange={(v) => update((s) => void (s.markupFixed = v))} />
           </Field>
-          <Field label="VAT on transport" unit="% (O29)">
+          {children > 0 ? (
+            <>
+              <Field label="Child: share of meals" unit={`% of the meals typed above, for ${children} child${children === 1 ? "" : "ren"}`}>
+                <NumInput label="Child share of meals" value={sheet.childMealsPercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childMealsPercent = v))} />
+              </Field>
+              <Field label="Child: share of entrance fees" unit="% of the adult fee">
+                <NumInput label="Child share of entrance fees" value={sheet.childEntrancePercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childEntrancePercent = v))} />
+              </Field>
+            </>
+          ) : null}
+          <Field label="VAT on transport" unit="%">
             <NumInput label="VAT on transport" value={sheet.vatTransportPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatTransportPercent = v))} />
           </Field>
-          <Field label="VAT on markup" unit="% (O38)">
+          <Field label="VAT on markup" unit="%">
             <NumInput label="VAT on markup" value={sheet.vatMarkupPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatMarkupPercent = v))} />
           </Field>
           <Field label="Guests in single rooms" unit={`of ${persons} paying`}>
@@ -363,7 +381,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
             <input type="checkbox" checked={sheet.includeTourLeader} disabled={!editable} onChange={(e) => update((s) => void (s.includeTourLeader = e.target.checked))} className="mt-1 h-4 w-4 accent-brand" />
             <span>
               Add the tour leader&apos;s share to the price
-              <span className="block text-xs font-normal text-muted">The leader&apos;s single room and entrance fees, shared across the group (rows 48 to 54).</span>
+              <span className="block text-xs font-normal text-muted">The leader&apos;s single room and entrance fees, shared across the group.</span>
             </span>
           </label>
         </div>
@@ -439,12 +457,13 @@ function Field({ label, unit, children }: { label: string; unit: string; childre
   );
 }
 
-function SummaryBar({ selectedName, perPersonCents, totalCents, persons, save, editable, planBasis, markup }: { selectedName: string | null; perPersonCents: number; totalCents: number; persons: number; save: Save; editable: boolean; planBasis: boolean; markup: number }) {
+function SummaryBar({ selectedName, perPersonCents, perChildCents, totalCents, persons, save, editable, planBasis, markup }: { selectedName: string | null; perPersonCents: number; perChildCents: number; totalCents: number; persons: number; save: Save; editable: boolean; planBasis: boolean; markup: number }) {
   return (
     <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-lg border border-line bg-surface px-4 py-3 shadow-sm">
       <div>
-        <div className="text-[11px] font-bold uppercase tracking-wider text-muted">Selling price per person{selectedName ? `, ${selectedName}` : ""}</div>
+        <div className="text-[11px] font-bold uppercase tracking-wider text-muted">Selling price per adult{selectedName ? `, ${selectedName}` : ""}</div>
         <div className="text-2xl font-extrabold tabular-nums">{formatUsd(perPersonCents)}</div>
+        {perChildCents ? <div className="text-xs text-muted">Per child {formatUsd(perChildCents)}</div> : null}
       </div>
       <div>
         <div className="text-[11px] font-bold uppercase tracking-wider text-muted">Quotation total{persons ? `, ${persons} guest${persons === 1 ? "" : "s"}` : ""}</div>

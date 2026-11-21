@@ -4,7 +4,7 @@ import { useState } from "react";
 import { OVERRIDE_LABEL, type Overridable, type Sheet, type SheetResult, type SheetVehicle } from "@/modules/quotation";
 import { Button } from "@/components/ui/button";
 import { vehicleOptionAction } from "../sheet-actions";
-import { Calc, n0, n2, NumInput, SELECT, SectionTitle, TextInput } from "./sheet-fields";
+import { Calc, km2, n0, n2, NumInput, SELECT, SectionTitle, TextInput } from "./sheet-fields";
 
 export type Lookups = {
   destinations: { id: number; name: string }[];
@@ -68,10 +68,11 @@ type GridProps = {
   lookups: Lookups;
   date: string;
   persons: number;
+  childCount: number;
 };
 
 /** The transport block: one column per vehicle option, rows as in the Excel sheet. */
-export function TransportGrid({ sheet, result, update, editable, lookups, date, persons }: GridProps) {
+export function TransportGrid({ sheet, result, update, editable, lookups, date, persons, childCount }: GridProps) {
   const [adding, setAdding] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,14 +169,14 @@ export function TransportGrid({ sheet, result, update, editable, lookups, date, 
             </tr>
           </thead>
           <tbody>
-            <Row label="Rate per km" hint="LKR (row 5)">
+            <Row label="Rate per km" hint="LKR">
               {sheet.vehicles.map((v, i) => (
                 <td key={v.id} className={COL}>
                   <NumInput label={`Rate per km, ${v.name}`} value={v.perKm} disabled={!editable} onChange={(x) => setVehicle(i, (y) => void (y.perKm = x))} />
                 </td>
               ))}
             </Row>
-            <Row label="Guests sharing" hint="blank = all paying guests (row 23)">
+            <Row label="Guests sharing" hint="blank = all paying guests">
               {sheet.vehicles.map((v, i) => (
                 <td key={v.id} className={COL}>
                   <NumInput label={`Guests sharing ${v.name}`} value={v.pax} placeholder={`all ${persons}`} disabled={!editable} onChange={(x) => setVehicle(i, (y) => void (y.pax = Math.round(x)))} />
@@ -183,17 +184,17 @@ export function TransportGrid({ sheet, result, update, editable, lookups, date, 
                 </td>
               ))}
             </Row>
-            <Row label="Vehicles" hint="blank = what the seats need (row 15)">
+            <Row label="Vehicles" hint="blank = what the seats need">
               {sheet.vehicles.map((v, i) => (
                 <td key={v.id} className={COL}>
                   <NumInput label={`Number of ${v.name}`} value={v.count} placeholder={`auto: ${cols[i]?.count ?? 1}`} disabled={!editable} onChange={(x) => setVehicle(i, (y) => void (y.count = Math.round(x)))} />
                 </td>
               ))}
             </Row>
-            <Row label="Kilometres" hint={`${n0(result.totalKm)} km × rate (row 7)`}>{cols.map((c, i) => cell(i, "kmCost", c.kmCost))}</Row>
+            <Row label="Kilometres" hint={`${km2(result.totalKm)} km × rate`}>{cols.map((c, i) => cell(i, "kmCost", c.kmCost))}</Row>
             <Row label="Day rate" hint="tick where it applies">{cols.map((c, i) => cell(i, "dayRate", c.dayRate, "dayRate"))}</Row>
             <Row label="Chauffeur guide" hint="per day, tick where it applies">{cols.map((c, i) => cell(i, "guide", c.guide, "guide"))}</Row>
-            <Row label="Guide days" hint="blank = trip days (P6)">
+            <Row label="Guide days" hint="blank = trip days">
               {sheet.vehicles.map((v, i) => (
                 <td key={v.id} className={COL}>
                   <NumInput label={`Guide days, ${v.name}`} value={v.guideDays ?? 0} placeholder="trip days" disabled={!editable || !v.uses.guide} onChange={(x) => setVehicle(i, (y) => void (y.guideDays = x > 0 ? Math.round(x) : null))} />
@@ -209,7 +210,7 @@ export function TransportGrid({ sheet, result, update, editable, lookups, date, 
                 </td>
               ))}
             </Row>
-            <Row label="Other transport ×" hint="times the standing amount (row 13)">
+            <Row label="Other transport ×" hint="times the standing amount">
               {sheet.vehicles.map((v, i) => (
                 <td key={v.id} className={COL}>
                   <NumInput label={`Other transport factor, ${v.name}`} value={v.otherMultiplier} placeholder="1" disabled={!editable} onChange={(x) => setVehicle(i, (y) => void (y.otherMultiplier = x))} />
@@ -217,23 +218,23 @@ export function TransportGrid({ sheet, result, update, editable, lookups, date, 
               ))}
             </Row>
             <Row label="Transport (other)">{cols.map((c, i) => cell(i, "other", c.other))}</Row>
-            <Row label="Total per vehicle" hint="row 14">{calc((c) => n0(c.perVehicle))}</Row>
-            <Row label="Transport cost" hint="× vehicles (row 17)">{calc((c) => n0(c.transportCost))}</Row>
+            <Row label="Total per vehicle">{calc((c) => n0(c.perVehicle))}</Row>
+            <Row label="Transport cost" hint="× vehicles">{calc((c) => n0(c.transportCost))}</Row>
             <Row label="Guide accommodation" hint="from the day rows, tick where it applies">{cols.map((c, i) => cell(i, "guideAccom", c.guideAccom, "guideAccom"))}</Row>
             <Row label="Jeep / boat hire">{cols.map((c, i) => cell(i, "jeepBoat", c.jeepBoat))}</Row>
             <Row label="Airport highway">{cols.map((c, i) => cell(i, "highway", c.highway))}</Row>
-            <Row label="Total cost, LKR" hint="row 21" tone="bg-page/60">{calc((c) => n0(c.totalLkr), true)}</Row>
-            <Row label="Per person, LKR" hint="row 25">{calc((c) => n2(c.ppLkr))}</Row>
-            <Row label="Per person, USD" hint="row 27">{calc((c) => n2(c.ppUsd))}</Row>
-            <Row label="Transport with VAT" hint={`+${sheet.vatTransportPercent}% (row 29)`}>{calc((c) => n2(c.transportPp))}</Row>
-            <Row label="Accommodation" hint="double room, with meals (row 30)">{calc((c) => n2(c.accommodationPp))}</Row>
-            <Row label="Entrance" hint="row 31">{calc((c) => n2(c.entrancePp))}</Row>
-            <Row label="Others per person" hint="row 32">{calc((c) => n2(c.othersPp))}</Row>
-            <Row label="Total cost per person" hint="row 33" tone="bg-page/60">{calc((c) => n2(c.costPp), true)}</Row>
-            <Row label="Markup, fixed" hint="row 35">{calc((c) => n2(c.markupFixed))}</Row>
-            <Row label="Markup, %" hint={`${sheet.markupPercent}% (row 36)`}>{calc((c) => n2(c.markupPercentAmount))}</Row>
-            <Row label="Markup with VAT" hint={`+${sheet.vatMarkupPercent}% (row 38)`}>{calc((c) => n2(c.markupWithVat))}</Row>
-            <Row label="Selling price per person" hint="twin share (row 40)" tone="bg-brand-tint">
+            <Row label="Total cost, LKR" tone="bg-page/60">{calc((c) => n0(c.totalLkr), true)}</Row>
+            <Row label="Per person, LKR">{calc((c) => n2(c.ppLkr))}</Row>
+            <Row label="Per person, USD">{calc((c) => n2(c.ppUsd))}</Row>
+            <Row label="Transport with VAT" hint={`+${sheet.vatTransportPercent}%`}>{calc((c) => n2(c.transportPp))}</Row>
+            <Row label="Accommodation" hint="double room, with meals">{calc((c) => n2(c.accommodationPp))}</Row>
+            <Row label="Entrance">{calc((c) => n2(c.entrancePp))}</Row>
+            <Row label="Others per person">{calc((c) => n2(c.othersPp))}</Row>
+            <Row label="Total cost per person" tone="bg-page/60">{calc((c) => n2(c.costPp), true)}</Row>
+            <Row label="Markup, fixed">{calc((c) => n2(c.markupFixed))}</Row>
+            <Row label="Markup, %" hint={`${sheet.markupPercent}%`}>{calc((c) => n2(c.markupPercentAmount))}</Row>
+            <Row label="Markup with VAT" hint={`+${sheet.vatMarkupPercent}%`}>{calc((c) => n2(c.markupWithVat))}</Row>
+            <Row label="Selling price per person" hint="twin share" tone="bg-brand-tint">
               {cols.map((c) => (
                 <td key={c.vehicleId} className={COL}>
                   <Calc strong tone={c.vehicleId === sheet.selectedVehicleId ? "bg-brand text-white" : "bg-brand-tint text-brand-ink"} className="text-base">
@@ -242,11 +243,19 @@ export function TransportGrid({ sheet, result, update, editable, lookups, date, 
                 </td>
               ))}
             </Row>
-            <Row label="Single room supplement" hint="row 42">{calc((c) => n2(c.singleSupplement))}</Row>
-            <Row label="Total single" hint="row 43">{calc((c) => n2(c.totalSingle), true)}</Row>
-            <Row label="Triple room reduction" hint="row 45">{calc((c) => n2(c.tripleReduction))}</Row>
-            <Row label="Total triple" hint="row 46">{calc((c) => n2(c.totalTriple), true)}</Row>
-            <Row label="With tour leader" hint="leader's room and entrance shared (row 54)">{calc((c) => n2(c.withLeader), true)}</Row>
+            <Row label="Single room supplement">{calc((c) => n2(c.singleSupplement))}</Row>
+            <Row label="Total single">{calc((c) => n2(c.totalSingle), true)}</Row>
+            <Row label="Triple room reduction">{calc((c) => n2(c.tripleReduction))}</Row>
+            <Row label="Total triple">{calc((c) => n2(c.totalTriple), true)}</Row>
+            <Row label="With tour leader" hint="leader's room and entrance shared">{calc((c) => n2(c.withLeader), true)}</Row>
+            {childCount > 0 ? (
+              <>
+                <Row label="Child: accommodation" hint="the child's room and share of meals">{calc((c) => n2(c.childAccommodationPp))}</Row>
+                <Row label="Child: entrance" hint="share of the entrance fees">{calc((c) => n2(c.childEntrancePp))}</Row>
+                <Row label="Child: total cost per person" tone="bg-page/60">{calc((c) => n2(c.childCostPp), true)}</Row>
+                <Row label="Child: selling price" hint={`${childCount} child${childCount === 1 ? "" : "ren"}`} tone="bg-brand-tint">{calc((c) => n2(c.childSellPp), true)}</Row>
+              </>
+            ) : null}
             <Row label="Check">
               {cols.map((c) => (
                 <td key={c.vehicleId} className={`${COL} text-xs text-brand-ink`}>

@@ -74,6 +74,7 @@ async function buildWorld() {
   for (const [name, dest] of [["Hill Hotel", kandy!], ["Rock Hotel", sigiriya!]] as const) {
     const [hotel] = await db.insert(md.property).values({ name, destinationId: dest.id, starRating: 4, rated: true, checkInTime: "14:00", checkOutTime: "11:00", source: "MANUAL" }).returning();
     const [room] = await db.insert(md.propertyRoom).values({ propertyId: hotel!.id, name: "Deluxe", pricingUnit: "ROOM", maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 }).returning();
+    await db.insert(md.propertyChildRule).values({ propertyId: hotel!.id, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE" });
     const [contract] = await db
       .insert(md.rateContract)
       .values({ propertyId: hotel!.id, externalKey: `${name}|2027`, name: "2027", currency: "USD", status: "ACTIVE", validFrom: "2026-11-01", validTo: "2027-10-31", taxIncluded: true, serviceChargeIncluded: false })
@@ -83,6 +84,7 @@ async function buildWorld() {
       { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "DBL", amount: "100.00" },
       { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "SGL", amount: "70.00" },
     ]);
+    await db.insert(md.rateChildPolicy).values({ contractId: contract!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
     rooms[name] = { propertyId: hotel!.id, roomId: room!.id };
   }
   const [temple] = await db.insert(md.attraction).values([{ destinationId: kandy!.id, name: "Temple of the Tooth", pricingMethod: "PER_PERSON", visitMinutes: 90 }]).returning();
@@ -301,9 +303,9 @@ describe("the review rule and the workflow", () => {
 });
 
 /** The Agent's plan: Kandy 2 nights then Sigiriya 2 nights, both hotels, a Car. */
-async function agentPlan() {
+async function agentPlan(kidAges: number[] = []) {
   const { id } = await createQuotation(agent.user);
-  await saveTrip(agent.user, id, TRIP);
+  await saveTrip(agent.user, id, { ...TRIP, kidAges });
   await saveDestinations(agent.user, id, {
     arrivalPointId: w.airport.id,
     departurePointId: w.airport.id,
@@ -371,6 +373,29 @@ describe("reviewing an Agent's quotation in the sheet's layout", () => {
 });
 
 const db = () => getDb();
+
+describe("a child on the plan", () => {
+  it("gets the contract's child rate on every night, and the sheet quotes adults and the child apart", async () => {
+    const id = await agentPlan([8]);
+    await submitForReview(agent.user, id);
+    const view = await getCostingSheet(manager.user, id);
+    const room = w.rooms["Hill Hotel"]!.roomId;
+    const withKid = await md.priceRoomOption(room, { checkIn: "2027-01-10", nights: 1, mealPlan: "BB", adults: 2, childAges: [8], nationality: "GB" });
+    expect(withKid.ok).toBe(true);
+    const expected = withKid.ok ? withKid.option.totalUsdCents / 100 - 100 : -1;
+    expect(expected).toBeGreaterThan(0);
+    expect(view.sheet.days[0]!.child).toBeCloseTo(expected, 2);
+    expect(view.sheet.days[0]!.master?.child).toBeCloseTo(expected, 2);
+    expect(view.sheet.singles).toBe(0); // two adults share a double; the child shares too
+
+    await setPricingBasis(manager.user, id, "SHEET");
+    const q = await getQuotation(manager.user, id);
+    expect(q.priced.perPerson?.childCents).toBeGreaterThan(0);
+    expect(q.priced.perPerson!.childCents!).toBeLessThan(q.priced.perPerson!.cents); // a child costs less than an adult here
+    expect(q.priced.totalCents).toBe(2 * q.priced.perPerson!.cents + q.priced.perPerson!.childCents!);
+    expect(q.priced.lines.some((l) => l.key === "sheet-accommodation-child")).toBe(true);
+  });
+});
 
 describe("the pickers' lookups (Managers only)", () => {
   it("lists destinations, meal plans and the fleet", async () => {
