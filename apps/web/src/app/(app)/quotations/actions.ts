@@ -1,0 +1,404 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { PERMISSIONS } from "@/modules/identity";
+import { requirePermission, requireUser } from "@/modules/identity/server";
+import {
+  addActivity,
+  addGuideAccommodation,
+  addMiscCost,
+  addTransportCost,
+  approveQuotation,
+  cancelQuotation,
+  chooseStay,
+  createQuotation,
+  duplicateQuotation,
+  finalizeQuotation,
+  removeActivity,
+  removeMiscCost,
+  removeStay,
+  removeTransportCost,
+  returnToAgent,
+  saveDayNote,
+  saveDestinations,
+  saveMeals,
+  savePricing,
+  saveTransport,
+  saveTrip,
+  setTukTuk,
+  submitForReview,
+  withdrawSubmission,
+  type DayMealInput,
+} from "@/modules/quotation/server";
+import { STEPS, stepApplies, type StepNumber } from "@/modules/quotation";
+import { parseUsd } from "@/modules/shared";
+import { bool, errorState, ids, idOrNull, intOrNull, numOrNull, str } from "@/lib/form-data";
+import type { FormState } from "@/lib/form-state";
+
+const quotationId = (fd: FormData): number => {
+  const n = Number(str(fd, "quotationId"));
+  if (!Number.isInteger(n) || n < 1) throw new Error("Missing quotation");
+  return n;
+};
+
+const OK = (message: string): FormState => ({ ok: true, message });
+
+/** After a wizard step: "Save and continue" goes to the next step, "Save draft" stays and says so. */
+function afterStep(fd: FormData, id: number, step: number): never {
+  const tripType = str(fd, "tripType");
+  let next = step + 1;
+  while (next < 7 && !stepApplies(next as StepNumber, tripType)) next++; // skip steps the trip type does not use
+  const goOn = str(fd, "intent") === "continue";
+  const slug = STEPS[(goOn ? next : step) - 1]!.slug;
+  const base = slug === "review" ? `/quotations/${id}` : `/quotations/${id}/plan/${slug}`;
+  redirect(goOn ? base : `${base}?saved=1`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function startPlanAction(): Promise<void> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const { id } = await createQuotation(actor);
+  redirect(`/quotations/${id}/plan/trip`);
+}
+
+export async function copyQuotationAction(formData: FormData): Promise<void> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const { id } = await duplicateQuotation(actor, quotationId(formData));
+  redirect(`/quotations/${id}/plan/trip`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Steps 1 to 6
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function saveTripAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await saveTrip(actor, id, {
+      clientName: str(formData, "clientName"),
+      notes: str(formData, "notes"),
+      tripType: str(formData, "tripType") as "ROUND_TOUR",
+      nationality: str(formData, "nationality"),
+      startDate: str(formData, "startDate"),
+      endDate: str(formData, "endDate"),
+      arrivalFlight: str(formData, "arrivalFlight"),
+      arrivalTime: str(formData, "arrivalTime"),
+      departureFlight: str(formData, "departureFlight"),
+      departureTime: str(formData, "departureTime"),
+      adults: intOrNull(formData, "adults") as number,
+      kidAges: formData.getAll("kidAge").map((v) => Number(v)),
+      infants: intOrNull(formData, "infants") ?? 0,
+    });
+  } catch (error) {
+    return errorState(error, formData, ["kidAge"]);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return afterStep(formData, id, 1);
+}
+
+export async function saveDestinationsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const destinationIds = ids(formData, "destinationId");
+    const nights = formData.getAll("nights").map((v) => Number(v));
+    // blank rows (no destination chosen) are ignored
+    const rows = destinationIds.map((destinationId, i) => ({ destinationId, nights: nights[i] ?? Number.NaN })).filter((r) => r.destinationId > 0);
+    await saveDestinations(actor, id, {
+      arrivalPointId: idOrNull(formData, "arrivalPointId"),
+      departurePointId: idOrNull(formData, "departurePointId"),
+      destinations: rows,
+    });
+  } catch (error) {
+    return errorState(error, formData, ["destinationId", "nights"]);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return afterStep(formData, id, 2);
+}
+
+export async function chooseStayAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  const position = intOrNull(formData, "position") ?? 0;
+  try {
+    await chooseStay(actor, id, position, {
+      propertyId: intOrNull(formData, "propertyId") as number,
+      roomId: intOrNull(formData, "roomId") as number,
+      extraBeds: intOrNull(formData, "extraBeds") ?? 0,
+      babyCot: bool(formData, "babyCot"),
+      inclusionIds: ids(formData, "inclusionId"),
+    });
+  } catch (error) {
+    return errorState(error, formData, ["inclusionId"]);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  redirect(`/quotations/${id}/plan/stay?saved=1#stay-${position}`);
+}
+
+export async function removeStayAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await removeStay(actor, id, intOrNull(formData, "position") ?? 0);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  redirect(`/quotations/${id}/plan/stay`);
+}
+
+export async function saveMealsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const dates = formData.getAll("date").filter((v): v is string => typeof v === "string");
+    const days: DayMealInput[] = dates.map((date) => ({
+      date,
+      mealPlan: str(formData, `mealPlan.${date}`),
+      outsideMeals: bool(formData, `outside.${date}`),
+      outsideDinner: bool(formData, `dinner.${date}`),
+      dietary: formData
+        .getAll("dietaryId")
+        .map((d) => Number(d))
+        .map((dietaryId) => ({ dietaryId, guests: intOrNull(formData, `diet.${date}.${dietaryId}`) ?? 0 }))
+        .filter((x) => x.guests > 0),
+      restaurantId: idOrNull(formData, `restaurant.${date}`),
+    }));
+    await saveMeals(actor, id, days);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return afterStep(formData, id, 4);
+}
+
+export async function saveTransportAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const guide = str(formData, "guideType");
+    await saveTransport(actor, id, {
+      vehicleTypeId: idOrNull(formData, "vehicleTypeId"),
+      guideType: guide === "DRIVER" || guide === "CHAUFFEUR" || guide === "NATIONAL" ? guide : null,
+      legKm: [...formData.keys()]
+        .filter((k) => k.startsWith("leg."))
+        .map((k) => ({ key: k.slice(4), km: numOrNull(formData, k) }))
+        .filter((l): l is { key: string; km: number } => l.km !== null && !Number.isNaN(l.km)),
+      extraKm: [...formData.keys()]
+        .filter((k) => k.startsWith("xkm."))
+        .map((k) => ({ date: k.slice(4), km: numOrNull(formData, k) }))
+        .filter((l): l is { date: string; km: number } => l.km !== null && !Number.isNaN(l.km) && l.km > 0),
+    });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return afterStep(formData, id, 5);
+}
+
+export async function addTransportCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    let amountCents: number;
+    try {
+      amountCents = parseUsd(str(formData, "amount"));
+    } catch {
+      return { message: "Enter an amount such as 25.00.", fieldErrors: { amount: "Enter an amount such as 25.00" }, values: { kind: str(formData, "kind"), label: str(formData, "label"), amount: str(formData, "amount") } };
+    }
+    await addTransportCost(actor, id, { kind: str(formData, "kind") as "OTHER", label: str(formData, "label"), amountCents });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Added.");
+}
+
+export async function removeTransportCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await removeTransportCost(actor, id, str(formData, "costId"));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Removed.");
+}
+
+export async function addActivityAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const choice = str(formData, "target"); // "a:12" attraction, "p:3" package
+    const [kind, rawId] = choice.split(":");
+    const targetId = Number(rawId);
+    if (!choice || !Number.isInteger(targetId)) return { message: "Choose what to add.", fieldErrors: { target: "Choose one" }, values: { date: str(formData, "date") } };
+    const tuk = str(formData, "tukTuk");
+    await addActivity(actor, id, {
+      date: str(formData, "date"),
+      attractionId: kind === "a" ? targetId : null,
+      packageId: kind === "p" ? targetId : null,
+      tukTuk: tuk === "TUK_TUK" || tuk === "WALK" ? tuk : null,
+    });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Added.");
+}
+
+export async function removeActivityAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await removeActivity(actor, id, str(formData, "activityId"));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Removed.");
+}
+
+export async function setTukTukAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const choice = str(formData, "tukTuk");
+    await setTukTuk(actor, id, str(formData, "activityId"), choice === "TUK_TUK" ? "TUK_TUK" : "WALK");
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved.");
+}
+
+export async function saveDayNoteAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await saveDayNote(actor, id, str(formData, "date"), str(formData, "note"));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Note saved.");
+}
+
+export async function continueFromActivitiesAction(formData: FormData): Promise<void> {
+  await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  redirect(`/quotations/${quotationId(formData)}`);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 7: pricing and the workflow
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function savePricingAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await savePricing(actor, id, { markupPercent: numOrNull(formData, "markupPercent") ?? Number.NaN, promotionId: idOrNull(formData, "promotionId") });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved. The quotation below shows the new prices.");
+}
+
+async function workflow(formData: FormData, run: (actor: Awaited<ReturnType<typeof requireUser>>, id: number) => Promise<void>, done: string): Promise<FormState> {
+  const actor = await requireUser();
+  const id = quotationId(formData);
+  try {
+    await run(actor, id);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  revalidatePath("/quotations");
+  return OK(done);
+}
+
+export async function submitAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  return workflow(formData, (actor, id) => submitForReview(actor, id), "Sent to your Manager for review.");
+}
+
+export async function finalizeAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  return workflow(formData, (actor, id) => finalizeQuotation(actor, id), "The quotation is finalized: the price and itinerary are now locked.");
+}
+
+export async function withdrawAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  return workflow(formData, (actor, id) => withdrawSubmission(actor, id), "Taken back. You can change it again.");
+}
+
+export async function approveAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_REVIEW);
+  return workflow(formData, (actor, id) => approveQuotation(actor, id, str(formData, "comment")), "Approved. The quotation is finalized and the Agent can see it.");
+}
+
+export async function returnAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_REVIEW);
+  return workflow(formData, (actor, id) => returnToAgent(actor, id, str(formData, "comment")), "Returned to the Agent with your comments.");
+}
+
+export async function cancelAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  return workflow(formData, (actor, id) => cancelQuotation(actor, id, str(formData, "reason")), "The quotation is cancelled.");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Costs added by the Manager during review (FR-18, FR-6.6)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function addMiscCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await addMiscCost(actor, id, {
+      miscTypeId: intOrNull(formData, "miscTypeId") ?? 0,
+      quantity: numOrNull(formData, "quantity") ?? Number.NaN,
+      amountUsd: str(formData, "amountUsd"),
+      note: str(formData, "note"),
+    });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Added to the quotation.");
+}
+
+export async function addGuideAccommodationAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await addGuideAccommodation(actor, id, {
+      destinationId: intOrNull(formData, "destinationId") ?? 0,
+      nights: numOrNull(formData, "nights") ?? Number.NaN,
+      amountUsd: str(formData, "amountUsd"),
+    });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Guide accommodation added.");
+}
+
+export async function removeMiscCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await removeMiscCost(actor, id, intOrNull(formData, "costId") ?? 0);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Removed.");
+}

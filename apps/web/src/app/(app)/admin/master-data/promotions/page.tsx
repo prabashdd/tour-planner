@@ -45,7 +45,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
               cancelHref={BASE}
               values={
                 editing
-                  ? { name: editing.name, type: editing.type, validFrom: editing.validFrom, validTo: editing.validTo, minGroupSize: editing.minGroupSize, destinationId: editing.destinationId, seasonId: editing.seasonId, active: editing.active, value: editing.value ?? "" }
+                  ? { name: editing.name, type: editing.type, description: editing.description ?? "", validFrom: editing.validFrom, validTo: editing.validTo, minGroupSize: editing.minGroupSize, destinationId: editing.destinationId, seasonId: editing.seasonId, active: editing.active, value: editing.value ?? "" }
                   : { type: "PERCENTAGE", active: true, validFrom: today }
               }
               fields={[
@@ -57,9 +57,11 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
                   options: [
                     { value: "PERCENTAGE", label: "Percentage off" },
                     { value: "FIXED_AMOUNT", label: "Fixed amount off (US dollars)" },
+                    { value: "COMPLIMENTARY", label: "Complimentary extra (no price change)" },
                   ],
                 },
-                { kind: "number", name: "value", label: "Value (percent, or US dollars)", required: !editing, hint: editing ? "Leave as it is to keep the current value. A new value takes over from today; the old one is kept." : undefined },
+                { kind: "text", name: "description", label: "What the guest receives", hint: "Only for a complimentary extra, for example a free airport welcome", wide: true },
+                { kind: "number", name: "value", label: "Value (percent, or US dollars)", hint: editing ? "Leave as it is to keep the current value. A new value takes over from today; the old one is kept. Not needed for a complimentary extra." : "Not needed for a complimentary extra" },
                 { kind: "number", name: "minGroupSize", label: "Smallest group", hint: "Blank = any size", inputMode: "numeric" },
                 { kind: "date", name: "validFrom", label: "Valid from", required: true },
                 { kind: "date", name: "validTo", label: "Valid until", required: true },
@@ -92,7 +94,7 @@ export default async function PromotionsPage({ searchParams }: PageProps<"/admin
                 <td className={TD}>
                   <strong>{p.name}</strong> {p.source === "DEMO" ? <StatusBadge status="review" label="Demo" /> : null}
                 </td>
-                <td className={TD}>{p.value === null ? <span className="text-muted">No value set</span> : p.type === "PERCENTAGE" ? `${Number(p.value)}% off` : `$${Number(p.value).toFixed(2)} off`}</td>
+                <td className={TD}>{p.type === "COMPLIMENTARY" ? p.description : p.value === null ? <span className="text-muted">No value set</span> : p.type === "PERCENTAGE" ? `${Number(p.value)}% off` : `$${Number(p.value).toFixed(2)} off`}</td>
                 <td className={TD}>
                   {p.validFrom} to {p.validTo}
                 </td>

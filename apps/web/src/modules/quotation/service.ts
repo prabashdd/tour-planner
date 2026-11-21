@@ -1,0 +1,482 @@
+/**
+ * Quotations: create, save a draft at any step, submit / return / approve, finalize, cancel, copy, and the lists the
+ * dashboard and queues need. Every function checks the acting user itself (access.ts) and runs in one transaction.
+ */
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { namesForQuotations } from "@/modules/identity/server";
+import { getSetting } from "@/modules/settings/server";
+import { DomainError } from "@/modules/shared";
+import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { canAddMisc, canCancel, canEdit, canReview, canView, forbidden, isOwner, notFound, visibilityFilter } from "./access";
+import type { ItineraryDay } from "./engine/itinerary";
+import type { PricedQuotation } from "./engine/types";
+import { loadFacts } from "./facts";
+import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
+import { evaluateReview } from "./policy";
+import { buildQuotation, type MiscRow } from "./pricing";
+import { quotation, quotationCounter, quotationEvent, quotationMiscCost, type QuotationStatus } from "./schema";
+import { effectiveStatus } from "./status";
+
+type Row = typeof quotation.$inferSelect;
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type QuotationEvent = { id: number; at: Date; actorName: string; kind: string; comment: string | null };
+
+export type QuotationView = {
+  id: number;
+  reference: string;
+  status: QuotationStatus;
+  /** The status people see: a Finalized quotation past its validity reads as Expired. */
+  shownStatus: QuotationStatus;
+  agentId: string;
+  agentName: string;
+  managerId: string | null;
+  managerName: string | null;
+  clientName: string;
+  plan: Plan;
+  /** Fresh for a Draft or Submitted quotation (the running cost), the frozen snapshot once Finalized. */
+  priced: PricedQuotation;
+  itinerary: ItineraryDay[];
+  frozen: boolean;
+  step: number;
+  reviewRequired: boolean;
+  reviewReason: string;
+  lastComment: string | null;
+  validUntil: string | null;
+  validityDays: number;
+  paymentTerms: string;
+  misc: MiscRow[];
+  events: QuotationEvent[];
+  can: { edit: boolean; submit: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
+  createdAt: Date;
+  updatedAt: Date;
+  finalizedAt: Date | null;
+};
+
+export type QuotationListItem = {
+  id: number;
+  reference: string;
+  status: QuotationStatus;
+  clientName: string;
+  tripType: string;
+  startDate: string | null;
+  endDate: string | null;
+  nights: number | null;
+  guests: number;
+  totalCents: number | null;
+  agentId: string;
+  agentName: string;
+  reviewRequired: boolean;
+  /** A Draft the Manager sent back with comments. */
+  returned: boolean;
+  updatedAt: Date;
+  step: number;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Internals
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function lockRow(tx: Tx, id: number): Promise<Row> {
+  const [row] = await tx.select().from(quotation).where(eq(quotation.id, id)).for("update").limit(1);
+  if (!row) throw notFound();
+  return row;
+}
+
+async function loadMisc(db: DbOrTx, quotationId: number): Promise<MiscRow[]> {
+  const rows = await db.select().from(quotationMiscCost).where(eq(quotationMiscCost.quotationId, quotationId)).orderBy(asc(quotationMiscCost.id));
+  return rows.map((r) => ({ id: r.id, kind: r.kind as MiscRow["kind"], label: r.label, quantity: Number(r.quantity), unitCents: r.unitCents, rateSource: r.rateSource as MiscRow["rateSource"], note: r.note }));
+}
+
+export async function recordEvent(tx: DbOrTx, quotationId: number, actorId: string, kind: string, comment: string | null = null, detail: unknown = null) {
+  await tx.insert(quotationEvent).values({ quotationId, actorId, kind, comment, detail: detail ?? null });
+}
+
+/** Price a plan against current master data. Corrects the guide type where the vehicle makes a National Guide compulsory (FR-6.2). */
+export async function priceAndCorrect(db: DbOrTx, plan: Plan, misc: readonly MiscRow[]) {
+  let current = plan;
+  let facts = await loadFacts(current, db);
+  if (facts.transport.guideForced && current.transport.guideType !== facts.transport.guideType) {
+    current = { ...current, transport: { ...current.transport, guideType: facts.transport.guideType } };
+    facts = await loadFacts(current, db);
+  }
+  const built = buildQuotation(current, facts, misc);
+  return { plan: current, ...built, facts };
+}
+
+function columnsFor(plan: Plan, priced: PricedQuotation) {
+  return {
+    clientName: plan.clientName.trim() || null,
+    tripType: plan.tripType,
+    nationality: plan.nationality,
+    startDate: plan.startDate,
+    endDate: plan.endDate,
+    nights: tripNights(plan),
+    adults: plan.adults,
+    kids: plan.kidAges.length,
+    infants: plan.infants,
+    markupPercent: priced.markupPercent.toFixed(2),
+    totalCents: priced.totalCents,
+  };
+}
+
+async function nextReference(tx: Tx): Promise<string> {
+  const year = new Date().getUTCFullYear();
+  const [row] = await tx
+    .insert(quotationCounter)
+    .values({ year, last: 1 })
+    .onConflictDoUpdate({ target: quotationCounter.year, set: { last: sql`${quotationCounter.last} + 1` } })
+    .returning({ last: quotationCounter.last });
+  return `QT-${year}-${String(row!.last).padStart(4, "0")}`;
+}
+
+function assertAgent(actor: SessionUser) {
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_CREATE)) throw forbidden();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Create, save, read
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** FR-2.1: start a new plan. It is a Draft from the first moment, so nothing the Agent enters is ever lost. */
+export async function createQuotation(actor: SessionUser, initial: Partial<Plan> = {}): Promise<{ id: number }> {
+  assertAgent(actor);
+  return getDb().transaction(async (tx) => {
+    const defaultMarkup = Number(await getSetting("pricing.default_markup_percent", tx));
+    const plan = planSchema.parse({ ...emptyPlan(), markupPercent: defaultMarkup, ...initial });
+    const reference = await nextReference(tx);
+    const { priced } = await priceAndCorrect(tx, plan, []);
+    const [row] = await tx
+      .insert(quotation)
+      .values({ reference, agentId: actor.id, managerId: actor.managerId, status: "DRAFT", plan, priced, ...columnsFor(plan, priced) })
+      .returning({ id: quotation.id });
+    await recordEvent(tx, row!.id, actor.id, "CREATED");
+    await audit(tx, { actor: actor.id, action: "quotation.created", subjectType: "quotation", subjectId: String(row!.id), detail: { reference } });
+    return { id: row!.id };
+  });
+}
+
+/**
+ * Change a Draft's plan and save it with the price recalculated (FR-8.3, FR-8.4, FR-8.6). `step` is the furthest step reached.
+ * The change function may throw a DomainError to refuse the change.
+ */
+export async function savePlan(actor: SessionUser, id: number, change: (plan: Plan, tx: Tx) => Plan | Promise<Plan>, options: { step?: number } = {}): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canEdit(actor, row)) throw new DomainError("locked", row.status === "DRAFT" ? "Only the Agent who owns this quotation can change it." : "This quotation can no longer be changed.");
+    const before = planSchema.parse(row.plan);
+    const edited = planSchema.parse(await change(structuredClone(before), tx));
+    const misc = await loadMisc(tx, id);
+    const { plan, priced } = await priceAndCorrect(tx, edited, misc);
+    const review = await evaluateReview(actor.managerId, priced.markupPercent, tx);
+    await tx
+      .update(quotation)
+      .set({
+        plan,
+        priced,
+        ...columnsFor(plan, priced),
+        managerId: actor.managerId,
+        reviewRequired: review.required,
+        step: Math.max(row.step, options.step ?? 1),
+        updatedAt: new Date(),
+        version: row.version + 1,
+      })
+      .where(eq(quotation.id, id));
+  });
+}
+
+/** Look at a quotation: it is built fresh while it can still change, and read from the frozen snapshot after. */
+export async function getQuotation(actor: SessionUser, id: number): Promise<QuotationView> {
+  const db = getDb();
+  const [row] = await db.select().from(quotation).where(eq(quotation.id, id)).limit(1);
+  if (!row || !canView(actor, row)) throw notFound();
+  const plan = planSchema.parse(row.plan);
+  const misc = await loadMisc(db, id);
+  const frozen = row.lockedAt !== null || row.status === "CANCELLED";
+  let priced: PricedQuotation;
+  if (frozen && row.priced) priced = row.priced;
+  else priced = (await priceAndCorrect(db, plan, misc)).priced;
+
+  const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
+  const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
+  const review = await evaluateReview(row.managerId, priced.markupPercent, db);
+  const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
+  const owner = isOwner(actor, row);
+  const editable = canEdit(actor, row);
+  return {
+    id: row.id,
+    reference: row.reference,
+    status: row.status as QuotationStatus,
+    shownStatus: effectiveStatus(row.status as QuotationStatus, row.validUntil, todayIso()),
+    agentId: row.agentId,
+    agentName: names.get(row.agentId) ?? "Agent",
+    managerId: row.managerId,
+    managerName: row.managerId ? names.get(row.managerId) ?? null : null,
+    clientName: plan.clientName,
+    plan,
+    priced,
+    itinerary: priced.itinerary,
+    frozen,
+    step: row.step,
+    reviewRequired: row.status === "DRAFT" ? review.required : row.reviewRequired,
+    reviewReason: review.reason,
+    lastComment: row.lastComment,
+    validUntil: row.validUntil,
+    validityDays: Number(validityDays),
+    paymentTerms: String(paymentTerms),
+    misc,
+    events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: e.comment })),
+    can: {
+      edit: editable,
+      submit: editable && priced.complete,
+      finalize: editable && priced.complete && !review.required,
+      review: canReview(actor, row),
+      addMisc: canAddMisc(actor, row),
+      cancel: canCancel(actor, row),
+      withdraw: owner && row.status === "SUBMITTED",
+      duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
+    },
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    finalizedAt: row.finalizedAt,
+  };
+}
+
+export type QuotationFilters = { status?: QuotationStatus | "EXPIRED" | "OPEN"; q?: string; page?: number; pageSize?: number; awaitingMyReview?: boolean };
+
+export async function listQuotations(actor: SessionUser, filters: QuotationFilters = {}): Promise<{ items: QuotationListItem[]; total: number; page: number; pageSize: number }> {
+  const db = getDb();
+  const pageSize = filters.pageSize ?? 20;
+  const page = Math.max(filters.page ?? 1, 1);
+  const today = todayIso();
+  const where = and(
+    visibilityFilter(actor),
+    filters.status === "EXPIRED"
+      ? and(eq(quotation.status, "FINALIZED"), sql`${quotation.validUntil} < ${today}`)
+      : filters.status === "FINALIZED"
+        ? and(eq(quotation.status, "FINALIZED"), or(sql`${quotation.validUntil} is null`, sql`${quotation.validUntil} >= ${today}`))
+        : filters.status === "OPEN"
+          ? inArray(quotation.status, ["DRAFT", "SUBMITTED"])
+          : filters.status
+            ? eq(quotation.status, filters.status)
+            : undefined,
+    filters.q ? or(ilike(quotation.reference, `%${filters.q}%`), ilike(quotation.clientName, `%${filters.q}%`)) : undefined,
+    filters.awaitingMyReview
+      ? and(
+          eq(quotation.status, "SUBMITTED"),
+          hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) ? undefined : eq(quotation.managerId, actor.id),
+        )
+      : undefined,
+  );
+  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(quotation).where(where);
+  const rows = await db
+    .select()
+    .from(quotation)
+    .where(where)
+    .orderBy(desc(quotation.updatedAt))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+  const names = await namesForQuotations(actor, rows.map((r) => r.agentId), { authorizedByQuotation: true });
+  return {
+    items: rows.map((r) => ({
+      id: r.id,
+      reference: r.reference,
+      status: effectiveStatus(r.status as QuotationStatus, r.validUntil, today),
+      clientName: r.clientName ?? "",
+      tripType: r.tripType,
+      startDate: r.startDate,
+      endDate: r.endDate,
+      nights: r.nights,
+      guests: r.adults + r.kids + r.infants,
+      totalCents: r.totalCents,
+      agentId: r.agentId,
+      agentName: names.get(r.agentId) ?? "Agent",
+      reviewRequired: r.reviewRequired,
+      returned: r.status === "DRAFT" && r.lastComment !== null,
+      updatedAt: r.updatedAt,
+      step: r.step,
+    })),
+    total: n,
+    page,
+    pageSize,
+  };
+}
+
+/** For the dashboard (FR-1.2): how many quotations are in each state, within what the user may see. */
+export async function quotationCounts(actor: SessionUser): Promise<{ draft: number; submitted: number; finalized: number; expired: number; awaitingReview: number }> {
+  const db = getDb();
+  const scope = visibilityFilter(actor);
+  const today = todayIso();
+  const rows = await db
+    .select({ status: quotation.status, validUntil: quotation.validUntil, managerId: quotation.managerId, n: count() })
+    .from(quotation)
+    .where(scope)
+    .groupBy(quotation.status, quotation.validUntil, quotation.managerId);
+  const out = { draft: 0, submitted: 0, finalized: 0, expired: 0, awaitingReview: 0 };
+  for (const r of rows) {
+    if (r.status === "DRAFT") out.draft += r.n;
+    else if (r.status === "SUBMITTED") {
+      out.submitted += r.n;
+      if (canReviewScope(actor, r.managerId)) out.awaitingReview += r.n;
+    } else if (r.status === "FINALIZED") {
+      if (r.validUntil !== null && r.validUntil < today) out.expired += r.n;
+      else out.finalized += r.n;
+    }
+  }
+  return out;
+}
+
+function canReviewScope(actor: SessionUser, managerId: string | null): boolean {
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW)) return false;
+  return hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) || managerId === actor.id;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Workflow (FR-10)
+// ---------------------------------------------------------------------------------------------------------------------
+
+async function priceFor(tx: Tx, row: Row) {
+  const misc = await loadMisc(tx, row.id);
+  return priceAndCorrect(tx, planSchema.parse(row.plan), misc);
+}
+
+function assertComplete(result: { priced: PricedQuotation }) {
+  const first = result.priced.issues.find((i) => i.severity === "error");
+  if (first) throw new DomainError("incomplete", `This quotation is not complete yet: ${first.message}`);
+}
+
+/** FR-10.2: the Agent sends a complete Draft to their Manager (or to Head Office when they have no Manager). */
+export async function submitForReview(actor: SessionUser, id: number): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canEdit(actor, row)) throw new DomainError("locked", "Only the Agent who owns a Draft can submit it.");
+    const priced = await priceFor(tx, row);
+    assertComplete(priced);
+    const review = await evaluateReview(actor.managerId, priced.priced.markupPercent, tx);
+    await tx
+      .update(quotation)
+      .set({
+        plan: priced.plan,
+        priced: priced.priced,
+        ...columnsFor(priced.plan, priced.priced),
+        status: "SUBMITTED",
+        managerId: actor.managerId,
+        reviewRequired: review.required,
+        submittedAt: new Date(),
+        updatedAt: new Date(),
+        version: row.version + 1,
+      })
+      .where(eq(quotation.id, id));
+    await recordEvent(tx, id, actor.id, "SUBMITTED", null, { total: priced.priced.totalCents, reviewRequired: review.required });
+    await audit(tx, { actor: actor.id, action: "quotation.submitted", subjectType: "quotation", subjectId: String(id), detail: { reviewRequired: review.required } });
+  });
+}
+
+/** The Agent takes a submitted quotation back to work on it. */
+export async function withdrawSubmission(actor: SessionUser, id: number): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row) || !isOwner(actor, row)) throw notFound();
+    if (row.status !== "SUBMITTED") throw new DomainError("state", "This quotation is not waiting for review.");
+    await tx.update(quotation).set({ status: "DRAFT", updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
+    await recordEvent(tx, id, actor.id, "WITHDRAWN");
+  });
+}
+
+/** FR-10.3: the Manager returns it to the Agent with comments; the loop repeats until it is approved. */
+export async function returnToAgent(actor: SessionUser, id: number, comment: string): Promise<void> {
+  const text = comment.trim();
+  if (!text) throw new DomainError("invalid", "Say what the Agent should change.", { comment: "Required: tell the Agent what to change" });
+  if (text.length > 2000) throw new DomainError("invalid", "Keep the comment under 2,000 characters.", { comment: "At most 2,000 characters" });
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canReview(actor, row)) throw forbidden();
+    await tx.update(quotation).set({ status: "DRAFT", lastComment: text, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
+    await recordEvent(tx, id, actor.id, "RETURNED", text);
+    await audit(tx, { actor: actor.id, action: "quotation.returned", subjectType: "quotation", subjectId: String(id) });
+  });
+}
+
+/** Lock the itinerary and price as presented to the client (FR-10.4). */
+async function lockFinalized(tx: Tx, row: Row, actor: SessionUser, kind: "APPROVED" | "FINALIZED", comment: string | null) {
+  const result = await priceFor(tx, row);
+  assertComplete(result);
+  const validityDays = Number(await getSetting("quotation.validity_days", tx));
+  const until = new Date(Date.now() + validityDays * 86_400_000).toISOString().slice(0, 10);
+  const now = new Date();
+  await tx
+    .update(quotation)
+    .set({
+      plan: result.plan,
+      priced: result.priced,
+      ...columnsFor(result.plan, result.priced),
+      status: "FINALIZED",
+      lockedAt: now,
+      finalizedAt: now,
+      validUntil: until,
+      lastComment: comment ?? row.lastComment,
+      updatedAt: now,
+      version: row.version + 1,
+    })
+    .where(eq(quotation.id, row.id));
+  await recordEvent(tx, row.id, actor.id, kind, comment, { total: result.priced.totalCents, validUntil: until });
+  // The notification module (Phase 4) tells the Agent when it sees this audit entry (FR-10.5).
+  await audit(tx, { actor: actor.id, action: "quotation.finalized", subjectType: "quotation", subjectId: String(row.id), detail: { by: kind, agentId: row.agentId, reference: row.reference, total: result.priced.totalCents } });
+}
+
+/** FR-10.3, FR-10.4: the Manager approves the submitted quotation, which then becomes Finalized. */
+export async function approveQuotation(actor: SessionUser, id: number, comment = ""): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canReview(actor, row)) throw forbidden();
+    await lockFinalized(tx, row, actor, "APPROVED", comment.trim() || null);
+  });
+}
+
+/** FR-10.4: where no review is needed, the Agent finalizes once the client accepts. */
+export async function finalizeQuotation(actor: SessionUser, id: number): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canEdit(actor, row)) throw new DomainError("locked", "Only the Agent who owns a Draft can finalize it.");
+    const priced = await priceFor(tx, row);
+    const review = await evaluateReview(actor.managerId, priced.priced.markupPercent, tx);
+    if (review.required) throw new DomainError("review_required", `Send this to your Manager first. ${review.reason}`);
+    await lockFinalized(tx, { ...row, managerId: actor.managerId }, actor, "FINALIZED", null);
+  });
+}
+
+export async function cancelQuotation(actor: SessionUser, id: number, reason: string): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!canCancel(actor, row)) throw forbidden();
+    const why = reason.trim().slice(0, 500) || null;
+    await tx.update(quotation).set({ status: "CANCELLED", cancelledAt: new Date(), cancelReason: why, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
+    await recordEvent(tx, id, actor.id, "CANCELLED", why);
+    await audit(tx, { actor: actor.id, action: "quotation.cancelled", subjectType: "quotation", subjectId: String(id) });
+  });
+}
+
+/** Start a new Draft from an existing one (a Finalized quotation is locked, so changes start here). Manager-added costs are not copied. */
+export async function duplicateQuotation(actor: SessionUser, id: number): Promise<{ id: number }> {
+  assertAgent(actor);
+  const db = getDb();
+  const [row] = await db.select().from(quotation).where(eq(quotation.id, id)).limit(1);
+  if (!row || !canView(actor, row)) throw notFound();
+  const plan = planSchema.parse(row.plan);
+  const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null });
+  await recordEvent(db, copy.id, actor.id, "COPIED", `Copied from ${row.reference}`);
+  return copy;
+}
+

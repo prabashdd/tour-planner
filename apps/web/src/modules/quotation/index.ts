@@ -1,7 +1,38 @@
 /**
- * quotation - public API.
+ * quotation - public API (isomorphic: types, labels and rules safe in server and client code).
  *
  * Owns: plans and quotations (draft at any step), the pure pricing engine, the Manager review workflow,
- * Manager-added miscellaneous costs, applied promotions, and My Packages (templates). Phase 3.
+ * Manager-added miscellaneous costs, applied promotions. Everything that touches the database is in ./server.
+ * My Packages (reusable templates, FR-15) arrives with the booking phase.
  */
 export const MODULE = "quotation" as const;
+
+export {
+  GUIDE_TYPES,
+  GUIDE_TYPE_LABEL,
+  TRANSPORT_COST_KINDS,
+  TRANSPORT_COST_LABEL,
+  TRIP_TYPES,
+  TRIP_TYPE_LABEL,
+  addDaysIso,
+  daysBetween,
+  emptyPlan,
+  guestCount,
+  isIsoDate,
+  planSchema,
+  segmentOnDate,
+  segmentsOf,
+  tripDates,
+  tripNights,
+  weekday,
+} from "./plan";
+export type { GuideType, Plan, Segment, TransportCostKind, TripType } from "./plan";
+export { STATUS_LABEL, STEPS, badgeFor, effectiveStatus, stepApplies, stepFromSlug } from "./status";
+export type { StepNumber } from "./status";
+export { STATUSES } from "./schema";
+export type { QuotationStatus } from "./schema";
+export { SECTION_LABEL } from "./engine/types";
+export type { AppliedDiscount, CostLine, Issue, PricedLine, PricedQuotation, Section, StayNote, Totals } from "./engine/types";
+export type { ItineraryDay, TimelineEntry } from "./engine/itinerary";
+export { CHAUFFEUR_GUIDE_LIMIT, DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS, outsideMealKm, resolveTransport, reviewDecision, seatsNeeded } from "./engine/rules";
+export type { ReviewMode } from "./engine/rules";

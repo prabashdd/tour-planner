@@ -3,7 +3,7 @@
  * returns a table row: each function answers one question, with the reason where a rule was applied.
  * Dates are ISO strings (2027-01-31); money is whole cents of the stated currency.
  */
-import { and, asc, eq, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError, lkrToUsd, percentOf, sum, type Cents } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
@@ -65,6 +65,13 @@ export async function getNationality(code: string, db: DbOrTx = getDb()): Promis
 
 export type DestinationRef = { id: number; name: string; region: string | null };
 
+/** Names for destination ids (active or not), for showing a saved plan. */
+export async function getDestinationNames(ids: readonly number[], db: DbOrTx = getDb()): Promise<Map<number, string>> {
+  if (!ids.length) return new Map();
+  const rows = await db.select({ id: t.destination.id, name: t.destination.name }).from(t.destination).where(inArray(t.destination.id, [...new Set(ids)]));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
 /** Destinations people can plan to (all active ones, alphabetical). */
 export async function listDestinations(db: DbOrTx = getDb()): Promise<DestinationRef[]> {
   const rows = await db.select().from(t.destination).where(eq(t.destination.active, true)).orderBy(asc(t.destination.name));
@@ -101,21 +108,40 @@ export type VehicleChoice = {
   name: string;
   minCapacity: number;
   maxCapacity: number;
+  /** Largest party this type is suggested for; it can still be assigned up to maxCapacity. */
+  suggestMaxCapacity: number;
   guideRule: "OPTIONAL" | "NATIONAL_COMPULSORY";
 };
 
-/** The smallest vehicle that seats `seatsNeeded` (guests plus the guide when one travels). Null when no vehicle is big enough. */
+const toChoice = (row: typeof t.vehicleType.$inferSelect): VehicleChoice => ({
+  vehicleTypeId: row.id,
+  name: row.name,
+  minCapacity: row.minCapacity,
+  maxCapacity: row.maxCapacity,
+  suggestMaxCapacity: row.suggestMaxCapacity ?? row.maxCapacity,
+  guideRule: row.guideRule as VehicleChoice["guideRule"],
+});
+
+/** The smallest vehicle suggested for `seatsNeeded` (guests plus the guide when one travels, FR-5.2). Null when none is big enough. */
 export async function vehicleFor(seatsNeeded: number, db: DbOrTx = getDb()): Promise<VehicleChoice | null> {
   if (!Number.isInteger(seatsNeeded) || seatsNeeded < 1) throw new DomainError("invalid_seats", "Seats needed must be a whole number of at least 1.");
   const [row] = await db
     .select()
     .from(t.vehicleType)
-    .where(gte(t.vehicleType.maxCapacity, seatsNeeded))
-    .orderBy(asc(t.vehicleType.maxCapacity), asc(t.vehicleType.sort))
+    .where(gte(sql`coalesce(${t.vehicleType.suggestMaxCapacity}, ${t.vehicleType.maxCapacity})`, seatsNeeded))
+    .orderBy(asc(sql`coalesce(${t.vehicleType.suggestMaxCapacity}, ${t.vehicleType.maxCapacity})`), asc(t.vehicleType.sort))
     .limit(1);
-  return row
-    ? { vehicleTypeId: row.id, name: row.name, minCapacity: row.minCapacity, maxCapacity: row.maxCapacity, guideRule: row.guideRule as VehicleChoice["guideRule"] }
-    : null;
+  return row ? toChoice(row) : null;
+}
+
+/** Every vehicle type, smallest first, for the Agent to choose from (FR-5.3 is checked against maxCapacity). */
+export async function listVehicleChoices(db: DbOrTx = getDb()): Promise<VehicleChoice[]> {
+  return (await db.select().from(t.vehicleType).orderBy(asc(t.vehicleType.maxCapacity), asc(t.vehicleType.sort))).map(toChoice);
+}
+
+export async function getVehicleChoice(vehicleTypeId: number, db: DbOrTx = getDb()): Promise<VehicleChoice | null> {
+  const [row] = await db.select().from(t.vehicleType).where(eq(t.vehicleType.id, vehicleTypeId)).limit(1);
+  return row ? toChoice(row) : null;
 }
 
 export async function guideRulesFor(vehicleTypeId: number, db: DbOrTx = getDb()): Promise<{ guideRule: VehicleChoice["guideRule"] } | null> {
@@ -156,7 +182,7 @@ export async function guideAccommodationRate(destinationId: number | null, at: s
 // Attractions, Tuk Tuk, packages, misc costs, promotions, restaurants
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean };
+export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean; visitMinutes: number; destinationId: number };
 
 export async function attractionsFor(destinationId: number, db: DbOrTx = getDb()): Promise<AttractionRef[]> {
   const hide = await demoHidden(db);
@@ -165,10 +191,18 @@ export async function attractionsFor(destinationId: number, db: DbOrTx = getDb()
     .from(t.attraction)
     .where(and(eq(t.attraction.destinationId, destinationId), eq(t.attraction.active, true), hide ? ne(t.attraction.source, "DEMO") : undefined))
     .orderBy(asc(t.attraction.name));
-  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId }));
 }
 
-export type AttractionLine = { label: string; quantity: number; unit: Money; total: Money; taxable: boolean };
+/** GUEST = the guests' entry fee (taxed); JEEP = safari jeep hire; GUIDE = the guide's own entry fee. */
+export type AttractionLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE"; quantity: number; unit: Money; total: Money; taxable: boolean };
+
+/** Attractions by id (active or not), for re-pricing a saved plan. */
+export async function getAttractionRefs(ids: readonly number[], db: DbOrTx = getDb()): Promise<AttractionRef[]> {
+  if (!ids.length) return [];
+  const rows = await db.select().from(t.attraction).where(inArray(t.attraction.id, [...new Set(ids)]));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId }));
+}
 
 export type AttractionPrice =
   | { ok: true; lines: AttractionLine[]; notes: string[] }
@@ -192,8 +226,9 @@ export async function priceAttraction(
   const notes: string[] = [];
   const rateOf = (kind: string, feeClass: FeeClass | null = input.feeClass) =>
     findRate({ family: "ATTRACTION", subjectId: a.id, kind, feeClass }, input.at, db);
-  const line = (label: string, quantity: number, r: FoundRate, taxable: boolean): AttractionLine => ({
+  const line = (label: string, quantity: number, r: FoundRate, taxable: boolean, kind: AttractionLine["kind"] = taxable ? "GUEST" : "GUIDE"): AttractionLine => ({
     label,
+    kind,
     quantity,
     unit: { cents: r.cents, currency: r.currency },
     total: { cents: r.cents * quantity, currency: r.currency },
@@ -208,7 +243,7 @@ export async function priceAttraction(
     if (!jeep) return { ok: false, reason: `No jeep rate for ${a.name}.` };
     const capacity = a.jeepCapacity ?? 6;
     const jeeps = Math.ceil(pax / capacity);
-    lines.push(line(`${a.name}: jeep hire (${jeeps} jeep${jeeps > 1 ? "s" : ""} of up to ${capacity})`, jeeps, jeep, false));
+    lines.push(line(`${a.name}: jeep hire (${jeeps} jeep${jeeps > 1 ? "s" : ""} of up to ${capacity})`, jeeps, jeep, false, "JEEP"));
   } else if (a.pricingMethod === "FIXED_GROUP") {
     const base = await rateOf("FIXED_GROUP_BASE");
     if (!base) return { ok: false, reason: `No group rate for ${a.name}.` };
@@ -259,7 +294,16 @@ export async function packageRate(packageId: number, at: string, db: DbOrTx = ge
   return found ? { cents: found.cents, currency: found.currency } : null;
 }
 
-export type PromotionRef = { id: number; name: string; type: "PERCENTAGE" | "FIXED_AMOUNT"; value: number; currency: Currency };
+export type PromotionRef = {
+  id: number;
+  name: string;
+  type: "PERCENTAGE" | "FIXED_AMOUNT" | "COMPLIMENTARY";
+  /** A percent, whole USD cents, or 0 for a complimentary extra. */
+  value: number;
+  currency: Currency;
+  /** What a complimentary offer gives. */
+  description: string | null;
+};
 
 /** Promotions in force on `at` for a destination, season and group size (FR-19). `value` is a percent, or whole USD cents. */
 export async function activePromotions(
@@ -284,15 +328,20 @@ export async function activePromotions(
     );
   const out: PromotionRef[] = [];
   for (const p of rows) {
+    if (p.type === "COMPLIMENTARY") {
+      out.push({ id: p.id, name: p.name, type: "COMPLIMENTARY", value: 0, currency: "USD", description: p.description });
+      continue;
+    }
     const value = await findRate({ family: "PROMOTION_VALUE", subjectId: p.id }, input.at, db);
     if (!value) continue;
-    out.push({ id: p.id, name: p.name, type: p.type as PromotionRef["type"], value: value.cents, currency: value.currency });
+    out.push({ id: p.id, name: p.name, type: p.type as PromotionRef["type"], value: value.cents, currency: value.currency, description: p.description });
   }
   return out;
 }
 
 /** The discount a promotion gives on a subtotal (USD cents). */
 export function promotionDiscount(promotion: PromotionRef, subtotalUsd: Cents): Cents {
+  if (promotion.type === "COMPLIMENTARY") return 0;
   return promotion.type === "PERCENTAGE" ? percentOf(subtotalUsd, promotion.value / 100) : Math.min(promotion.value, subtotalUsd);
 }
 

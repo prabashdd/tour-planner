@@ -1,0 +1,816 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { makeUser, resetDatabase } from "@/test/db";
+import type { SessionUser } from "@/modules/identity";
+import { lkrToUsd } from "@/modules/shared";
+import { isDomainError } from "@/modules/shared";
+import { auditLog, getDb } from "@/modules/shared/server";
+import { saveSettings } from "@/modules/settings/server";
+import * as md from "@/modules/masterdata/server";
+import {
+  addActivity,
+  addGuideAccommodation,
+  addMiscCost,
+  addTransportCost,
+  approveQuotation,
+  cancelQuotation,
+  chooseStay,
+  createQuotation,
+  duplicateQuotation,
+  finalizeQuotation,
+  getQuotation,
+  listQuotations,
+  quotationCounts,
+  removeActivity,
+  removeMiscCost,
+  returnToAgent,
+  saveDayNote,
+  saveDestinations,
+  saveMeals,
+  savePricing,
+  saveTransport,
+  saveTrip,
+  setTeamPolicy,
+  stayOptions,
+  activityChoices,
+  submitForReview,
+  withdrawSubmission,
+  type QuotationView,
+} from "./server";
+
+const ACTOR = "11111111-1111-1111-1111-111111111111";
+
+async function fails(promise: Promise<unknown>) {
+  try {
+    await promise;
+  } catch (error) {
+    if (isDomainError(error)) return error;
+    throw error;
+  }
+  throw new Error("expected the call to fail");
+}
+
+/**
+ * A small world: the airport, Kandy and Sigiriya, one hotel in each (USD 100 for a Double on BB, 130 on HB), a Car, a Van and a
+ * Mini Coach at Rs 100 a km, three distances, two attractions (one with a Tuk Tuk) and one promotion.
+ */
+async function buildWorld() {
+  const db = getDb();
+  const [airport, kandy, sigiriya] = await db.insert(md.destination).values([{ name: "Katunayake" }, { name: "Kandy" }, { name: "Sigiriya" }]).returning();
+  const seasons = await db
+    .insert(md.season)
+    .values([
+      { code: "SUMMER", name: "Summer", startMd: "04-01", endMd: "10-31" },
+      { code: "WINTER", name: "Winter", startMd: "11-01", endMd: "03-31" },
+      { code: "STANDARD", name: "Standard" },
+    ])
+    .returning();
+  const standard = seasons.find((s) => s.code === "STANDARD")!;
+  await db.insert(md.nationality).values([{ code: "GB", name: "United Kingdom", feeClass: "FOREIGN" }]);
+  await db.insert(md.mealPlan).values([
+    { code: "RO", name: "Room Only", sort: 0 },
+    { code: "BB", name: "Bed and Breakfast", sort: 1 },
+    { code: "HB", name: "Half Board", sort: 2 },
+  ]);
+  const [vegetarian] = await db.insert(md.dietaryCategory).values([{ name: "Vegetarian" }, { name: "Jain" }]).returning();
+  const [car, van, coach] = await db
+    .insert(md.vehicleType)
+    .values([
+      { name: "Car", minCapacity: 1, maxCapacity: 2, guideRule: "OPTIONAL", sort: 1 },
+      { name: "Van", minCapacity: 3, maxCapacity: 9, guideRule: "OPTIONAL", sort: 2 },
+      { name: "Mini Coach", minCapacity: 10, maxCapacity: 14, guideRule: "NATIONAL_COMPULSORY", sort: 3 },
+    ])
+    .returning();
+  for (const v of [car!, van!, coach!]) {
+    await md.setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: v.id, seasonId: standard.id, amount: "100", currency: "LKR", effectiveFrom: "2026-01-01" });
+  }
+  await db.insert(md.locationDistance).values([
+    { fromId: airport!.id, toId: kandy!.id, routeType: "ROAD", distanceKm: "100.0", durationMinutes: 150 },
+    { fromId: kandy!.id, toId: sigiriya!.id, routeType: "ROAD", distanceKm: "90.0", durationMinutes: 140 },
+    { fromId: sigiriya!.id, toId: airport!.id, routeType: "ROAD", distanceKm: "150.0", durationMinutes: 210 },
+  ]);
+
+  const rooms: Record<string, { propertyId: number; roomId: number }> = {};
+  for (const [name, dest] of [["Hill Hotel", kandy!], ["Rock Hotel", sigiriya!]] as const) {
+    const [hotel] = await db
+      .insert(md.property)
+      .values({ name, destinationId: dest.id, starRating: 4, rated: true, babyCot: "COMPLIMENTARY", checkInTime: "14:00", checkOutTime: "11:00", source: "MANUAL" })
+      .returning();
+    const [room] = await db.insert(md.propertyRoom).values({ propertyId: hotel!.id, name: "Deluxe", pricingUnit: "ROOM", maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 }).returning();
+    await db.insert(md.propertyDietary).values({ propertyId: hotel!.id, dietaryId: vegetarian!.id, onRequest: false });
+    await db.insert(md.propertyChildRule).values({ propertyId: hotel!.id, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE" });
+    const [contract] = await db
+      .insert(md.rateContract)
+      .values({ propertyId: hotel!.id, externalKey: `${name}|2027`, name: "2027", currency: "USD", status: "ACTIVE", validFrom: "2026-11-01", validTo: "2027-10-31", taxIncluded: true, serviceChargeIncluded: false })
+      .returning();
+    const [period] = await db.insert(md.ratePeriod).values({ contractId: contract!.id, label: "Season 2027", validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
+    await db.insert(md.roomRate).values([
+      { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "DBL", amount: "100.00" },
+      { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "SGL", amount: "70.00" },
+      { periodId: period!.id, roomId: room!.id, mealPlan: "HB", occupancy: "DBL", amount: "130.00" },
+      { periodId: period!.id, roomId: room!.id, mealPlan: "HB", occupancy: "SGL", amount: "90.00" },
+    ]);
+    await db.insert(md.rateChildPolicy).values({ contractId: contract!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
+    rooms[name] = { propertyId: hotel!.id, roomId: room!.id };
+  }
+  const [temple, rock] = await db
+    .insert(md.attraction)
+    .values([
+      { destinationId: kandy!.id, name: "Temple of the Tooth", pricingMethod: "PER_PERSON", visitMinutes: 90 },
+      { destinationId: sigiriya!.id, name: "Sigiriya Rock", pricingMethod: "PER_PERSON", tukTuk: true, visitMinutes: 180 },
+    ])
+    .returning();
+  await md.setRate(ACTOR, { family: "ATTRACTION", subjectId: temple!.id, kind: "GUEST_ENTRY_FEE", feeClass: "FOREIGN", amount: "20.00", currency: "USD", effectiveFrom: "2026-01-01" });
+  await md.setRate(ACTOR, { family: "ATTRACTION", subjectId: temple!.id, kind: "GUIDE_ENTRY_FEE", amount: "5.00", currency: "USD", effectiveFrom: "2026-01-01" });
+  await md.setRate(ACTOR, { family: "ATTRACTION", subjectId: rock!.id, kind: "GUEST_ENTRY_FEE", feeClass: "FOREIGN", amount: "30.00", currency: "USD", effectiveFrom: "2026-01-01" });
+  await md.setRate(ACTOR, { family: "TUK_TUK", subjectId: rock!.id, amount: "1500", currency: "LKR", effectiveFrom: "2026-01-01" });
+  const types = await db.insert(md.miscCostType).values([{ name: "Parking" }, { name: "Sightseeing Entrance Fees", byNationality: true }]).returning();
+  await md.setRate(ACTOR, { family: "MISC_COST", subjectId: types[0]!.id, amount: "10.00", currency: "USD", effectiveFrom: "2026-01-01" });
+  await md.setRate(ACTOR, { family: "MISC_COST", subjectId: types[1]!.id, feeClass: "FOREIGN", amount: "25.00", currency: "USD", effectiveFrom: "2026-01-01" });
+  await md.setRate(ACTOR, { family: "GUIDE_ACCOMMODATION", seasonId: standard.id, amount: "6000", currency: "LKR", effectiveFrom: "2026-01-01" });
+  return { airport: airport!, kandy: kandy!, sigiriya: sigiriya!, rooms, temple: temple!, rock: rock!, car: car!, van: van!, coach: coach!, parking: types[0]!, sightseeing: types[1]!, vegetarian: vegetarian! };
+}
+
+type World = Awaited<ReturnType<typeof buildWorld>>;
+let w: World;
+let manager: Awaited<ReturnType<typeof makeUser>>;
+let agent: Awaited<ReturnType<typeof makeUser>>;
+let otherAgent: Awaited<ReturnType<typeof makeUser>>;
+let otherManager: Awaited<ReturnType<typeof makeUser>>;
+let admin: Awaited<ReturnType<typeof makeUser>>;
+
+beforeEach(async () => {
+  await resetDatabase();
+  w = await buildWorld();
+  manager = await makeUser("MANAGER");
+  otherManager = await makeUser("MANAGER");
+  agent = await makeUser("AGENT", { managerId: manager.id });
+  otherAgent = await makeUser("AGENT", { managerId: otherManager.id });
+  admin = await makeUser("ADMIN");
+});
+
+/** Fill a quotation: 2 adults, Jan 10-14 2027, Kandy 2 nights then Sigiriya 2 nights, both hotels, the Temple, a Car. */
+async function completeDraft(actor: SessionUser, opts: { markup?: number } = {}) {
+  const { id } = await createQuotation(actor);
+  await saveTrip(actor, id, {
+    clientName: "Mr and Mrs Smith",
+    notes: "",
+    tripType: "ROUND_TOUR",
+    nationality: "GB",
+    startDate: "2027-01-10",
+    endDate: "2027-01-14",
+    arrivalFlight: "UL504",
+    arrivalTime: "08:00",
+    departureFlight: "UL505",
+    departureTime: "22:00",
+    adults: 2,
+    kidAges: [],
+    infants: 0,
+  });
+  await saveDestinations(actor, id, {
+    arrivalPointId: w.airport.id,
+    departurePointId: w.airport.id,
+    destinations: [
+      { destinationId: w.kandy.id, nights: 2 },
+      { destinationId: w.sigiriya.id, nights: 2 },
+    ],
+  });
+  await chooseStay(actor, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+  await chooseStay(actor, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+  await addActivity(actor, id, { date: "2027-01-11", attractionId: w.temple.id, packageId: null, tukTuk: null });
+  await savePricing(actor, id, { markupPercent: opts.markup ?? 10, promotionId: null });
+  return id;
+}
+
+describe("starting and saving (FR-2.1, FR-8.4, FR-8.6)", () => {
+  it("a new plan is a Draft with a reference, and can be saved at any step", async () => {
+    const { id } = await createQuotation(agent.user);
+    const q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("DRAFT");
+    expect(q.reference).toMatch(/^QT-\d{4}-0001$/);
+    expect(q.priced.complete).toBe(false);
+    expect(q.plan.markupPercent).toBe(10); // the company default
+    // only the first step filled in: still saved, still a draft, with the missing pieces listed
+    await saveTrip(agent.user, id, { clientName: "Half way", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
+    const half = await getQuotation(agent.user, id);
+    expect(half.plan.clientName).toBe("Half way");
+    expect(half.priced.issues.map((i) => i.code)).toEqual(expect.arrayContaining(["arrival_time", "departure_time", "destinations"]));
+    expect(half.priced.complete).toBe(false);
+  });
+
+  it("numbers references in order", async () => {
+    await createQuotation(agent.user);
+    const second = await createQuotation(agent.user);
+    expect((await getQuotation(agent.user, second.id)).reference).toMatch(/-0002$/);
+  });
+
+  it("FR-2.3: fewer than 2 nights is rejected", async () => {
+    const { id } = await createQuotation(agent.user);
+    const base = { clientName: "", notes: "", tripType: "ROUND_TOUR" as const, nationality: "GB", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 };
+    const e = await fails(saveTrip(agent.user, id, { ...base, startDate: "2027-01-10", endDate: "2027-01-11" }));
+    expect(e.fieldErrors?.endDate).toContain("at least 2 nights");
+    await fails(saveTrip(agent.user, id, { ...base, startDate: "2027-01-10", endDate: "2027-01-09" }));
+  });
+
+  it("FR-2.2: the nationality must be a real one", async () => {
+    const { id } = await createQuotation(agent.user);
+    const e = await fails(saveTrip(agent.user, id, { clientName: "", notes: "", tripType: "ROUND_TOUR", nationality: "ZZ", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 }));
+    expect(e.fieldErrors?.nationality).toBeTruthy();
+  });
+
+  it("FR-2.8: nights that do not add up are flagged", async () => {
+    const id = await completeDraft(agent.user);
+    await saveDestinations(agent.user, id, { arrivalPointId: w.airport.id, departurePointId: w.airport.id, destinations: [{ destinationId: w.kandy.id, nights: 1 }, { destinationId: w.sigiriya.id, nights: 2 }] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.find((i) => i.code === "nights_total")?.message).toContain("add up to 3");
+    expect(q.priced.complete).toBe(false);
+  });
+
+  it("only the owner edits, and only a Draft", async () => {
+    const id = await completeDraft(agent.user);
+    await fails(saveTrip(otherAgent.user, id, { clientName: "x", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 }));
+    await fails(removeActivityOf(manager.user, id));
+  });
+});
+
+async function removeActivityOf(actor: SessionUser, id: number) {
+  const q = await getQuotation(admin.user, id);
+  return removeActivity(actor, id, q.plan.activities[0]!.id);
+}
+
+describe("pricing a whole plan (FR-9)", () => {
+  it("prices every part as its own line and totals them", async () => {
+    const id = await completeDraft(agent.user);
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(q.priced.complete).toBe(true);
+
+    const usd = (lkr: number) => lkrToUsd(lkr * 100, 333);
+    const legs = [100, 90, 150].map((km) => usd(km * 100));
+    const sell = (cost: number) => Math.round(cost * 1.1 + 1e-9);
+    const rooms = [20000, 20000].map(sell); // two nights at 100.00 each hotel
+    const transport = legs.map(sell);
+    const entry = sell(4000); // Temple, 2 guests at 20.00
+    const subtotal = rooms.reduce((a, b) => a + b, 0) + transport.reduce((a, b) => a + b, 0) + entry;
+    expect(q.priced.subtotalCents).toBe(subtotal);
+    expect(q.priced.taxCents).toBe(Math.round(entry * 0.18)); // 18% of the entry fee as billed
+    expect(q.priced.totalCents).toBe(subtotal + q.priced.taxCents);
+    expect(q.priced.markupCents).toBe(subtotal - q.priced.costCents);
+
+    const sections = new Set(q.priced.lines.map((l) => l.section));
+    expect([...sections]).toEqual(expect.arrayContaining(["ACCOMMODATION", "TRANSPORT", "ACTIVITIES"]));
+    expect(q.priced.lines.filter((l) => l.section === "TRANSPORT")).toHaveLength(3);
+    expect(q.priced.summary).toMatchObject({ nights: 4, vehicle: "Car", guests: 2, seats: 2, totalKm: 340 });
+    expect(q.priced.stays.map((s) => s.property)).toEqual(["Hill Hotel", "Rock Hotel"]);
+    expect(q.priced.stays[0]).toMatchObject({ taxIncluded: true, serviceChargeIncluded: false });
+  });
+
+  it("FR-8.3: the running cost follows every change", async () => {
+    const id = await completeDraft(agent.user);
+    const before = (await getQuotation(agent.user, id)).priced.totalCents;
+    await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "WALK" });
+    const after = (await getQuotation(agent.user, id)).priced.totalCents;
+    expect(after).toBeGreaterThan(before);
+    const q = await getQuotation(agent.user, id);
+    await removeActivity(agent.user, id, q.plan.activities.find((a) => a.attractionId === w.rock.id)!.id);
+    expect((await getQuotation(agent.user, id)).priced.totalCents).toBe(before);
+  });
+
+  it("FR-7.3, FR-7.4: guest entry fees carry the tax and the guide's own fee does not", async () => {
+    const id = await completeDraft(agent.user, { markup: 0 });
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [], extraKm: [] });
+    const q = await getQuotation(agent.user, id);
+    const guest = q.priced.lines.find((l) => l.label.endsWith("entry fee"))!;
+    const guide = q.priced.lines.find((l) => l.label.includes("guide entry fee"))!;
+    expect(guest).toMatchObject({ section: "ACTIVITIES", taxable: true, costCents: 4000 });
+    expect(guide).toMatchObject({ section: "GUIDE", taxable: false, costCents: 500 });
+    expect(q.priced.taxCents).toBe(720); // 18% of 40.00, nothing on the guide's 5.00
+    // the National Guide takes a seat: 2 guests + guide = 3 seats, so a Van (FR-5.2, FR-6.4)
+    expect(q.priced.summary).toMatchObject({ seats: 3, vehicle: "Van" });
+  });
+
+  it("FR-7.12, FR-7.13: Tuk Tuk fare only when chosen, and the answer is required", async () => {
+    const id = await completeDraft(agent.user);
+    const e = await fails(addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: null }));
+    expect(e.fieldErrors?.tukTuk).toBeTruthy();
+    await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "WALK" });
+    expect((await getQuotation(agent.user, id)).priced.lines.some((l) => l.section === "TUK_TUK")).toBe(false);
+    const q = await getQuotation(agent.user, id);
+    const act = q.plan.activities.find((a) => a.attractionId === w.rock.id)!;
+    await removeActivity(agent.user, id, act.id);
+    await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "TUK_TUK" });
+    const tuk = (await getQuotation(agent.user, id)).priced.lines.find((l) => l.section === "TUK_TUK");
+    expect(tuk?.costCents).toBe(lkrToUsd(150000, 333));
+  });
+
+  it("FR-7.1: an attraction must be in one of the plan's destinations", async () => {
+    const id = await completeDraft(agent.user);
+    const [elsewhere] = await getDb().insert(md.destination).values({ name: "Galle" }).returning();
+    const [fort] = await getDb().insert(md.attraction).values({ destinationId: elsewhere!.id, name: "Galle Fort" }).returning();
+    await fails(addActivity(agent.user, id, { date: "2027-01-11", attractionId: fort!.id, packageId: null, tukTuk: null }));
+  });
+
+  it("FR-5.4: driver costs and trip expenses are their own lines", async () => {
+    const id = await completeDraft(agent.user);
+    await addTransportCost(agent.user, id, { kind: "DRIVER_ALLOWANCE", label: "4 days", amountCents: 6000 });
+    await addTransportCost(agent.user, id, { kind: "PARKING", label: "", amountCents: 1500 });
+    const q = await getQuotation(agent.user, id);
+    const costs = q.priced.lines.filter((l) => l.section === "DRIVER_COSTS");
+    expect(costs.map((l) => l.costCents)).toEqual([6000, 1500]);
+  });
+
+  it("flags a missing road distance and accepts the Agent's own figure", async () => {
+    const id = await completeDraft(agent.user);
+    await getDb().delete(md.locationDistance);
+    let q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.filter((i) => i.code.startsWith("leg_")).length).toBe(3);
+    expect(q.priced.complete).toBe(false);
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [`${w.airport.id}-${w.kandy.id}`, `${w.kandy.id}-${w.sigiriya.id}`, `${w.sigiriya.id}-${w.airport.id}`].map((key) => ({ key, km: 100 })), extraKm: [] });
+    q = await getQuotation(agent.user, id);
+    expect(q.priced.complete).toBe(true);
+    expect(q.priced.summary.totalKm).toBe(300);
+  });
+});
+
+describe("FR-4: meals", () => {
+  it("FR-4.1: meals need the hotel and room first", async () => {
+    const { id } = await createQuotation(agent.user);
+    await saveTrip(agent.user, id, { clientName: "", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
+    await saveDestinations(agent.user, id, { arrivalPointId: null, departurePointId: null, destinations: [{ destinationId: w.kandy.id, nights: 4 }] });
+    const e = await fails(saveMeals(agent.user, id, [{ date: "2027-01-10", mealPlan: "HB", outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null }]));
+    expect(e.message).toContain("FR-4.1");
+  });
+
+  it("FR-4.2, FR-4.4: each night is priced on its own meal plan", async () => {
+    const id = await completeDraft(agent.user, { markup: 0 });
+    const day = (date: string, mealPlan: string) => ({ date, mealPlan, outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null });
+    await saveMeals(agent.user, id, [day("2027-01-10", "BB"), day("2027-01-11", "HB")]);
+    const q = await getQuotation(agent.user, id);
+    const hill = q.priced.lines.filter((l) => l.label.startsWith("Hill Hotel"));
+    // one BB night at 100.00 and one HB night at 130.00, as separate lines
+    expect(hill.map((l) => l.costCents).sort()).toEqual([10000, 13000]);
+    expect(hill.some((l) => l.label.includes("HB"))).toBe(true);
+    expect(q.itinerary[1]!.mealNote).toContain("Half Board");
+  });
+
+  it("FR-4.3: dietary needs are stored per day, and a hotel that cannot serve one is flagged", async () => {
+    const id = await completeDraft(agent.user);
+    const [jain] = await getDb().select().from(md.dietaryCategory).where(eq(md.dietaryCategory.name, "Jain"));
+    await saveMeals(agent.user, id, [{ date: "2027-01-10", mealPlan: "BB", outsideMeals: false, outsideDinner: false, dietary: [{ dietaryId: w.vegetarian.id, guests: 1 }, { dietaryId: jain!.id, guests: 1 }], restaurantId: null }]);
+    const q = await getQuotation(agent.user, id);
+    expect(q.plan.days[0]!.dietary).toHaveLength(2);
+    expect(q.priced.issues.find((i) => i.code === "diet_0")?.message).toContain("Jain");
+    await fails(saveMeals(agent.user, id, [{ date: "2027-01-10", mealPlan: "BB", outsideMeals: false, outsideDinner: false, dietary: [{ dietaryId: w.vegetarian.id, guests: 5 }], restaurantId: null }]));
+  });
+
+  it("FR-4.6 to FR-4.8, FR-5.5: meals outside the hotel add 15 km, costed at the configured rate", async () => {
+    await saveSettings(ACTOR, [{ key: "pricing.outside_meal_rate_per_km_lkr", value: 120, version: 0 }]);
+    const id = await completeDraft(agent.user, { markup: 0 });
+    const day = (mealPlan: string, outsideMeals: boolean, outsideDinner = false) => ({ date: "2027-01-10", mealPlan, outsideMeals, outsideDinner, dietary: [], restaurantId: null });
+    await saveMeals(agent.user, id, [day("BB", false, true)]);
+    let q = await getQuotation(agent.user, id);
+    const line = q.priced.lines.find((l) => l.section === "EXTRA_MILEAGE")!;
+    expect(line).toMatchObject({ quantity: 15, costCents: lkrToUsd(15 * 120 * 100, 333) });
+    expect(q.itinerary[0]!.mealNote).toContain("+15 km");
+    expect(q.priced.summary.totalKm).toBe(355);
+    // the field exists only on HB and BB days: on Room Only it is dropped
+    await saveMeals(agent.user, id, [day("RO", true, true)]);
+    q = await getQuotation(agent.user, id);
+    expect(q.plan.days[0]).toMatchObject({ outsideMeals: false, outsideDinner: false });
+    expect(q.priced.lines.some((l) => l.section === "EXTRA_MILEAGE")).toBe(false);
+  });
+
+  it("flags the outside-meal distance when its rate is not set yet", async () => {
+    const id = await completeDraft(agent.user);
+    await saveMeals(agent.user, id, [{ date: "2027-01-10", mealPlan: "HB", outsideMeals: true, outsideDinner: false, dietary: [], restaurantId: null }]);
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.find((i) => i.code === "outside_rate")?.severity).toBe("warning");
+    expect(q.priced.lines.find((l) => l.section === "EXTRA_MILEAGE")?.costCents).toBe(0);
+  });
+});
+
+describe("FR-5 and FR-6: vehicle and guide", () => {
+  it("FR-6.2, FR-6.4: ten guests need a Mini Coach, which makes the National Guide compulsory", async () => {
+    const id = await completeDraft(agent.user);
+    await saveTrip(agent.user, id, { clientName: "Group", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 10, kidAges: [], infants: 0 });
+    const q = await getQuotation(agent.user, id);
+    expect(q.plan.transport.guideType).toBe("NATIONAL");
+    expect(q.priced.summary).toMatchObject({ vehicle: "Mini Coach", seats: 11, guideType: "National Guide" });
+  });
+
+  it("FR-5.3: a vehicle too small for guests and guide is refused at submission", async () => {
+    const id = await completeDraft(agent.user);
+    await saveTransport(agent.user, id, { vehicleTypeId: w.car.id, guideType: "CHAUFFEUR", legKm: [], extraKm: [] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.map((i) => i.code)).toContain("vehicle_too_small");
+    expect(q.priced.complete).toBe(false);
+    const e = await fails(submitForReview(agent.user, id));
+    expect(e.code).toBe("incomplete");
+  });
+
+  it("FR-6.3: a Chauffeur Guide with a group above 10 is flagged, with the National Guide as the way out", async () => {
+    const id = await completeDraft(agent.user);
+    const [big] = await getDb().insert(md.vehicleType).values({ name: "Big Van", minCapacity: 10, maxCapacity: 14, guideRule: "OPTIONAL", sort: 4 }).returning();
+    await md.setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: big!.id, amount: "110", currency: "LKR", effectiveFrom: "2026-01-01" });
+    await saveTrip(agent.user, id, { clientName: "Group", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 8, kidAges: [5, 6, 7, 8], infants: 0 });
+    await saveTransport(agent.user, id, { vehicleTypeId: big!.id, guideType: "CHAUFFEUR", legKm: [], extraKm: [] });
+    const q = await getQuotation(agent.user, id);
+    const issue = q.priced.issues.find((i) => i.code === "chauffeur_limit");
+    expect(issue?.severity).toBe("warning");
+    expect(issue?.message).toContain("National Guide");
+    expect(q.plan.transport.guideType).toBe("CHAUFFEUR");
+  });
+
+  it("FR-1.5-style: a Transport Only trip has no hotel step but still needs destinations and flights", async () => {
+    const { id } = await createQuotation(agent.user);
+    await saveTrip(agent.user, id, { clientName: "Transfers", notes: "", tripType: "TRANSPORT_ONLY", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 2, kidAges: [], infants: 0 });
+    await saveDestinations(agent.user, id, { arrivalPointId: w.airport.id, departurePointId: w.airport.id, destinations: [{ destinationId: w.kandy.id, nights: 2 }, { destinationId: w.sigiriya.id, nights: 2 }] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.complete).toBe(true);
+    expect(q.priced.lines.every((l) => l.section === "TRANSPORT")).toBe(true);
+  });
+
+  it("an Accommodation Only trip has no transport (FR-5.1)", async () => {
+    const { id } = await createQuotation(agent.user);
+    await saveTrip(agent.user, id, { clientName: "Stay", notes: "", tripType: "ACCOMMODATION_ONLY", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
+    await saveDestinations(agent.user, id, { arrivalPointId: null, departurePointId: null, destinations: [{ destinationId: w.kandy.id, nights: 4 }] });
+    await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.complete).toBe(true);
+    expect(q.priced.lines.every((l) => l.section === "ACCOMMODATION")).toBe(true);
+    await fails(saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [], extraKm: [] }));
+  });
+});
+
+describe("FR-3: accommodation", () => {
+  it("FR-3.2: suggests hotels for the destination, dates and party", async () => {
+    const id = await completeDraft(agent.user);
+    const options = await stayOptions(agent.user, id, 0);
+    expect(options?.result.suggestions.map((s) => s.name)).toEqual(["Hill Hotel"]);
+  });
+
+  it("FR-3.6: the child rule applied and why is kept with the stay", async () => {
+    const id = await completeDraft(agent.user);
+    await saveTrip(agent.user, id, { clientName: "Family", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 2, kidAges: [8], infants: 0 });
+    const q = await getQuotation(agent.user, id);
+    const explain = q.priced.stays[0]!.rooms[0]!.explain.join(" ");
+    expect(explain).toContain("sharing");
+    expect(explain).toContain("50%");
+    expect(q.priced.lines.some((l) => l.label.includes("Child aged 8"))).toBe(true);
+  });
+
+  it("refuses a hotel in the wrong destination", async () => {
+    const id = await completeDraft(agent.user);
+    const e = await fails(chooseStay(agent.user, id, 0, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] }));
+    expect(e.message).toContain("not in this destination");
+  });
+
+  it("FR-3.7: extra beds are an add-on within the room's limit", async () => {
+    const id = await completeDraft(agent.user, { markup: 0 });
+    await getDb().insert(md.rateSupplement).values({ contractId: (await getDb().select().from(md.rateContract))[0]!.id, kind: "EXTRA_BED", amount: "25.00", unit: "PER_NIGHT" });
+    await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 1, babyCot: false, inclusionIds: [] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.lines.some((l) => l.label.includes("Extra bed") && l.costCents === 5000)).toBe(true);
+    await fails(chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 3, babyCot: false, inclusionIds: [] }));
+  });
+
+  it("FR-3.11 to FR-3.13: a chosen inclusion with a cost is its own line", async () => {
+    const id = await completeDraft(agent.user, { markup: 0 });
+    const [yoga] = await getDb().insert(md.hotelInclusion).values({ name: "Yoga" }).returning();
+    await getDb().insert(md.propertyInclusion).values({ propertyId: w.rooms["Hill Hotel"]!.propertyId, inclusionId: yoga!.id, cost: "40.00" });
+    await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [yoga!.id] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.lines.find((l) => l.section === "INCLUSIONS")).toMatchObject({ label: "Hill Hotel: Yoga", costCents: 4000 });
+    expect(q.priced.stays[0]!.inclusions).toEqual(["Yoga"]);
+    const e = await fails(chooseStay(agent.user, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [yoga!.id] }));
+    expect(e.message).toContain("not offered");
+  });
+});
+
+describe("FR-8.1, FR-2.5: the itinerary", () => {
+  it("has a day for every date with check-in, drives and the flights", async () => {
+    const id = await completeDraft(agent.user);
+    const q = await getQuotation(agent.user, id);
+    expect(q.itinerary).toHaveLength(5);
+    expect(q.itinerary[0]!.title).toBe("Arrival in Kandy");
+    expect(q.itinerary[2]!.title).toBe("Kandy to Sigiriya");
+    expect(q.itinerary[4]!.timeline.at(-1)!.text).toBe("Flight departs");
+    expect(q.itinerary[2]!.timeline.map((t) => t.text).join(" | ")).toContain("Check in at Rock Hotel");
+  });
+
+  it("FR-2.6, FR-7.2: flags an activity that cannot fit on the arrival day", async () => {
+    const id = await completeDraft(agent.user);
+    await saveTrip(agent.user, id, { clientName: "Late", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "14:00", departureFlight: "UL505", departureTime: "22:00", adults: 2, kidAges: [], infants: 0 });
+    // arrive 14:00, +60 +150 min transfer => free at 17:30: a 90-minute visit cannot fit before 18:00
+    await addActivity(agent.user, id, { date: "2027-01-10", attractionId: w.temple.id, packageId: null, tukTuk: null });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.issues.some((i) => i.code.startsWith("fit_") && i.severity === "warning")).toBe(true);
+    const choices = await activityChoices(agent.user, id);
+    expect(choices.days[0]!.attractions.find((a) => a.id === w.temple.id)?.fits).toBe(false);
+    expect(choices.days[1]!.attractions.find((a) => a.id === w.temple.id)?.fits).toBe(true);
+  });
+});
+
+describe("FR-8.2: the Agent adjusts the itinerary", () => {
+  it("adds a note to a day and clears it again", async () => {
+    const id = await completeDraft(agent.user);
+    await saveDayNote(agent.user, id, "2027-01-11", "  Sunrise start  ");
+    let q = await getQuotation(agent.user, id);
+    expect(q.itinerary[1]!.agentNote).toBe("Sunrise start");
+    await fails(saveDayNote(agent.user, id, "2030-01-01", "x"));
+    await saveDayNote(agent.user, id, "2027-01-11", "");
+    q = await getQuotation(agent.user, id);
+    expect(q.itinerary[1]!.agentNote).toBeNull();
+  });
+});
+
+describe("FR-19: promotions", () => {
+  async function promo(over: Partial<typeof md.promotion.$inferInsert> = {}, percent = "10") {
+    const [p] = await getDb().insert(md.promotion).values({ name: "Early bird", type: "PERCENTAGE", validFrom: "2026-01-01", validTo: "2099-12-31", ...over }).returning();
+    if (over.type !== "COMPLIMENTARY") await md.setRate(ACTOR, { family: "PROMOTION_VALUE", subjectId: p!.id, amount: percent, currency: over.type === "FIXED_AMOUNT" ? "USD" : "PERCENT", effectiveFrom: "2026-01-01" });
+    return p!;
+  }
+
+  it("applies a running promotion as its own discount line (FR-19.2, FR-19.3)", async () => {
+    const id = await completeDraft(agent.user);
+    const p = await promo();
+    const before = (await getQuotation(agent.user, id)).priced;
+    await savePricing(agent.user, id, { markupPercent: 10, promotionId: p.id });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.discounts).toHaveLength(1);
+    expect(q.priced.discounts[0]).toMatchObject({ name: "Early bird", type: "PERCENTAGE" });
+    expect(q.priced.discountCents).toBe(Math.round(before.subtotalCents * 0.1));
+    expect(q.priced.totalCents).toBe(before.totalCents - q.priced.discountCents);
+  });
+
+  it("FR-19.4: an expired or not-yet-active promotion cannot be applied", async () => {
+    const id = await completeDraft(agent.user);
+    const old = await promo({ name: "Old", validTo: "2026-01-31" });
+    const future = await promo({ name: "Future", validFrom: "2098-01-01" });
+    expect((await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: old.id }))).fieldErrors?.promotionId).toBeTruthy();
+    expect((await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: future.id }))).fieldErrors?.promotionId).toBeTruthy();
+  });
+
+  it("honours the group-size rule, and a complimentary extra changes no price", async () => {
+    const id = await completeDraft(agent.user);
+    const big = await promo({ name: "Groups", minGroupSize: 10 });
+    await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: big.id }));
+    const free = await promo({ name: "Welcome", type: "COMPLIMENTARY", description: "Free airport welcome" });
+    const before = (await getQuotation(agent.user, id)).priced.totalCents;
+    await savePricing(agent.user, id, { markupPercent: 10, promotionId: free.id });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.discounts[0]).toMatchObject({ cents: 0, description: "Free airport welcome" });
+    expect(q.priced.totalCents).toBe(before);
+  });
+
+  it("a promotion that lapses after it was applied blocks submission", async () => {
+    const id = await completeDraft(agent.user);
+    const p = await promo();
+    await savePricing(agent.user, id, { markupPercent: 10, promotionId: p.id });
+    await getDb().update(md.promotion).set({ validTo: "2026-02-01" }).where(eq(md.promotion.id, p.id));
+    const e = await fails(submitForReview(agent.user, id));
+    expect(e.code).toBe("incomplete");
+  });
+});
+
+describe("FR-10: the review workflow", () => {
+  it("below 8% markup the Agent cannot finalize directly (FR-10.1)", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    const q = await getQuotation(agent.user, id);
+    expect(q.reviewRequired).toBe(true);
+    expect(q.can.finalize).toBe(false);
+    const e = await fails(finalizeQuotation(agent.user, id));
+    expect(e.code).toBe("review_required");
+  });
+
+  it("8% or more: the Agent finalizes, the price and itinerary are locked and the Agent is notified (FR-10.4, FR-10.5)", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await finalizeQuotation(agent.user, id);
+    const q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("FINALIZED");
+    expect(q.frozen).toBe(true);
+    expect(q.validUntil).toBe(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+    const frozenTotal = q.priced.totalCents;
+    // master data moves on; the finalized price does not
+    await md.setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: w.car.id, seasonId: (await getDb().select().from(md.season).where(eq(md.season.code, "STANDARD")))[0]!.id, amount: "999", currency: "LKR", effectiveFrom: "2027-06-01" });
+    expect((await getQuotation(agent.user, id)).priced.totalCents).toBe(frozenTotal);
+    await fails(saveTrip(agent.user, id, { clientName: "x", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 }));
+    const entries = await getDb().select().from(auditLog).where(eq(auditLog.action, "quotation.finalized"));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.detail).toMatchObject({ agentId: agent.id });
+  });
+
+  it("FR-10.2, FR-10.3: submit, return with comments, resubmit and approve, as many times as it takes", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, id);
+    let q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("SUBMITTED");
+    expect(q.can.edit).toBe(false);
+    expect((await listQuotations(manager.user, { awaitingMyReview: true })).items.map((i) => i.id)).toEqual([id]);
+    expect(await quotationCounts(manager.user)).toMatchObject({ awaitingReview: 1 });
+
+    await fails(returnToAgent(manager.user, id, "  ")); // a comment is required
+    await returnToAgent(manager.user, id, "Raise the markup to 8%.");
+    q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("DRAFT");
+    expect(q.lastComment).toBe("Raise the markup to 8%.");
+    expect(q.can.edit).toBe(true);
+
+    await savePricing(agent.user, id, { markupPercent: 8, promotionId: null });
+    await submitForReview(agent.user, id);
+    await returnToAgent(manager.user, id, "Add the Temple fee for the guide.");
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id, "Looks fine.");
+    q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("FINALIZED");
+    expect(q.events.map((e) => e.kind)).toEqual(["CREATED", "SUBMITTED", "RETURNED", "SUBMITTED", "RETURNED", "SUBMITTED", "APPROVED"]);
+    expect(q.events.find((e) => e.kind === "RETURNED")?.actorName).toContain("MANAGER");
+  });
+
+  it("the Agent can withdraw a submitted quotation", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, id);
+    await withdrawSubmission(agent.user, id);
+    expect((await getQuotation(agent.user, id)).status).toBe("DRAFT");
+  });
+
+  it("only the team's Manager (or Head Office) reviews, and nobody approves their own", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, id);
+    await fails(approveQuotation(otherManager.user, id)); // another team: cannot even see it
+    await fails(approveQuotation(agent.user, id));
+    await fails(returnToAgent(otherManager.user, id, "no"));
+    await approveQuotation(admin.user, id);
+    expect((await getQuotation(agent.user, id)).status).toBe("FINALIZED");
+  });
+
+  it("an Agent with no Manager sends it to Head Office", async () => {
+    const lone = await makeUser("AGENT");
+    const id = await completeDraft(lone.user, { markup: 5 });
+    await submitForReview(lone.user, id);
+    expect((await listQuotations(admin.user, { awaitingMyReview: true })).items.map((i) => i.id)).toEqual([id]);
+    expect((await listQuotations(manager.user, { awaitingMyReview: true })).items).toHaveLength(0);
+  });
+
+  it("FR-10.1: a team can be set to always review, or never", async () => {
+    const id = await completeDraft(agent.user, { markup: 30 });
+    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(false);
+    await setTeamPolicy(admin.user, manager.id, { mode: "ALWAYS", thresholdPercent: null });
+    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(true);
+    await setTeamPolicy(admin.user, manager.id, { mode: "NEVER", thresholdPercent: null });
+    const low = await completeDraft(agent.user, { markup: 0 });
+    expect((await getQuotation(agent.user, low)).reviewRequired).toBe(false);
+    await setTeamPolicy(admin.user, manager.id, { mode: "RULE", thresholdPercent: 12 });
+    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(false);
+    expect((await getQuotation(agent.user, low)).reviewRequired).toBe(true);
+    await fails(setTeamPolicy(manager.user, manager.id, { mode: "NEVER", thresholdPercent: null })); // Head Office only
+  });
+});
+
+describe("FR-18, FR-6.6: costs the Manager adds", () => {
+  async function submitted(markup = 5) {
+    const id = await completeDraft(agent.user, { markup });
+    await submitForReview(agent.user, id);
+    return id;
+  }
+
+  it("FR-18.1, FR-18.4: adds configured costs as their own lines, and they count in the total", async () => {
+    const id = await submitted();
+    const before = (await getQuotation(manager.user, id)).priced.totalCents;
+    await addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 2, amountUsd: "", note: "Kandy and Sigiriya" });
+    const q = await getQuotation(manager.user, id);
+    const line = q.priced.lines.find((l) => l.section === "MISC")!;
+    expect(line).toMatchObject({ label: "Parking", quantity: 2, unitCents: 1000, costCents: 2000 });
+    expect(line.detail).toContain("configured rate");
+    expect(q.priced.totalCents).toBeGreaterThan(before);
+    expect(q.priced.lines.some((l) => l.section === "DRIVER_COSTS")).toBe(false); // separate from the Agent's expenses
+  });
+
+  it("FR-18.3: sightseeing fees use the guest's nationality rate", async () => {
+    const id = await submitted();
+    await addMiscCost(manager.user, id, { miscTypeId: w.sightseeing.id, quantity: 1, amountUsd: "", note: "" });
+    const line = (await getQuotation(manager.user, id)).priced.lines.find((l) => l.section === "MISC")!;
+    expect(line).toMatchObject({ unitCents: 2500 });
+    expect(line.label).toContain("United Kingdom");
+  });
+
+  it("asks for the amount where no rate is configured, and marks it as typed by hand", async () => {
+    const id = await submitted();
+    const [tolls] = await getDb().insert(md.miscCostType).values({ name: "Expressway Tolls" }).returning();
+    const e = await fails(addMiscCost(manager.user, id, { miscTypeId: tolls!.id, quantity: 1, amountUsd: "", note: "" }));
+    expect(e.fieldErrors?.amountUsd).toBeTruthy();
+    await addMiscCost(manager.user, id, { miscTypeId: tolls!.id, quantity: 1, amountUsd: "12.50", note: "" });
+    expect((await getQuotation(manager.user, id)).priced.lines.find((l) => l.section === "MISC")?.detail).toContain("entered by hand");
+  });
+
+  it("only during review, only for the reviewer: not the Agent, not another team", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await fails(addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" })); // still a Draft
+    await submitForReview(agent.user, id);
+    await fails(addMiscCost(agent.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" }));
+    await fails(addMiscCost(otherManager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" }));
+  });
+
+  it("FR-6.6, FR-6.7: National Guide accommodation, its own line at the configured nightly rate", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [], extraKm: [] });
+    await submitForReview(agent.user, id);
+    await addGuideAccommodation(manager.user, id, { destinationId: w.kandy.id, nights: 2, amountUsd: "" });
+    const line = (await getQuotation(manager.user, id)).priced.lines.find((l) => l.label.startsWith("National Guide accommodation"))!;
+    expect(line).toMatchObject({ section: "GUIDE", quantity: 2, unitCents: lkrToUsd(600000, 333) });
+  });
+
+  it("guide accommodation needs a National Guide", async () => {
+    const id = await submitted();
+    const e = await fails(addGuideAccommodation(manager.user, id, { destinationId: w.kandy.id, nights: 1, amountUsd: "" }));
+    expect(e.code).toBe("not_national");
+  });
+
+  it("removing a cost reprices, and the costs survive a return to the Agent and the final lock", async () => {
+    const id = await submitted();
+    await addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" });
+    const withCost = (await getQuotation(manager.user, id)).priced.totalCents;
+    await returnToAgent(manager.user, id, "Please check.");
+    expect((await getQuotation(agent.user, id)).priced.lines.some((l) => l.section === "MISC")).toBe(true);
+    await submitForReview(agent.user, id);
+    const misc = (await getQuotation(manager.user, id)).misc;
+    await removeMiscCost(manager.user, id, misc[0]!.id);
+    expect((await getQuotation(manager.user, id)).priced.totalCents).toBeLessThan(withCost);
+    await addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" });
+    await approveQuotation(manager.user, id);
+    const done = await getQuotation(agent.user, id);
+    expect(done.priced.lines.some((l) => l.section === "MISC")).toBe(true);
+    await fails(addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" })); // locked now
+  });
+});
+
+describe("who sees what (FR-1.2 to FR-1.4)", () => {
+  it("an Agent sees their own, a Manager their team's, Head Office all", async () => {
+    const mine = await completeDraft(agent.user);
+    const theirs = await completeDraft(otherAgent.user);
+    const ids = async (u: SessionUser) => (await listQuotations(u)).items.map((i) => i.id).sort();
+    expect(await ids(agent.user)).toEqual([mine]);
+    expect(await ids(otherAgent.user)).toEqual([theirs]);
+    expect(await ids(manager.user)).toEqual([mine]);
+    expect(await ids(otherManager.user)).toEqual([theirs]);
+    expect(await ids(admin.user)).toEqual([mine, theirs].sort());
+    await fails(getQuotation(otherAgent.user, mine));
+    await fails(getQuotation(otherManager.user, mine));
+    await getQuotation(manager.user, mine);
+    await getQuotation(admin.user, mine);
+  });
+
+  it("filters by status and text, and counts for the dashboard", async () => {
+    const a = await completeDraft(agent.user, { markup: 8 });
+    await completeDraft(agent.user, { markup: 5 });
+    await finalizeQuotation(agent.user, a);
+    expect((await listQuotations(agent.user, { status: "DRAFT" })).items).toHaveLength(1);
+    expect((await listQuotations(agent.user, { status: "FINALIZED" })).items).toHaveLength(1);
+    expect((await listQuotations(agent.user, { q: "smith" })).items).toHaveLength(2);
+    expect((await listQuotations(agent.user, { q: "nobody" })).items).toHaveLength(0);
+    expect(await quotationCounts(agent.user)).toMatchObject({ draft: 1, finalized: 1, submitted: 0 });
+  });
+
+  it("a Finalized quotation past its validity reads as Expired", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await finalizeQuotation(agent.user, id);
+    const { quotation } = await import("./schema");
+    await getDb().update(quotation).set({ validUntil: "2020-01-01" }).where(eq(quotation.id, id));
+    const q: QuotationView = await getQuotation(agent.user, id);
+    expect(q.shownStatus).toBe("EXPIRED");
+    expect((await listQuotations(agent.user, { status: "EXPIRED" })).items).toHaveLength(1);
+    expect((await listQuotations(agent.user, { status: "FINALIZED" })).items).toHaveLength(0);
+  });
+});
+
+describe("cancelling and copying", () => {
+  it("the Agent cancels at any point before conversion; it changes only the status", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await finalizeQuotation(agent.user, id);
+    await cancelQuotation(agent.user, id, "Client chose another trip");
+    const q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("CANCELLED");
+    expect(q.can.cancel).toBe(false);
+    await fails(cancelQuotation(otherAgent.user, id, ""));
+  });
+
+  it("copies a locked quotation into a new Draft, leaving costs and promotion behind", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await finalizeQuotation(agent.user, id);
+    const copy = await duplicateQuotation(agent.user, id);
+    const q = await getQuotation(agent.user, copy.id);
+    expect(q.status).toBe("DRAFT");
+    expect(q.plan.destinations).toHaveLength(2);
+    expect(q.clientName).toContain("(copy)");
+    expect(q.reference).not.toBe((await getQuotation(agent.user, id)).reference);
+  });
+});
+
+describe("rounding and many hotels", () => {
+  it("lines are whole cents and the bill is their sum", async () => {
+    const id = await completeDraft(agent.user, { markup: 7.5 });
+    const q = await getQuotation(agent.user, id);
+    for (const l of q.priced.lines) expect(Number.isInteger(l.sellCents)).toBe(true);
+    expect(q.priced.lines.reduce((s, l) => s + l.sellCents, 0)).toBe(q.priced.subtotalCents);
+  });
+});

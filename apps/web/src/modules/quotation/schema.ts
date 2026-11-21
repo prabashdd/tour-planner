@@ -1,0 +1,131 @@
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, date, index, integer, jsonb, numeric, pgSchema, serial, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { Plan } from "./plan";
+import type { PricedQuotation } from "./engine/types";
+
+export const quotationSchema = pgSchema("quotation");
+
+/** The quotation lifecycle (FRS section 2.4). The booking module moves a Finalized quotation on from CONVERTED. */
+export const STATUSES = ["DRAFT", "SUBMITTED", "FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"] as const;
+export type QuotationStatus = (typeof STATUSES)[number];
+
+const stamp = (name: string) => timestamp(name, { withTimezone: true });
+
+/**
+ * A plan / quotation. The Agent's choices live in `plan` (so a draft can be saved at any step, FR-8.6); the priced result
+ * of the last save is kept in `priced`, and becomes the locked, as-presented price when the quotation is Finalized (FR-10.4).
+ * agent_id / manager_id are identity user ids; there is no foreign key across module schemas.
+ */
+export const quotation = quotationSchema.table(
+  "quotation",
+  {
+    id: serial("id").primaryKey(),
+    /** Human reference, QT-2027-0001. */
+    reference: text("reference").notNull().unique(),
+    agentId: uuid("agent_id").notNull(),
+    /** The Agent's manager when the plan was created or last submitted; decides whose review queue it lands in. */
+    managerId: uuid("manager_id"),
+    status: text("status").notNull().default("DRAFT"),
+    clientName: text("client_name"),
+    tripType: text("trip_type").notNull().default("ROUND_TOUR"),
+    nationality: text("nationality"),
+    startDate: date("start_date", { mode: "string" }),
+    endDate: date("end_date", { mode: "string" }),
+    nights: smallint("nights"),
+    adults: smallint("adults").notNull().default(0),
+    kids: smallint("kids").notNull().default(0),
+    infants: smallint("infants").notNull().default(0),
+    plan: jsonb("plan").$type<Plan>().notNull(),
+    priced: jsonb("priced").$type<PricedQuotation>(),
+    /** What the client pays, in US cents, as last priced. */
+    totalCents: bigint("total_cents", { mode: "number" }),
+    markupPercent: numeric("markup_percent", { precision: 5, scale: 2 }),
+    /** The furthest wizard step reached, so a draft reopens where the Agent left it. */
+    step: smallint("step").notNull().default(1),
+    /** Set when a manager review is needed (low markup or team policy); fixed when the quotation is submitted or finalized. */
+    reviewRequired: boolean("review_required").notNull().default(false),
+    lastComment: text("last_comment"),
+    validUntil: date("valid_until", { mode: "string" }),
+    submittedAt: stamp("submitted_at"),
+    finalizedAt: stamp("finalized_at"),
+    /** Itinerary and price are frozen from this moment (FR-10.4). */
+    lockedAt: stamp("locked_at"),
+    cancelledAt: stamp("cancelled_at"),
+    cancelReason: text("cancel_reason"),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+    /** Optimistic concurrency: every save bumps it. */
+    version: integer("version").notNull().default(0),
+  },
+  (t) => [
+    index("quotation_agent_idx").on(t.agentId, t.status),
+    index("quotation_manager_idx").on(t.managerId, t.status),
+    index("quotation_status_idx").on(t.status, t.updatedAt),
+    check("quotation_status", sql`${t.status} in ('DRAFT', 'SUBMITTED', 'FINALIZED', 'CONVERTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED')`),
+    check("quotation_trip_type", sql`${t.tripType} in ('ROUND_TOUR', 'ACCOMMODATION_ONLY', 'TRANSPORT_ONLY')`),
+  ],
+);
+
+/** Everything that happened to a quotation: submits, returns with comments, approvals, cancellations. */
+export const quotationEvent = quotationSchema.table(
+  "quotation_event",
+  {
+    id: serial("id").primaryKey(),
+    quotationId: integer("quotation_id")
+      .notNull()
+      .references(() => quotation.id, { onDelete: "cascade" }),
+    at: stamp("at").notNull().defaultNow(),
+    actorId: text("actor_id").notNull(),
+    /** CREATED, SUBMITTED, RETURNED, APPROVED, FINALIZED, CANCELLED, MISC_ADDED, MISC_REMOVED */
+    kind: text("kind").notNull(),
+    comment: text("comment"),
+    detail: jsonb("detail"),
+  },
+  (t) => [index("quotation_event_idx").on(t.quotationId, t.at)],
+);
+
+/** Costs the Manager adds during review (FR-18) and the National Guide's accommodation (FR-6.6); never merged with Agent transport expenses. */
+export const quotationMiscCost = quotationSchema.table(
+  "quotation_misc_cost",
+  {
+    id: serial("id").primaryKey(),
+    quotationId: integer("quotation_id")
+      .notNull()
+      .references(() => quotation.id, { onDelete: "cascade" }),
+    /** MISC (one of the misc cost types) or GUIDE_ACCOMMODATION */
+    kind: text("kind").notNull(),
+    miscTypeId: integer("misc_type_id"),
+    label: text("label").notNull(),
+    quantity: numeric("quantity", { precision: 8, scale: 2 }).notNull().default("1"),
+    unitCents: bigint("unit_cents", { mode: "number" }).notNull(),
+    /** CONFIGURED = the master-data rate was used; MANUAL = the Manager typed the amount. */
+    rateSource: text("rate_source").notNull().default("CONFIGURED"),
+    note: text("note"),
+    addedBy: text("added_by").notNull(),
+    createdAt: stamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("quotation_misc_idx").on(t.quotationId), check("quotation_misc_kind", sql`${t.kind} in ('MISC', 'GUIDE_ACCOMMODATION')`)],
+);
+
+/**
+ * Whether a team's quotations need a Manager's review (FR-10.1). One row per Manager (a team is the Manager's Agents).
+ * RULE = review when the markup is below the threshold (default: the setting, 8%); ALWAYS; NEVER.
+ */
+export const teamPolicy = quotationSchema.table(
+  "team_policy",
+  {
+    managerId: uuid("manager_id").primaryKey(),
+    reviewMode: text("review_mode").notNull().default("RULE"),
+    /** Own threshold for RULE; blank = the company setting. */
+    thresholdPercent: numeric("threshold_percent", { precision: 5, scale: 2 }),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: stamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [check("team_policy_mode", sql`${t.reviewMode} in ('RULE', 'ALWAYS', 'NEVER')`)],
+);
+
+/** Per-year counters for the quotation reference. */
+export const quotationCounter = quotationSchema.table("quotation_counter", {
+  year: smallint("year").primaryKey(),
+  last: integer("last").notNull().default(0),
+});

@@ -171,3 +171,64 @@ describe("priceStay", () => {
     expect(r.ok && r.totalCents).toBe(45000 * 2 + 50000);
   });
 });
+
+describe("optional extra beds (FR-3.7)", () => {
+  it("adds the requested extra beds on a Double, as their own line", () => {
+    const r = priceStay({ ...base, nights: ["2027-01-20", "2027-01-21"], extraBedsRequested: 1 });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const line = r.lines.find((l) => l.kind === "EXTRA_BED")!;
+    expect(line).toMatchObject({ quantity: 2, unitCents: 3000, totalCents: 6000 });
+  });
+  it("adds them on a Single too", () => {
+    const r = priceStay({ ...base, nights: ["2027-01-20"], adults: 1, extraBedsRequested: 1 });
+    expect(r.ok).toBe(true);
+  });
+  it("refuses them on a triple room and on a whole unit", () => {
+    const triple = priceStay({ ...base, nights: ["2027-01-20"], adults: 3, rates: [...base.rates, { periodId: 1, mealPlan: "BB", occupancy: "TPL", cents: 25000 }], extraBedsRequested: 1 });
+    expect(triple).toEqual({ ok: false, reason: "Extra beds can only be added to Single or Double rooms." });
+    const unit = priceStay({
+      ...base,
+      room: { ...base.room, pricingUnit: "UNIT" },
+      rates: [
+        { periodId: 1, mealPlan: null, occupancy: "UNIT", cents: 90000 },
+        { periodId: 2, mealPlan: null, occupancy: "UNIT", cents: 90000 },
+      ],
+      extraBedsRequested: 1,
+    });
+    expect(unit.ok).toBe(false);
+  });
+  it("respects the room's own limit, counting the beds a child already needs", () => {
+    expect(priceStay({ ...base, room: { ...base.room, maxExtraBeds: 0 }, extraBedsRequested: 1 })).toEqual({ ok: false, reason: "Deluxe does not allow extra beds." });
+    expect(priceStay({ ...base, extraBedsRequested: 2 })).toEqual({ ok: false, reason: "Deluxe allows at most 1 extra bed(s)." });
+  });
+  it("warns when the contract has no extra-bed price", () => {
+    const r = priceStay({ ...base, supplements: [], extraBedsRequested: 1 });
+    expect(r.ok && r.warnings.join(" ")).toContain("no extra-bed price");
+  });
+});
+
+describe("a stay priced in runs of one meal plan (FR-4.2)", () => {
+  const night = (n: string, plan: string, first: boolean) =>
+    priceStay({ ...base, nights: [n], mealPlan: plan, stayLength: 2, chargeStayLevel: first, rates: [...base.rates, { periodId: 1, mealPlan: "HB", occupancy: "DBL", cents: 26000 }] });
+  it("takes each night's rate from its own meal plan", () => {
+    const bb = night("2027-01-20", "BB", true);
+    const hb = night("2027-01-21", "HB", false);
+    expect(bb.ok && bb.totalCents).toBe(20000);
+    expect(hb.ok && hb.totalCents).toBe(26000);
+  });
+  it("checks minimum stay against the whole stay, not the run", () => {
+    const rule = { validFrom: "2027-01-01", validTo: "2027-01-31", minNights: 3, note: null };
+    const r = priceStay({ ...base, nights: ["2027-01-20"], stayLength: 2, stayRules: [rule] });
+    expect(r.ok && r.restrictions).toHaveLength(1);
+    const ok = priceStay({ ...base, nights: ["2027-01-20"], stayLength: 3, stayRules: [rule] });
+    expect(ok.ok && ok.restrictions).toHaveLength(0);
+  });
+  it("charges an undated per-person supplement once, on the first run", () => {
+    const supp = { kind: "OTHER", label: "Service fee", cents: 500, unit: "PER_PERSON", compulsory: true, appliesOn: null };
+    const first = priceStay({ ...base, nights: ["2027-01-20"], supplements: [supp], chargeStayLevel: true });
+    const later = priceStay({ ...base, nights: ["2027-01-21"], supplements: [supp], chargeStayLevel: false });
+    expect(first.ok && first.lines.some((l) => l.label === "Service fee")).toBe(true);
+    expect(later.ok && later.lines.some((l) => l.label === "Service fee")).toBe(false);
+  });
+});

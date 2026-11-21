@@ -1,15 +1,73 @@
 import type { Metadata } from "next";
-import { ComingSoon } from "@/components/coming-soon";
+import Link from "next/link";
+import { Alert, Card, PageHeader } from "@/components/ui/layout";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { StatusBadge } from "@/components/status-badge";
+import { formatUsd } from "@/modules/shared";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
+import { badgeFor, STATUS_LABEL, STEPS } from "@/modules/quotation";
+import { listQuotations } from "@/modules/quotation/server";
+import { startPlanAction } from "../quotations/actions";
+import { shortDate } from "../quotations/_components/quote-view";
 
 export const metadata: Metadata = { title: "Plan Tour" };
 
+/** Where a Draft reopens: the furthest step the Agent reached (the review page counts as the last step). */
+const resumeHref = (id: number, step: number) => {
+  const slug = STEPS[Math.min(Math.max(step, 1), 7) - 1]!.slug;
+  return slug === "review" ? `/quotations/${id}` : `/quotations/${id}/plan/${slug}`;
+};
+
 export default async function PlanTourPage() {
-  await requirePagePermission(PERMISSIONS.QUOTATION_CREATE);
+  const actor = await requirePagePermission(PERMISSIONS.QUOTATION_CREATE);
+  const drafts = await listQuotations(actor, { status: "DRAFT", pageSize: 8 });
   return (
-    <ComingSoon title="Plan Tour" phase="Phase 3 (quotation)">
-      The planning wizard: tour details, accommodation, meals, transport and guide, activities, and the priced quotation.
-    </ComingSoon>
+    <>
+      <PageHeader title="Plan Tour" description="Plan a trip and build the quotation step by step. Every step saves a Draft, so you can stop at any point and carry on later." />
+      <div className="grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <Card title="Start a new plan">
+          <ol className="mb-5 flex flex-col gap-2 text-sm">
+            {STEPS.map((s) => (
+              <li key={s.n} className="flex gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-tint text-xs font-bold text-brand-ink">{s.n}</span>
+                <span>
+                  <strong>{s.label}</strong>: <span className="text-muted">{s.hint}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <form action={startPlanAction}>
+            <SubmitButton pendingLabel="Starting…">Start a new plan</SubmitButton>
+          </form>
+        </Card>
+        <Card title="Pick up a Draft" description="Plans you started and have not sent or finalized.">
+          {drafts.items.length === 0 ? (
+            <Alert tone="info">You have no Drafts. Start a new plan.</Alert>
+          ) : (
+            <ul className="flex flex-col divide-y divide-divider">
+              {drafts.items.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                  <span>
+                    <Link href={resumeHref(d.id, d.step)} className="font-bold text-link hover:text-link-hover">
+                      {d.reference}
+                    </Link>{" "}
+                    {d.clientName || <span className="text-muted">No client name yet</span>}
+                    {d.returned ? <span className="ml-2 text-xs font-bold text-brand-ink">returned with comments</span> : null}
+                    <span className="block text-xs text-muted">
+                      {d.startDate ? `${shortDate(d.startDate)}${d.nights ? `, ${d.nights} nights` : ""}` : "Dates not set"} · reached step {Math.min(d.step, 7)}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    {d.totalCents ? <span className="font-semibold tabular-nums">{formatUsd(d.totalCents)}</span> : null}
+                    <StatusBadge status={badgeFor(d.status)} label={STATUS_LABEL[d.status]} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
   );
 }

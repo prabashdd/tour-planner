@@ -1,0 +1,373 @@
+/**
+ * Everything the price of a plan depends on, read once from master data and settings (the only part of pricing that
+ * touches the database). pricing.ts turns these facts and the plan into the quotation; it is pure and tested with hand-made facts.
+ */
+import {
+  activePromotions,
+  getAttractionRefs,
+  getDestinationNames,
+  getNationality,
+  listMealPlans,
+  listPackages,
+  listVehicleChoices,
+  packageRate,
+  perKmRate,
+  priceAttraction,
+  priceRoomOption,
+  propertyExtras,
+  restaurantsOpen,
+  seasonFor,
+  tukTukFare,
+  vehicleRatePerKm,
+  distanceKm,
+  listDietaryCategories,
+  type Money,
+  type PromotionRef,
+  type RoomOption,
+} from "@/modules/masterdata/server";
+import { getSetting } from "@/modules/settings/server";
+import { lkrToUsd, type Cents } from "@/modules/shared";
+import type { DbOrTx } from "@/modules/shared/server";
+import { addDaysIso, guestCount, segmentOnDate, segmentsOf, type Plan, type Segment } from "./plan";
+import { DEFAULT_MEAL_PLAN, mealPlanOf, resolveTransport, type TransportResolution, type VehicleLite } from "./engine/rules";
+
+export type FeeClass = "LOCAL" | "SAARC" | "FOREIGN";
+
+export type Leg = {
+  key: string;
+  role: "ARRIVAL" | "MOVE" | "DEPARTURE";
+  fromId: number;
+  toId: number;
+  fromName: string;
+  toName: string;
+  date: string;
+  km: number | null;
+  minutes: number | null;
+  source: "AGENT" | "ROAD" | "OSM" | null;
+};
+
+export type StayFacts = {
+  position: number;
+  segment: Segment;
+  destinationName: string;
+  property: { id: number; name: string; checkInTime: string | null; checkOutTime: string | null } | null;
+  option: RoomOption | null;
+  /** Why the stay could not be priced. */
+  failure: string | null;
+  inclusions: { id: number; name: string; costCents: number | null; chosen: boolean }[];
+  dietary: { missing: string[]; onRequest: string[] };
+  /** Meal plan code per night, for the label. */
+  mealPlans: string[];
+};
+
+export type ActivityLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE" | "PACKAGE"; quantity: number; unitCents: Cents; totalCents: Cents; taxable: boolean };
+
+export type ActivityFacts = {
+  entry: Plan["activities"][number];
+  name: string;
+  destinationId: number | null;
+  destinationName: string | null;
+  minutes: number;
+  isPackage: boolean;
+  needsTukTuk: boolean;
+  tukTukFareCents: Cents | null;
+  lines: ActivityLine[];
+  /** How it was priced, for the quotation (FR-7.7). */
+  method: string;
+  notes: string[];
+  failure: string | null;
+  coveredBy: string | null;
+};
+
+export type Facts = {
+  today: string;
+  nationalityName: string | null;
+  feeClass: FeeClass | null;
+  seasonName: string | null;
+  settings: { defaultMarkup: number; taxPercent: number; outsideKm: number; outsideRateLkrCents: Cents; usdToLkr: number };
+  destinationNames: Record<number, string>;
+  mealPlanNames: Record<string, string>;
+  dietaryNames: Record<number, string>;
+  legs: Leg[];
+  vehicles: VehicleLite[];
+  transport: TransportResolution;
+  /** Rate per km (LKR cents) by date, for every date a leg or extra distance falls on. */
+  vehicleRateByDate: Record<string, Money | null>;
+  /** The fallback rate for the outside-meal distance when the setting is blank. */
+  defaultKmRate: Money | null;
+  stays: StayFacts[];
+  activities: ActivityFacts[];
+  tukTukAttractionIds: number[];
+  /** Restaurants chosen for outside meals that are not open that day. */
+  closedRestaurantDays: string[];
+  promotion: { ref: PromotionRef | null; reason: string | null };
+};
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+export function legSpecs(plan: Plan): Omit<Leg, "fromName" | "toName" | "km" | "minutes" | "source">[] {
+  const out: Omit<Leg, "fromName" | "toName" | "km" | "minutes" | "source">[] = [];
+  if (plan.tripType === "ACCOMMODATION_ONLY" || !plan.startDate || !plan.destinations.length) return out;
+  const segs = segmentsOf(plan);
+  const first = segs[0]!;
+  const last = segs[segs.length - 1]!;
+  if (plan.arrival.pointId && plan.arrival.pointId !== first.destinationId) {
+    out.push({ key: `${plan.arrival.pointId}-${first.destinationId}`, role: "ARRIVAL", fromId: plan.arrival.pointId, toId: first.destinationId, date: first.checkIn });
+  }
+  for (let i = 1; i < segs.length; i++) {
+    const a = segs[i - 1]!;
+    const b = segs[i]!;
+    if (a.destinationId !== b.destinationId) out.push({ key: `${a.destinationId}-${b.destinationId}`, role: "MOVE", fromId: a.destinationId, toId: b.destinationId, date: b.checkIn });
+  }
+  if (plan.departure.pointId && plan.departure.pointId !== last.destinationId) {
+    out.push({ key: `${last.destinationId}-${plan.departure.pointId}`, role: "DEPARTURE", fromId: last.destinationId, toId: plan.departure.pointId, date: last.checkOut });
+  }
+  return out;
+}
+
+const DEFAULT_PERSON_MIN = 120;
+
+/** Promotions an Agent may apply to this plan today: running now, and matching the group size, season and a destination of the trip (FR-19.2, FR-19.4). */
+export async function eligiblePromotions(plan: Plan, db: DbOrTx, today = iso(new Date())): Promise<PromotionRef[]> {
+  const season = plan.startDate ? await seasonFor(plan.startDate, db).catch(() => null) : null;
+  const found = new Map<number, PromotionRef>();
+  const forDestinations = plan.destinations.length ? plan.destinations.map((d) => d.destinationId) : [null];
+  for (const destinationId of [...forDestinations, null]) {
+    for (const p of await activePromotions({ destinationId, seasonId: season?.id ?? null, groupSize: Math.max(guestCount(plan), 1), at: today }, db)) found.set(p.id, p);
+  }
+  return [...found.values()];
+}
+
+export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date())): Promise<Facts> {
+  const [defaultMarkup, taxPercent, outsideKm, outsideRate, usdToLkr] = await Promise.all([
+    getSetting("pricing.default_markup_percent", db),
+    getSetting("pricing.guest_entry_tax_percent", db),
+    getSetting("pricing.outside_meal_extra_km", db),
+    getSetting("pricing.outside_meal_rate_per_km_lkr", db),
+    getSetting("pricing.usd_to_lkr", db),
+  ]);
+  const settings = {
+    defaultMarkup: Number(defaultMarkup),
+    taxPercent: Number(taxPercent),
+    outsideKm: Number(outsideKm),
+    outsideRateLkrCents: Math.round(Number(outsideRate) * 100),
+    usdToLkr: Number(usdToLkr),
+  };
+
+  const nationality = plan.nationality ? await getNationality(plan.nationality, db) : null;
+  const feeClass = (nationality?.feeClass ?? null) as FeeClass | null;
+  const season = plan.startDate ? await seasonFor(plan.startDate, db).catch(() => null) : null;
+  const segments = segmentsOf(plan);
+
+  // ---- names
+  const destinationIds = [
+    ...plan.destinations.map((d) => d.destinationId),
+    ...(plan.arrival.pointId ? [plan.arrival.pointId] : []),
+    ...(plan.departure.pointId ? [plan.departure.pointId] : []),
+  ];
+  const attractionIds = plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : []));
+  const attractionRefs = await getAttractionRefs(attractionIds, db);
+  const destinationNames = await getDestinationNames([...destinationIds, ...attractionRefs.map((a) => a.destinationId)], db);
+  const mealPlans = await listMealPlans(db);
+  const dietary = await listDietaryCategories(db);
+  const dietaryNames: Record<number, string> = Object.fromEntries(dietary.map((d) => [d.id, d.name]));
+  const name = (id: number) => destinationNames.get(id) ?? `Destination ${id}`;
+
+  // ---- legs and distances
+  const overrides = new Map(plan.transport.legKm.map((l) => [l.key, l.km]));
+  const legs: Leg[] = [];
+  for (const spec of legSpecs(plan)) {
+    const base = { ...spec, fromName: name(spec.fromId), toName: name(spec.toId) };
+    const agentKm = overrides.get(spec.key);
+    if (agentKm !== undefined) {
+      legs.push({ ...base, km: agentKm, minutes: null, source: "AGENT" });
+      continue;
+    }
+    const d = await distanceKm(spec.fromId, spec.toId, db);
+    legs.push({ ...base, km: d?.km ?? null, minutes: d?.durationMinutes ?? null, source: d?.routeType ?? null });
+  }
+
+  // ---- vehicle and guide
+  const vehicles: VehicleLite[] = (await listVehicleChoices(db)).map((v) => ({ ...v }));
+  const guests = guestCount(plan);
+  const transport = resolveTransport({ guests: Math.max(guests, 1), guideType: plan.transport.guideType, vehicleTypeId: plan.transport.vehicleTypeId, vehicles });
+  const rateDates = new Set<string>([...legs.map((l) => l.date), ...plan.transport.extraKm.map((e) => e.date), ...(plan.startDate ? [plan.startDate] : [])]);
+  const vehicleRateByDate: Record<string, Money | null> = {};
+  if (transport.vehicle) {
+    for (const date of rateDates) vehicleRateByDate[date] = await vehicleRatePerKm(transport.vehicle.vehicleTypeId, date, db);
+  }
+  const defaultKmRate = plan.startDate ? await perKmRate(plan.startDate, db) : null;
+
+  // ---- the dietary needs of the whole trip (FR-3.3)
+  const dietaryIds = [...new Set(plan.days.flatMap((d) => d.dietary.map((x) => x.dietaryId)))];
+
+  // ---- stays
+  const stays: StayFacts[] = [];
+  if (plan.tripType !== "TRANSPORT_ONLY") {
+    for (const seg of segments) {
+      const chosen = plan.stays.find((s) => s.position === seg.position);
+      if (!chosen) continue;
+      const nights = Array.from({ length: seg.nights }, (_, i) => addDaysIso(seg.checkIn, i));
+      const plansByNight = nights.map((n) => mealPlanOf(plan.days.find((d) => d.date === n)));
+      const priced = await priceRoomOption(
+        chosen.roomId,
+        {
+          checkIn: seg.checkIn,
+          nights: seg.nights,
+          mealPlan: plansByNight[0] ?? DEFAULT_MEAL_PLAN,
+          mealPlansByNight: plansByNight,
+          adults: plan.adults,
+          childAges: plan.kidAges,
+          infants: plan.infants,
+          wantsBabyCot: chosen.babyCot,
+          extraBeds: chosen.extraBeds,
+          nationality: plan.nationality,
+        },
+        db,
+      ).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : "The stay could not be priced." }));
+      if (!priced.ok) {
+        stays.push({ position: seg.position, segment: seg, destinationName: name(seg.destinationId), property: null, option: null, failure: priced.reason, inclusions: [], dietary: { missing: [], onRequest: [] }, mealPlans: plansByNight });
+        continue;
+      }
+      const extras = await propertyExtras(priced.property.id, dietaryIds, db);
+      stays.push({
+        position: seg.position,
+        segment: seg,
+        destinationName: name(seg.destinationId),
+        property: { id: priced.property.id, name: priced.property.name, checkInTime: priced.property.checkInTime, checkOutTime: priced.property.checkOutTime },
+        option: priced.option,
+        failure: null,
+        inclusions: extras.inclusions.map((i) => ({ ...i, chosen: chosen.inclusionIds.includes(i.id) })),
+        dietary: { missing: extras.dietary.missing.map((id) => dietaryNames[id] ?? String(id)), onRequest: extras.dietary.onRequest.map((id) => dietaryNames[id] ?? String(id)) },
+        mealPlans: plansByNight,
+      });
+    }
+  }
+
+  // ---- activities
+  const packages = plan.activities.some((a) => a.packageId) ? await listPackages(db) : [];
+  const chosenPackages = plan.activities.flatMap((a) => (a.packageId ? packages.filter((p) => p.id === a.packageId) : []));
+  const coveredBy = new Map<number, string>();
+  for (const p of chosenPackages) for (const s of p.sites) coveredBy.set(s.id, p.name);
+  const withGuide = transport.guideType === "NATIONAL" || transport.guideType === "CHAUFFEUR";
+  const activities: ActivityFacts[] = [];
+  const attractionById = new Map(attractionRefs.map((a) => [a.id, a]));
+  for (const entry of plan.activities) {
+    const at = entry.date;
+    if (entry.packageId) {
+      const pkg = packages.find((p) => p.id === entry.packageId);
+      const rate = pkg ? await packageRate(pkg.id, at, db) : null;
+      const guestsPaying = plan.adults + plan.kidAges.length;
+      const lines: ActivityLine[] = [];
+      let failure: string | null = null;
+      if (!pkg) failure = "That site-tour package no longer exists.";
+      else if (!rate) failure = `No price is set for the ${pkg.name} package.`;
+      else {
+        const unit = rate.currency === "USD" ? rate.cents : lkrToUsd(rate.cents, settings.usdToLkr);
+        lines.push({ label: `${pkg.name}: combined site ticket`, kind: "PACKAGE", quantity: guestsPaying, unitCents: unit, totalCents: unit * guestsPaying, taxable: true });
+      }
+      activities.push({
+        entry,
+        name: pkg?.name ?? "Site-tour package",
+        destinationId: null,
+        destinationName: null,
+        minutes: Math.max(DEFAULT_PERSON_MIN, (pkg?.sites.length ?? 1) * 60),
+        isPackage: true,
+        needsTukTuk: false,
+        tukTukFareCents: null,
+        lines,
+        method: pkg ? `Combined ticket per person, covering ${pkg.sites.map((s) => s.name).join(", ")}. Any other site is charged as its own entry fee.` : "",
+        notes: [],
+        failure,
+        coveredBy: null,
+      });
+      continue;
+    }
+    const ref = entry.attractionId ? attractionById.get(entry.attractionId) : undefined;
+    if (!ref) {
+      activities.push({ entry, name: "Unknown attraction", destinationId: null, destinationName: null, minutes: DEFAULT_PERSON_MIN, isPackage: false, needsTukTuk: false, tukTukFareCents: null, lines: [], method: "", notes: [], failure: "That attraction no longer exists.", coveredBy: null });
+      continue;
+    }
+    const covered = coveredBy.get(ref.id) ?? null;
+    let lines: ActivityLine[] = [];
+    let notes: string[] = [];
+    let failure: string | null = null;
+    if (covered) {
+      notes = [`Already covered by the ${covered} combined ticket, so no separate fee is charged.`];
+    } else if (!feeClass) {
+      failure = "Choose the guest's nationality first: entry fees depend on it.";
+    } else {
+      const price = await priceAttraction({ attractionId: ref.id, feeClass, adults: plan.adults, children: plan.kidAges.length, withGuide, at }, db);
+      if (!price.ok) failure = price.reason;
+      else {
+        notes = price.notes;
+        lines = price.lines.map((l) => ({
+          label: l.label,
+          kind: l.kind,
+          quantity: l.quantity,
+          unitCents: l.unit.currency === "USD" ? l.unit.cents : lkrToUsd(l.unit.cents, settings.usdToLkr),
+          totalCents: l.total.currency === "USD" ? l.total.cents : lkrToUsd(l.total.cents, settings.usdToLkr),
+          taxable: l.taxable,
+        }));
+      }
+    }
+    let fare: Cents | null = null;
+    if (ref.tukTuk && entry.tukTuk === "TUK_TUK") {
+      const f = await tukTukFare(ref.id, at, db);
+      fare = f ? (f.currency === "USD" ? f.cents : lkrToUsd(f.cents, settings.usdToLkr)) : null;
+    }
+    activities.push({
+      entry,
+      name: ref.name,
+      destinationId: ref.destinationId,
+      destinationName: name(ref.destinationId),
+      minutes: ref.visitMinutes,
+      isPackage: false,
+      needsTukTuk: ref.tukTuk,
+      tukTukFareCents: fare,
+      lines,
+      method: ref.isSafari ? "Safari: entry ticket and jeep hire are separate charges (6 guests to a jeep)" : ref.pricingMethod === "FIXED_GROUP" ? "Fixed group price covering a set group size, plus an extra-person rate beyond it" : "Per-person rate",
+      notes,
+      failure,
+      coveredBy: covered,
+    });
+  }
+
+  // ---- restaurants chosen for outside meals must be open that day (FR-4.5)
+  const closedRestaurantDays: string[] = [];
+  for (const d of plan.days) {
+    if (!d.restaurantId) continue;
+    const seg = segmentOnDate(segments, d.date);
+    if (!seg) continue;
+    const open = await restaurantsOpen(seg.destinationId, d.date, [], db);
+    if (!open.some((r) => r.id === d.restaurantId)) closedRestaurantDays.push(d.date);
+  }
+
+  // ---- the promotion, if it still applies (FR-19.4)
+  let promotion: Facts["promotion"] = { ref: null, reason: null };
+  if (plan.promotionId) {
+    const ref = (await eligiblePromotions(plan, db, today)).find((p) => p.id === plan.promotionId) ?? null;
+    promotion = ref ? { ref, reason: null } : { ref: null, reason: "The chosen promotion has expired, has not started, or does not apply to this trip." };
+  }
+
+  return {
+    today,
+    nationalityName: nationality?.name ?? null,
+    feeClass,
+    seasonName: season?.name ?? null,
+    settings,
+    destinationNames: Object.fromEntries(destinationNames),
+    mealPlanNames: Object.fromEntries(mealPlans.map((m) => [m.code, m.name])),
+    dietaryNames,
+    legs,
+    vehicles,
+    transport,
+    vehicleRateByDate,
+    defaultKmRate,
+    stays,
+    activities,
+    tukTukAttractionIds: attractionRefs.filter((a) => a.tukTuk).map((a) => a.id),
+    closedRestaurantDays,
+    promotion,
+  };
+}

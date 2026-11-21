@@ -14,7 +14,8 @@ export async function savePromotionAction(_previous: FormState, formData: FormDa
   try {
     await savePromotion(actor.id, id, {
       name: str(formData, "name"),
-      type: str(formData, "type") as "PERCENTAGE" | "FIXED_AMOUNT",
+      type: str(formData, "type") as "PERCENTAGE" | "FIXED_AMOUNT" | "COMPLIMENTARY",
+      description: str(formData, "description"),
       validFrom: str(formData, "validFrom"),
       validTo: str(formData, "validTo"),
       minGroupSize: intOrNull(formData, "minGroupSize"),

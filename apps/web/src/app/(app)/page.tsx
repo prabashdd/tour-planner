@@ -7,18 +7,21 @@ import { Card, PageHeader } from "@/components/ui/layout";
 import { LinkButton } from "@/components/ui/button";
 import { displayName, hasPermission, PERMISSIONS, ROLE_LABELS } from "@/modules/identity";
 import { countPendingVerifications, getTeam, requireUser } from "@/modules/identity/server";
+import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
+import { listQuotations, quotationCounts } from "@/modules/quotation/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const user = await requireUser();
   const isAdmin = hasPermission(user, PERMISSIONS.USERS_MANAGE);
+  const hasQuotations = [PERMISSIONS.QUOTATION_CREATE, PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_VIEW_ALL].some((p) => hasPermission(user, p));
 
   return (
     <>
       <PageHeader
         title={`Welcome, ${user.firstName}`}
-        description={`You are signed in as ${ROLE_LABELS[user.role]}. Your current tours, pending quotations and confirmed bookings will appear here as those screens are built.`}
+        description={`You are signed in as ${ROLE_LABELS[user.role]}. Your quotations are below; current tours and confirmed bookings appear once bookings are built.`}
         actions={
           hasPermission(user, PERMISSIONS.QUOTATION_CREATE) ? <LinkButton href="/plan-tour">Plan a tour</LinkButton> : undefined
         }
@@ -27,7 +30,7 @@ export default async function DashboardPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         {isAdmin ? <PendingCard actor={user} /> : null}
         {user.role === "MANAGER" ? <TeamCard actor={user} /> : null}
-        {user.role === "AGENT" ? <AgentCard /> : null}
+        {hasQuotations ? <QuotationsCard actor={user} /> : null}
         {isAdmin ? (
           <Card title="System status" description="The environment and the database.">
             <Suspense fallback={<SystemStatusSkeleton />}>
@@ -82,25 +85,55 @@ async function TeamCard({ actor }: { actor: Awaited<ReturnType<typeof requireUse
   );
 }
 
-function AgentCard() {
+async function QuotationsCard({ actor }: { actor: Awaited<ReturnType<typeof requireUser>> }) {
+  const [counts, recent] = await Promise.all([quotationCounts(actor), listQuotations(actor, { status: "OPEN", pageSize: 5 })]);
+  const own = actor.role === "AGENT";
   return (
-    <Card title="Getting started" description="What is available to you today.">
+    <Card title={own ? "Your quotations" : "Quotations"} description={own ? "Drafts to carry on with, and what is under review or finalized." : "Within what you can see."}>
       <ul className="flex flex-col gap-3 text-sm">
         <li className="flex items-center justify-between gap-3">
-          <span>Plan a tour and build a quotation</span>
-          <StatusBadge status="review" label="Phase 3" />
+          <span>Drafts</span>
+          <Link href="/quotations?status=DRAFT" className="font-bold text-link hover:text-link-hover">
+            {counts.draft}
+          </Link>
         </li>
         <li className="flex items-center justify-between gap-3">
-          <span>Convert a quotation to a booking</span>
-          <StatusBadge status="review" label="Phase 5" />
+          <span>Waiting for review</span>
+          <Link href="/quotations?status=SUBMITTED" className="font-bold text-link hover:text-link-hover">
+            {counts.submitted}
+          </Link>
         </li>
+        {counts.awaitingReview > 0 ? (
+          <li className="flex items-center justify-between gap-3 font-semibold text-status-review-fg">
+            <span>Waiting for your review</span>
+            <Link href="/quotations?review=1" className="font-bold underline">
+              {counts.awaitingReview}
+            </Link>
+          </li>
+        ) : null}
         <li className="flex items-center justify-between gap-3">
-          <span>Your account and password</span>
-          <Link href="/account" className="font-bold text-link hover:text-link-hover">
-            Open
+          <span>Finalized</span>
+          <Link href="/quotations?status=FINALIZED" className="font-bold text-link hover:text-link-hover">
+            {counts.finalized}
           </Link>
         </li>
       </ul>
+      {recent.items.length ? (
+        <div className="mt-4 border-t border-divider pt-4">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-muted">Pending</p>
+          <ul className="flex flex-col gap-2 text-sm">
+            {recent.items.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-3">
+                <Link href={`/quotations/${i.id}`} className="font-semibold text-link hover:text-link-hover">
+                  {i.reference} {i.clientName}
+                </Link>
+                <StatusBadge status={badgeFor(i.status)} label={STATUS_LABEL[i.status]} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <p className="mt-4 text-xs text-muted">Current tours and confirmed bookings appear here once bookings are built (the booking phase).</p>
     </Card>
   );
 }

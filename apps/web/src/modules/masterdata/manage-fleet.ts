@@ -30,9 +30,11 @@ const vehicleTypeSchema = z
     name: text(60),
     minCapacity: z.number({ error: "Enter a number" }).int().min(1, "At least 1").max(100),
     maxCapacity: z.number({ error: "Enter a number" }).int().min(1, "At least 1").max(100),
+    suggestMaxCapacity: z.number({ error: "Enter a number" }).int().min(1, "At least 1").max(100).nullish().transform((v) => v ?? null),
     guideRule: z.enum(["OPTIONAL", "NATIONAL_COMPULSORY"], { error: "Choose a guide rule" }),
   })
-  .refine((v) => v.maxCapacity >= v.minCapacity, { path: ["maxCapacity"], message: "Must be at least the minimum" });
+  .refine((v) => v.maxCapacity >= v.minCapacity, { path: ["maxCapacity"], message: "Must be at least the minimum" })
+  .refine((v) => v.suggestMaxCapacity === null || (v.suggestMaxCapacity >= v.minCapacity && v.suggestMaxCapacity <= v.maxCapacity), { path: ["suggestMaxCapacity"], message: "Must be between the smallest and largest group" });
 export type VehicleTypeInput = z.input<typeof vehicleTypeSchema>;
 
 export async function saveVehicleType(actor: string, id: number | null, input: VehicleTypeInput): Promise<{ id: number }> {

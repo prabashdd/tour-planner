@@ -30,6 +30,10 @@ export type StayRequest = {
   childAges?: readonly number[];
   infants?: number;
   wantsBabyCot?: boolean;
+  /** One meal plan code per night (FR-4.2); when absent `mealPlan` applies to every night. */
+  mealPlansByNight?: readonly string[];
+  /** Optional extra beds added on top of the child rule (FR-3.7); Single and Double rooms only. */
+  extraBeds?: number;
   /** Nationality code; selects the market-specific contract where the hotel has one. */
   nationality?: string | null;
 };
@@ -155,26 +159,59 @@ async function priceRoomRow(room: RoomRow, property: PropertyRow, req: StayReque
       note: s.note,
     }));
 
-    const result = priceStay({
-      nights,
-      mealPlan: req.mealPlan,
-      adults: req.adults,
-      childAges: req.childAges ?? [],
-      infants: req.infants ?? 0,
-      wantsBabyCot: req.wantsBabyCot ?? false,
-      room: facts,
-      periods: periods.map((p) => ({ id: p.id, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
-      rates: periodRates,
-      supplements,
-      contractChildPolicy: policy,
-      propertyChildRules: childRules,
-      stayRules,
-      babyCot: property.babyCot,
+    // Nights are priced in runs of the same meal plan (FR-4.2), each with its own rate; stay-wide rules still see the whole stay.
+    const planOf = (i: number) => (req.mealPlansByNight && req.mealPlansByNight.length === nights.length ? req.mealPlansByNight[i]! : req.mealPlan);
+    const runs: { nights: string[]; mealPlan: string }[] = [];
+    nights.forEach((night, i) => {
+      const last = runs[runs.length - 1];
+      if (last && last.mealPlan === planOf(i)) last.nights.push(night);
+      else runs.push({ nights: [night], mealPlan: planOf(i) });
     });
-    if (!result.ok) {
-      lastReason = result.reason;
+    const merged = { lines: [] as PriceLine[], explain: new Set<string>(), warnings: new Set<string>(), restrictions: new Set<string>(), totalCents: 0, occupancy: "" };
+    let failedReason: string | null = null;
+    for (const [index, run] of runs.entries()) {
+      const one = priceStay({
+        nights: run.nights,
+        mealPlan: run.mealPlan,
+        adults: req.adults,
+        childAges: req.childAges ?? [],
+        infants: req.infants ?? 0,
+        wantsBabyCot: req.wantsBabyCot ?? false,
+        room: facts,
+        periods: periods.map((p) => ({ id: p.id, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
+        rates: periodRates,
+        supplements,
+        contractChildPolicy: policy,
+        propertyChildRules: childRules,
+        stayRules,
+        babyCot: property.babyCot,
+        stayLength: nights.length,
+        extraBedsRequested: req.extraBeds ?? 0,
+        chargeStayLevel: index === 0,
+      });
+      if (!one.ok) {
+        failedReason = one.reason;
+        break;
+      }
+      merged.lines.push(...one.lines);
+      one.explain.forEach((x) => merged.explain.add(x));
+      one.warnings.forEach((x) => merged.warnings.add(x));
+      one.restrictions.forEach((x) => merged.restrictions.add(x));
+      merged.totalCents += one.totalCents;
+      merged.occupancy = one.occupancy;
+    }
+    if (failedReason !== null) {
+      lastReason = failedReason;
       continue;
     }
+    const result = {
+      occupancy: merged.occupancy,
+      lines: merged.lines,
+      totalCents: merged.totalCents,
+      explain: [...merged.explain],
+      warnings: [...merged.warnings],
+      restrictions: [...merged.restrictions],
+    };
     const total: Money = { cents: result.totalCents, currency: c.currency as "USD" | "LKR" };
     const cancellation = (await db.select().from(t.rateCancellationRule).where(eq(t.rateCancellationRule.contractId, c.id))).map((r) => ({
       periodLabel: r.periodLabel,
@@ -266,6 +303,75 @@ function distribute(adultRooms: number[], childAges: readonly number[], infants:
   return groups;
 }
 
+/** Split the party across the units of one room type: pairs of adults share Doubles, a villa or chalet takes the party whole (more units only when it is too small). */
+function groupsFor(room: RoomRow, q: StayRequest) {
+  const childAges = q.childAges ?? [];
+  const infants = q.infants ?? 0;
+  if (room.pricingUnit === "UNIT") {
+    const guests = q.adults + childAges.length;
+    const units = Math.max(1, room.maxTotal ? Math.ceil(guests / room.maxTotal) : 1, Math.min(q.adults, room.maxAdults ? Math.ceil(q.adults / room.maxAdults) : 1));
+    const adultsPer = allocateEvenly(q.adults, units);
+    return distribute(adultsPer, childAges, infants, room.maxChildren ?? childAges.length);
+  }
+  return distribute(allocateAdults(q.adults), childAges, infants, room.maxChildren ?? 2);
+}
+
+function allocateEvenly(total: number, parts: number): number[] {
+  const base = Math.floor(total / parts);
+  const extra = total % parts;
+  return Array.from({ length: parts }, (_, i) => base + (i < extra ? 1 : 0)).filter((n) => n > 0);
+}
+
+/** One room type for the whole party: how many rooms it needs, each room's itemised price (with its child rule explained), and the total. */
+async function optionFor(room: RoomRow, p: PropertyRow, q: StayRequest, db: DbOrTx): Promise<{ ok: true; option: RoomOption } | { ok: false; reason: string }> {
+  const groups = groupsFor(room, q);
+  if (!groups) return { ok: false, reason: `${room.name} cannot take the children (each room is limited to ${room.maxChildren ?? 2}).` };
+  let extraBedsLeft = q.extraBeds ?? 0;
+  const priced: RoomOption["rooms"] = [];
+  for (const g of groups) {
+    const here = room.pricingUnit === "UNIT" ? 0 : extraBedsLeft;
+    if (room.pricingUnit === "UNIT" && extraBedsLeft > 0) return { ok: false, reason: "Extra beds can only be added to Single or Double rooms." };
+    const perRoom = Math.min(here, room.maxExtraBeds ?? here);
+    extraBedsLeft -= perRoom;
+    const price = await priceRoomRow(room, p, { ...q, adults: g.adults, childAges: g.childAges, infants: g.infants, extraBeds: perRoom }, db);
+    if (!price.ok) return { ok: false, reason: price.reason };
+    priced.push({ adults: g.adults, childAges: g.childAges, infants: g.infants, price });
+  }
+  if (extraBedsLeft > 0) return { ok: false, reason: `${room.name} cannot take ${q.extraBeds} extra bed(s) for this party.` };
+  return { ok: true, option: { roomId: room.id, roomName: room.name, rooms: priced, totalUsdCents: priced.reduce((s, r) => s + r.price.totalUsdCents, 0) } };
+}
+
+/** What a chosen hotel offers beyond the room: its inclusions (FR-3.10 to FR-3.13) and whether it serves the dietary needs (FR-3.3). */
+export async function propertyExtras(propertyId: number, dietaryIds: readonly number[] = [], db: DbOrTx = getDb()) {
+  const inc = await db
+    .select({ id: t.hotelInclusion.id, name: t.hotelInclusion.name, cost: t.propertyInclusion.cost })
+    .from(t.propertyInclusion)
+    .innerJoin(t.hotelInclusion, eq(t.hotelInclusion.id, t.propertyInclusion.inclusionId))
+    .where(eq(t.propertyInclusion.propertyId, propertyId))
+    .orderBy(asc(t.hotelInclusion.name));
+  const diet = await db.select().from(t.propertyDietary).where(eq(t.propertyDietary.propertyId, propertyId));
+  const have = new Map(diet.map((d) => [d.dietaryId, d.onRequest]));
+  return {
+    inclusions: inc.map((i) => ({ id: i.id, name: i.name, costCents: i.cost === null ? null : cents(i.cost) })),
+    dietary: {
+      missing: dietaryIds.filter((id) => !have.has(id)),
+      onRequest: dietaryIds.filter((id) => have.get(id) === true),
+    },
+  };
+}
+
+/** Price a chosen room type for the whole party (used to re-price a saved quotation). */
+export async function priceRoomOption(roomId: number, q: StayRequest, db: DbOrTx = getDb()) {
+  nightsOf(q.checkIn, q.nights);
+  if (q.adults < 1) throw new DomainError("invalid_party", "At least one adult is needed.");
+  const [room] = await db.select().from(t.propertyRoom).where(eq(t.propertyRoom.id, roomId)).limit(1);
+  if (!room) return { ok: false as const, reason: "Unknown room." };
+  const [property] = await db.select().from(t.property).where(eq(t.property.id, room.propertyId)).limit(1);
+  const result = await optionFor(room, property!, q, db);
+  if (!result.ok) return result;
+  return { ok: true as const, option: result.option, property: { id: property!.id, name: property!.name, destinationId: property!.destinationId, checkInTime: property!.checkInTime, checkOutTime: property!.checkOutTime, babyCot: property!.babyCot } };
+}
+
 /** Rated properties in a destination that can host the party for the dates, cheapest first, with the child rule explained per option. */
 export async function suggestProperties(q: SuggestionQuery, db: DbOrTx = getDb()): Promise<SuggestionResult> {
   nightsOf(q.checkIn, q.nights);
@@ -280,38 +386,18 @@ export async function suggestProperties(q: SuggestionQuery, db: DbOrTx = getDb()
 
   const suggestions: PropertySuggestion[] = [];
   const excluded: SuggestionResult["excluded"] = [];
-  const adultRooms = allocateAdults(q.adults);
 
   for (const { p, type } of props) {
     const rooms = await db.select().from(t.propertyRoom).where(and(eq(t.propertyRoom.propertyId, p.id), eq(t.propertyRoom.active, true))).orderBy(asc(t.propertyRoom.id));
     const options: RoomOption[] = [];
     let firstReason = "No rooms are set up.";
     for (const room of rooms) {
-      const groups = distribute(adultRooms, q.childAges ?? [], q.infants ?? 0, room.maxChildren ?? 2);
-      if (!groups) {
-        firstReason = `${room.name} cannot take the children (each room is limited to ${room.maxChildren ?? 2}).`;
+      const result = await optionFor(room, p, q, db);
+      if (!result.ok) {
+        firstReason = result.reason;
         continue;
       }
-      const priced: RoomOption["rooms"] = [];
-      let failed: string | null = null;
-      for (const g of groups) {
-        const price = await priceRoomRow(room, p, { ...q, adults: g.adults, childAges: g.childAges, infants: g.infants }, db);
-        if (!price.ok) {
-          failed = price.reason;
-          break;
-        }
-        priced.push({ adults: g.adults, childAges: g.childAges, infants: g.infants, price });
-      }
-      if (failed) {
-        firstReason = failed;
-        continue;
-      }
-      options.push({
-        roomId: room.id,
-        roomName: room.name,
-        rooms: priced,
-        totalUsdCents: priced.reduce((s, r) => s + r.price.totalUsdCents, 0),
-      });
+      options.push(result.option);
     }
     if (!options.length) {
       excluded.push({ propertyId: p.id, name: p.name, reason: firstReason });

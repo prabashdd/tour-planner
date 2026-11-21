@@ -401,6 +401,8 @@ export const vehicleType = masterdataSchema.table(
     name: text("name").notNull().unique(),
     minCapacity: smallint("min_capacity").notNull(),
     maxCapacity: smallint("max_capacity").notNull(),
+    /** Largest party this type is suggested for (luggage takes room: the 33-seat bus is suggested up to 24). Blank = max_capacity. An Agent may still assign it up to max_capacity. */
+    suggestMaxCapacity: smallint("suggest_max_capacity"),
     guideRule: text("guide_rule").notNull().default("OPTIONAL"),
     sort: smallint("sort").notNull().default(0),
     legacyId: integer("legacy_id").unique(),
@@ -491,6 +493,8 @@ export const attraction = masterdataSchema.table(
     fixedGroupSize: smallint("fixed_group_size"),
     /** Needs a Tuk Tuk transfer decision (FR-7.10). */
     tukTuk: boolean("tuk_tuk").notNull().default(false),
+    /** Typical time on site, used to check a day is not overfilled (FR-2.6, FR-7.2). */
+    visitMinutes: smallint("visit_minutes").notNull().default(120),
     active: boolean("active").notNull().default(true),
     source: source(),
     legacyId: integer("legacy_id").unique(),
@@ -532,8 +536,10 @@ export const promotion = masterdataSchema.table(
   {
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
-    /** PERCENTAGE or FIXED_AMOUNT (USD) */
+    /** PERCENTAGE, FIXED_AMOUNT (USD) or COMPLIMENTARY (a free extra, described in `description`) */
     type: text("type").notNull(),
+    /** What a COMPLIMENTARY offer gives, shown on the quotation. */
+    description: text("description"),
     validFrom: date("valid_from", { mode: "string" }).notNull(),
     validTo: date("valid_to", { mode: "string" }).notNull(),
     minGroupSize: smallint("min_group_size"),
@@ -542,7 +548,7 @@ export const promotion = masterdataSchema.table(
     active: boolean("active").notNull().default(true),
     source: source(),
   },
-  (t) => [check("promotion_type", sql`${t.type} in ('PERCENTAGE', 'FIXED_AMOUNT')`)],
+  (t) => [check("promotion_type", sql`${t.type} in ('PERCENTAGE', 'FIXED_AMOUNT', 'COMPLIMENTARY')`)],
 );
 
 export const restaurant = masterdataSchema.table("restaurant", {

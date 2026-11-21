@@ -10,12 +10,16 @@ export {
   activePromotions,
   attractionsFor,
   distanceKm,
+  getAttractionRefs,
+  getDestinationNames,
   getNationality,
+  getVehicleChoice,
   guideAccommodationRate,
   guideRulesFor,
   listDestinations,
   listDietaryCategories,
   listMealPlans,
+  listVehicleChoices,
   listMiscCostTypes,
   listNationalities,
   miscCostRate,
@@ -44,7 +48,7 @@ export type {
   SeasonRef,
   VehicleChoice,
 } from "./reference";
-export { nightsOf, priceRoom, suggestProperties } from "./hotels";
+export { nightsOf, priceRoom, priceRoomOption, propertyExtras, suggestProperties } from "./hotels";
 export type { CancellationTerm, ContractRef, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
 export { allocateAdults, occupancyFor, priceStay } from "./stay-pricing";
 export type { PriceLine } from "./stay-pricing";

@@ -1,0 +1,242 @@
+import { ActionForm } from "@/components/action-form";
+import { Alert, Card } from "@/components/ui/layout";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { formatUsd } from "@/modules/shared";
+import type { PromotionRef } from "@/modules/masterdata/server";
+import type { QuotationView } from "@/modules/quotation/server";
+import {
+  addGuideAccommodationAction,
+  addMiscCostAction,
+  approveAction,
+  cancelAction,
+  finalizeAction,
+  removeMiscCostAction,
+  returnAction,
+  savePricingAction,
+  submitAction,
+  withdrawAction,
+} from "../actions";
+
+const input = "h-11 w-full rounded-md border border-line-input bg-surface px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25";
+const label = "flex flex-col gap-1.5 text-sm font-semibold text-ink-2";
+
+/** The Agent's pricing controls: markup and promotion (FR-19.2), with the review rule shown (FR-10.1). */
+export function PricingPanel({ quotation, promotions }: { quotation: QuotationView; promotions: PromotionRef[] }) {
+  const { plan, priced } = quotation;
+  return (
+    <Card title="Markup and promotion" description="Your markup is built into the prices the client sees. A markup below the review threshold sends the quotation to your Manager before it can be finalized.">
+      <ActionForm action={savePricingAction} className="grid items-end gap-4 md:grid-cols-[10rem_minmax(0,1fr)_auto]">
+        <input type="hidden" name="quotationId" value={quotation.id} />
+        <label className={label}>
+          Markup (%)
+          <input name="markupPercent" inputMode="decimal" defaultValue={String(plan.markupPercent ?? priced.markupPercent)} className={input} />
+        </label>
+        <label className={label}>
+          Special offer
+          <select name="promotionId" defaultValue={plan.promotionId ? String(plan.promotionId) : ""} className={input}>
+            <option value="">None</option>
+            {promotions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}: {p.type === "PERCENTAGE" ? `${p.value / 100}% off` : p.type === "FIXED_AMOUNT" ? `${formatUsd(p.value)} off` : p.description}
+              </option>
+            ))}
+            {plan.promotionId && !promotions.some((p) => p.id === plan.promotionId) ? <option value={plan.promotionId}>Applied offer (no longer running)</option> : null}
+          </select>
+          <span className="text-xs font-normal text-muted">Only offers running today that fit this trip&apos;s group size, season and destinations are listed (FR-19).</span>
+        </label>
+        <SubmitButton>Apply</SubmitButton>
+      </ActionForm>
+      <p className={`mt-4 rounded-md border px-3 py-2 text-sm font-semibold ${quotation.reviewRequired ? "border-status-review-fg/30 bg-status-review-bg text-status-review-fg" : "border-status-confirmed-fg/30 bg-status-confirmed-bg text-status-confirmed-fg"}`}>
+        {quotation.reviewRequired ? "Manager review required. " : "No Manager review needed. "}
+        {quotation.reviewReason}
+      </p>
+    </Card>
+  );
+}
+
+/** Send, finalize, withdraw or cancel: what the Agent can do with this quotation now (FR-10.2, FR-10.4). */
+export function AgentActions({ quotation }: { quotation: QuotationView }) {
+  const { can, status } = quotation;
+  if (!can.submit && !can.finalize && !can.withdraw && !can.cancel && !can.edit) return null;
+  return (
+    <Card title="What next">
+      <div className="flex flex-col gap-5">
+        {can.edit ? (
+          <div className="flex flex-col gap-3">
+            {quotation.reviewRequired ? (
+              <p className="text-sm text-muted">This quotation needs your Manager&apos;s approval. They may return it with comments; you change it and send it again until it is approved. Approval finalizes it.</p>
+            ) : (
+              <p className="text-sm text-muted">No review is needed. Finalize it once the client accepts: the itinerary and price are then locked. You can also send it to your Manager if you want a second look.</p>
+            )}
+            {!quotation.priced.complete ? <Alert tone="error">Fix the items listed above first. You can leave now and carry on later from your dashboard: the Draft is saved.</Alert> : null}
+            <div className="flex flex-wrap items-start gap-4">
+              <ActionForm action={submitAction} className="flex flex-col gap-2">
+                <input type="hidden" name="quotationId" value={quotation.id} />
+                <SubmitButton variant={quotation.reviewRequired ? "primary" : "secondary"} className={!can.submit ? "pointer-events-none opacity-50" : ""}>
+                  {quotation.managerId ? "Submit to my Manager" : "Submit to Head Office"}
+                </SubmitButton>
+              </ActionForm>
+              {!quotation.reviewRequired ? (
+                <ActionForm action={finalizeAction} className="flex flex-col gap-2">
+                  <input type="hidden" name="quotationId" value={quotation.id} />
+                  <SubmitButton className={!can.finalize ? "pointer-events-none opacity-50" : ""}>Finalize: the client has accepted</SubmitButton>
+                </ActionForm>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        {can.withdraw ? (
+          <ActionForm action={withdrawAction} className="flex flex-col gap-2">
+            <p className="text-sm text-muted">Waiting for {quotation.managerName ?? "Head Office"} to review. You can take it back to change it.</p>
+            <input type="hidden" name="quotationId" value={quotation.id} />
+            <div>
+              <SubmitButton variant="secondary">Take it back to edit</SubmitButton>
+            </div>
+          </ActionForm>
+        ) : null}
+        {can.cancel && status !== "CANCELLED" ? (
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-ink-2">Cancel this quotation</summary>
+            <ActionForm action={cancelAction} className="mt-3 flex max-w-md flex-col gap-3">
+              <input type="hidden" name="quotationId" value={quotation.id} />
+              <label className={label}>
+                Reason (optional)
+                <input name="reason" maxLength={500} className={input} />
+              </label>
+              <p className="text-xs text-muted">Cancelling only changes the status. Nothing is refunded or sent.</p>
+              <div>
+                <SubmitButton variant="secondary">Cancel the quotation</SubmitButton>
+              </div>
+            </ActionForm>
+          </details>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+/** The Manager's review: add costs (FR-18, FR-6.6), then approve or return with comments (FR-10.3). */
+export function ReviewPanel({
+  quotation,
+  miscTypes,
+  destinations,
+}: {
+  quotation: QuotationView;
+  miscTypes: { id: number; name: string; byNationality: boolean }[];
+  destinations: { id: number; name: string; nights: number }[];
+}) {
+  const manual = quotation.misc;
+  const national = quotation.priced.summary.guideType === "National Guide";
+  return (
+    <div className="flex flex-col gap-6">
+      {quotation.can.addMisc ? (
+        <Card title="Costs you add during review" description="Each is its own line on the quotation, separate from the Agent's own expenses. They are priced with the Agent's markup.">
+          {manual.length ? (
+            <ul className="mb-4 flex flex-col divide-y divide-divider rounded-lg border border-line">
+              {manual.map((m) => (
+                <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
+                  <span>
+                    <strong>{m.label}</strong>
+                    <span className="block text-xs text-muted">
+                      {m.quantity} × {formatUsd(m.unitCents)} · {m.rateSource === "MANUAL" ? "amount entered by hand" : "configured rate"}
+                      {m.note ? ` · ${m.note}` : ""}
+                    </span>
+                  </span>
+                  <ActionForm action={removeMiscCostAction} className="inline">
+                    <input type="hidden" name="quotationId" value={quotation.id} />
+                    <input type="hidden" name="costId" value={m.id} />
+                    <SubmitButton variant="ghost">Remove</SubmitButton>
+                  </ActionForm>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <ActionForm action={addMiscCostAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_minmax(0,1fr)_auto]">
+            <input type="hidden" name="quotationId" value={quotation.id} />
+            <label className={label}>
+              Cost
+              <select name="miscTypeId" className={input} defaultValue="">
+                <option value="">Choose…</option>
+                {miscTypes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.byNationality ? " (by nationality)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={label}>
+              Quantity
+              <input name="quantity" inputMode="decimal" defaultValue="1" className={input} />
+            </label>
+            <label className={label}>
+              Amount (USD)
+              <input name="amountUsd" inputMode="decimal" placeholder="Configured rate" className={input} />
+            </label>
+            <label className={label}>
+              Note
+              <input name="note" maxLength={300} className={input} />
+            </label>
+            <SubmitButton variant="secondary">Add</SubmitButton>
+          </ActionForm>
+          <p className="mt-2 text-xs text-muted">Leave the amount blank to use the configured rate (the guest&apos;s nationality rate for sightseeing fees); type an amount only where no rate is configured.</p>
+
+          {national ? (
+            <div className="mt-6 border-t border-divider pt-5">
+              <h3 className="text-sm font-bold">National Guide accommodation</h3>
+              <ActionForm action={addGuideAccommodationAction} className="mt-3 grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_auto]">
+                <input type="hidden" name="quotationId" value={quotation.id} />
+                <label className={label}>
+                  Destination
+                  <select name="destinationId" className={input} defaultValue={destinations[0]?.id ?? ""}>
+                    {destinations.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.nights} night{d.nights === 1 ? "" : "s"})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={label}>
+                  Nights
+                  <input name="nights" inputMode="decimal" defaultValue={destinations[0]?.nights ?? 1} className={input} />
+                </label>
+                <label className={label}>
+                  Per night (USD)
+                  <input name="amountUsd" inputMode="decimal" placeholder="Configured rate" className={input} />
+                </label>
+                <SubmitButton variant="secondary">Add</SubmitButton>
+              </ActionForm>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {quotation.can.review ? (
+        <Card title="Your decision" description="Approving finalizes the quotation and locks the itinerary and price. Returning sends it back to the Agent with your comments, and they can send it again.">
+          <div className="grid gap-6 md:grid-cols-2">
+            <ActionForm action={approveAction} className="flex flex-col gap-3">
+              <input type="hidden" name="quotationId" value={quotation.id} />
+              <label className={label}>
+                Comment (optional)
+                <input name="comment" maxLength={2000} className={input} />
+              </label>
+              <div>
+                <SubmitButton>Approve and finalize</SubmitButton>
+              </div>
+            </ActionForm>
+            <ActionForm action={returnAction} className="flex flex-col gap-3">
+              <input type="hidden" name="quotationId" value={quotation.id} />
+              <label className={label}>
+                What should the Agent change?
+                <textarea name="comment" required rows={3} maxLength={2000} className="w-full rounded-md border border-line-input bg-surface px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25" />
+              </label>
+              <div>
+                <SubmitButton variant="secondary">Return to the Agent</SubmitButton>
+              </div>
+            </ActionForm>
+          </div>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

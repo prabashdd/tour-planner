@@ -1,0 +1,335 @@
+/**
+ * The Agent's edits to a Draft, one per wizard action. Each validates what it is given (the FRS rules that can be
+ * enforced at entry: FR-2.3, FR-4.1, FR-4.6, FR-7.1, FR-19.4...), changes the plan, and lets savePlan re-price it so the
+ * running cost is always current (FR-8.3).
+ */
+import { z } from "zod";
+import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
+import type { SessionUser } from "@/modules/identity";
+import { DomainError } from "@/modules/shared";
+import type { Tx } from "@/modules/shared/server";
+import { eligiblePromotions } from "./facts";
+import { GUIDE_TYPES, TRANSPORT_COST_KINDS, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentsOf, tripDates, type Plan } from "./plan";
+import { DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS } from "./engine/rules";
+import { savePlan } from "./service";
+
+const fail = (message: string, field?: string): never => {
+  throw new DomainError("invalid", message, field ? { [field]: message } : undefined);
+};
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 1: the trip (FR-2.1 to FR-2.5, FR-2.9, FR-2.10)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const tripSchema = z.object({
+  clientName: z.string().trim().max(160, "At most 160 characters"),
+  notes: z.string().trim().max(2000, "At most 2,000 characters"),
+  tripType: z.enum(TRIP_TYPES, { error: "Choose a trip type" }),
+  nationality: z.string().trim().min(1, "Choose the guest's nationality"),
+  startDate: z.string().refine(isIsoDate, "Enter the start date"),
+  endDate: z.string().refine(isIsoDate, "Enter the end date"),
+  arrivalFlight: z.string().trim().max(60),
+  arrivalTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 14:30").or(z.literal("")),
+  departureFlight: z.string().trim().max(60),
+  departureTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 14:30").or(z.literal("")),
+  adults: z.number({ error: "Enter the number of adults" }).int().min(1, "At least 1 adult (age 12 or over)").max(200),
+  kidAges: z.array(z.number().int().min(2, "Kids are aged 2 to 11").max(11, "Kids are aged 2 to 11")).max(100),
+  infants: z.number({ error: "Enter a number" }).int().min(0).max(50),
+});
+export type TripInput = z.input<typeof tripSchema>;
+
+export async function saveTrip(actor: SessionUser, id: number, input: TripInput): Promise<void> {
+  const parsed = tripSchema.safeParse(input);
+  if (!parsed.success) {
+    const errors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) errors[String(issue.path[0] ?? "_")] ??= issue.message;
+    throw new DomainError("invalid", "Please correct the highlighted fields.", errors);
+  }
+  const v = parsed.data;
+  const nights = daysBetween(v.startDate, v.endDate);
+  if (nights < MIN_TRIP_NIGHTS) fail(`A plan must span at least ${MIN_TRIP_NIGHTS} nights (FR-2.3). These dates give ${Math.max(nights, 0)}.`, "endDate");
+  if (nights > 120) fail("A plan can span at most 120 nights.", "endDate");
+  if (!(await getNationality(v.nationality))) fail("Choose a nationality from the list.", "nationality");
+  await savePlan(
+    actor,
+    id,
+    (plan) => {
+      const dates = new Set(tripDates({ startDate: v.startDate, endDate: v.endDate }));
+      return {
+        ...plan,
+        clientName: v.clientName,
+        notes: v.notes,
+        tripType: v.tripType,
+        nationality: v.nationality,
+        startDate: v.startDate,
+        endDate: v.endDate,
+        arrival: { ...plan.arrival, flight: v.arrivalFlight, time: v.arrivalTime || null },
+        departure: { ...plan.departure, flight: v.departureFlight, time: v.departureTime || null },
+        adults: v.adults,
+        kidAges: [...v.kidAges].sort((a, b) => a - b),
+        infants: v.infants,
+        // a date change moves the nights, so meals and distances for dates that no longer exist go
+        days: plan.days.filter((d) => dates.has(d.date)),
+        transport: { ...plan.transport, extraKm: plan.transport.extraKm.filter((e) => dates.has(e.date)) },
+      };
+    },
+    { step: 2 },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 2: destinations and nights (FR-2.7, FR-2.8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type DestinationsInput = {
+  arrivalPointId: number | null;
+  departurePointId: number | null;
+  destinations: { destinationId: number; nights: number }[];
+};
+
+export async function saveDestinations(actor: SessionUser, id: number, input: DestinationsInput): Promise<void> {
+  if (!input.destinations.length) fail("Choose at least one destination.", "destinations");
+  const known = new Set((await listDestinations()).map((d) => d.id));
+  for (const d of input.destinations) {
+    if (!known.has(d.destinationId)) fail("One of the destinations is not available.", "destinations");
+    if (!Number.isInteger(d.nights) || d.nights < 1 || d.nights > 60) fail("Each destination needs between 1 and 60 nights.", "destinations");
+  }
+  for (const point of [input.arrivalPointId, input.departurePointId]) {
+    if (point !== null && !known.has(point)) fail("The arrival or departure point is not available.", "arrivalPointId");
+  }
+  await savePlan(
+    actor,
+    id,
+    (plan) => ({
+      ...plan,
+      arrival: { ...plan.arrival, pointId: input.arrivalPointId },
+      departure: { ...plan.departure, pointId: input.departurePointId },
+      destinations: input.destinations,
+      // a hotel belongs to its destination: keep a choice only where the destination at that position is unchanged
+      stays: plan.stays.filter((s) => plan.destinations[s.position]?.destinationId === input.destinations[s.position]?.destinationId),
+      // distances typed for legs that no longer exist go
+      transport: { ...plan.transport, legKm: [] },
+    }),
+    { step: 3 },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 3: accommodation (FR-3.1, FR-3.7, FR-3.8, FR-3.11)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type StayInput = { propertyId: number; roomId: number; extraBeds: number; babyCot: boolean; inclusionIds: number[] };
+
+export async function chooseStay(actor: SessionUser, id: number, position: number, input: StayInput): Promise<void> {
+  await savePlan(
+    actor,
+    id,
+    async (plan, tx) => {
+      if (plan.tripType === "TRANSPORT_ONLY") fail("A Transport Only trip has no accommodation.");
+      const segment = segmentsOf(plan)[position];
+      if (!segment || !plan.nationality || !plan.adults) fail("Complete the trip details and destinations before choosing a hotel.");
+      const seg = segment!;
+      const nights = Array.from({ length: seg.nights }, (_, i) => addDaysIso(seg.checkIn, i));
+      const plansByNight = nights.map((n) => plan.days.find((d) => d.date === n)?.mealPlan ?? DEFAULT_MEAL_PLAN);
+      const priced = await priceRoomOption(
+        input.roomId,
+        { checkIn: seg.checkIn, nights: seg.nights, mealPlan: plansByNight[0]!, mealPlansByNight: plansByNight, adults: plan.adults, childAges: plan.kidAges, infants: plan.infants, wantsBabyCot: input.babyCot, extraBeds: input.extraBeds, nationality: plan.nationality },
+        tx,
+      );
+      if (!priced.ok) return fail(priced.reason);
+      if (priced.property.id !== input.propertyId) fail("That room does not belong to that hotel.");
+      if (priced.property.destinationId !== seg.destinationId) fail("That hotel is not in this destination.");
+      const extras = await propertyExtras(priced.property.id, [], tx);
+      const allowed = new Set(extras.inclusions.map((i) => i.id));
+      if (input.inclusionIds.some((i) => !allowed.has(i))) fail("One of the inclusions is not offered by this hotel.");
+      const stay = { position, propertyId: input.propertyId, roomId: input.roomId, extraBeds: input.extraBeds, babyCot: input.babyCot, inclusionIds: [...new Set(input.inclusionIds)] };
+      return { ...plan, stays: [...plan.stays.filter((s) => s.position !== position), stay].sort((a, b) => a.position - b.position) };
+    },
+    { step: 4 },
+  );
+}
+
+export async function removeStay(actor: SessionUser, id: number, position: number): Promise<void> {
+  await savePlan(actor, id, (plan) => ({ ...plan, stays: plan.stays.filter((s) => s.position !== position) }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 4: meals (FR-4.1 to FR-4.8)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type DayMealInput = {
+  date: string;
+  mealPlan: string;
+  outsideMeals: boolean;
+  outsideDinner: boolean;
+  dietary: { dietaryId: number; guests: number }[];
+  restaurantId: number | null;
+};
+
+export async function saveMeals(actor: SessionUser, id: number, days: DayMealInput[]): Promise<void> {
+  const [plans, diets] = await Promise.all([listMealPlans(), listDietaryCategories()]);
+  const planCodes = new Set(plans.map((p) => p.code));
+  const dietIds = new Set(diets.map((d) => d.id));
+  await savePlan(
+    actor,
+    id,
+    (plan) => {
+      const segments = segmentsOf(plan);
+      const nightDates = new Set(tripDates(plan).slice(0, -1));
+      const guests = guestCount(plan);
+      const out: Plan["days"] = [];
+      for (const d of days) {
+        if (!nightDates.has(d.date)) fail(`${d.date} is not a night of this trip.`);
+        const seg = segments.find((s) => d.date >= s.checkIn && d.date < s.checkOut);
+        // FR-4.1: meal plans only once the property and room are chosen
+        if (!seg || !plan.stays.some((s) => s.position === seg.position)) fail(`Choose the hotel and room for ${d.date} before choosing meals (FR-4.1).`);
+        if (!planCodes.has(d.mealPlan)) fail(`Unknown meal plan for ${d.date}.`);
+        for (const x of d.dietary) {
+          if (!dietIds.has(x.dietaryId)) fail("Unknown dietary category.");
+          if (!Number.isInteger(x.guests) || x.guests < 1) fail("Dietary guest numbers must be whole numbers above zero.");
+          if (x.guests > guests) fail(`${d.date}: more guests are listed for a dietary need than are in the group (${guests}).`);
+        }
+        out.push({
+          date: d.date,
+          mealPlan: d.mealPlan,
+          // FR-4.6: the outside-meals field exists only on HB and BB days; FR-4.8: outside dinner is a BB case
+          outsideMeals: (d.mealPlan === "HB" || d.mealPlan === "BB") && d.outsideMeals,
+          outsideDinner: d.mealPlan === "BB" && d.outsideDinner,
+          dietary: d.dietary,
+          restaurantId: d.restaurantId,
+        });
+      }
+      const touched = new Set(out.map((d) => d.date));
+      return { ...plan, days: [...plan.days.filter((d) => !touched.has(d.date)), ...out].sort((a, b) => a.date.localeCompare(b.date)) };
+    },
+    { step: 5 },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 5: transport and guide (FR-5, FR-6)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type TransportInput = {
+  vehicleTypeId: number | null;
+  guideType: (typeof GUIDE_TYPES)[number] | null;
+  legKm: { key: string; km: number }[];
+  extraKm: { date: string; km: number }[];
+};
+
+export async function saveTransport(actor: SessionUser, id: number, input: TransportInput): Promise<void> {
+  if (input.vehicleTypeId !== null && !(await listVehicleChoices()).some((v) => v.vehicleTypeId === input.vehicleTypeId)) fail("Choose a vehicle type from the list.", "vehicleTypeId");
+  for (const l of input.legKm) if (!Number.isFinite(l.km) || l.km < 0) fail("A distance cannot be negative.");
+  for (const e of input.extraKm) if (!Number.isFinite(e.km) || e.km < 0) fail("A distance cannot be negative.");
+  await savePlan(
+    actor,
+    id,
+    (plan) => {
+      if (plan.tripType === "ACCOMMODATION_ONLY") fail("An Accommodation Only trip has no transport (FR-5.1).");
+      const dates = new Set(tripDates(plan));
+      return {
+        ...plan,
+        transport: {
+          ...plan.transport,
+          vehicleTypeId: input.vehicleTypeId,
+          guideType: input.guideType,
+          legKm: input.legKm,
+          extraKm: input.extraKm.filter((e) => e.km > 0 && dates.has(e.date)),
+        },
+      };
+    },
+    { step: 6 },
+  );
+}
+
+export type TransportCostInput = { kind: (typeof TRANSPORT_COST_KINDS)[number]; label: string; amountCents: number };
+
+export async function addTransportCost(actor: SessionUser, id: number, input: TransportCostInput): Promise<void> {
+  if (!TRANSPORT_COST_KINDS.includes(input.kind)) fail("Choose the kind of expense.", "kind");
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) fail("Enter an amount above zero.", "amount");
+  if (input.amountCents > 100_000_000) fail("That amount is too large.", "amount");
+  await savePlan(actor, id, (plan) => ({
+    ...plan,
+    transport: { ...plan.transport, costs: [...plan.transport.costs, { id: newId(), kind: input.kind, label: input.label.trim().slice(0, 80), amountCents: input.amountCents }] },
+  }));
+}
+
+export async function removeTransportCost(actor: SessionUser, id: number, costId: string): Promise<void> {
+  await savePlan(actor, id, (plan) => ({ ...plan, transport: { ...plan.transport, costs: plan.transport.costs.filter((c) => c.id !== costId) } }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 6: activities (FR-7.1, FR-7.9, FR-7.12)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type ActivityInput = { date: string; attractionId: number | null; packageId: number | null; tukTuk: "TUK_TUK" | "WALK" | null };
+
+export async function addActivity(actor: SessionUser, id: number, input: ActivityInput): Promise<void> {
+  await savePlan(
+    actor,
+    id,
+    async (plan) => {
+      if (!tripDates(plan).includes(input.date)) fail("Choose a day of the trip.", "date");
+      if ((input.attractionId === null) === (input.packageId === null)) fail("Choose an attraction or a site-tour package.");
+      if (plan.activities.some((a) => a.date === input.date && a.attractionId === input.attractionId && a.packageId === input.packageId)) fail("That is already on this day.");
+      if (input.attractionId !== null) {
+        const [a] = await getAttractionRefs([input.attractionId]);
+        if (!a) return fail("That attraction does not exist.");
+        // FR-7.1: activities are added for the destinations of the plan
+        const inPlan = new Set([...plan.destinations.map((d) => d.destinationId), ...(plan.arrival.pointId ? [plan.arrival.pointId] : []), ...(plan.departure.pointId ? [plan.departure.pointId] : [])]);
+        if (!inPlan.has(a!.destinationId)) fail("That attraction is not in one of this plan's destinations.");
+        if (a!.tukTuk && input.tukTuk === null) fail("Say whether the group takes a Tuk Tuk or walks (FR-7.12).", "tukTuk");
+      } else if (!(await listPackages()).some((p) => p.id === input.packageId)) fail("That site-tour package does not exist.");
+      return {
+        ...plan,
+        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null }],
+      };
+    },
+    { step: 7 },
+  );
+}
+
+export async function removeActivity(actor: SessionUser, id: number, activityId: string): Promise<void> {
+  await savePlan(actor, id, (plan) => ({ ...plan, activities: plan.activities.filter((a) => a.id !== activityId) }));
+}
+
+export async function setTukTuk(actor: SessionUser, id: number, activityId: string, choice: "TUK_TUK" | "WALK"): Promise<void> {
+  await savePlan(actor, id, (plan) => ({ ...plan, activities: plan.activities.map((a) => (a.id === activityId ? { ...a, tukTuk: choice } : a)) }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 7: markup and promotion (FR-19.2, FR-19.4)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export async function savePricing(actor: SessionUser, id: number, input: { markupPercent: number; promotionId: number | null }): Promise<void> {
+  if (!Number.isFinite(input.markupPercent) || input.markupPercent < 0 || input.markupPercent > 100) fail("The markup must be between 0 and 100 percent.", "markupPercent");
+  await savePlan(
+    actor,
+    id,
+    async (plan, tx: Tx) => {
+      if (input.promotionId !== null && plan.promotionId !== input.promotionId) {
+        const ok = (await eligiblePromotions(plan, tx)).some((p) => p.id === input.promotionId);
+        if (!ok) fail("That promotion has expired, has not started, or does not apply to this trip.", "promotionId");
+      }
+      return { ...plan, markupPercent: Math.round(input.markupPercent * 100) / 100, promotionId: input.promotionId };
+    },
+    { step: 7 },
+  );
+}
+
+/** FR-8.2: the Agent's own note on a day of the itinerary (a blank note clears it). */
+export async function saveDayNote(actor: SessionUser, id: number, date: string, note: string): Promise<void> {
+  const text = note.trim();
+  if (text.length > 400) fail("Keep a day's note under 400 characters.", "note");
+  await savePlan(actor, id, (plan) => {
+    if (!tripDates(plan).includes(date)) fail("Choose a day of the trip.");
+    const others = plan.dayNotes.filter((n) => n.date !== date);
+    return { ...plan, dayNotes: text ? [...others, { date, note: text }].sort((a, b) => a.date.localeCompare(b.date)) : others };
+  });
+}
+
+export async function saveNotes(actor: SessionUser, id: number, notes: string): Promise<void> {
+  await savePlan(actor, id, (plan) => ({ ...plan, notes: notes.trim().slice(0, 2000) }));
+}
+

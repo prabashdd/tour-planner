@@ -101,6 +101,7 @@ const attractionSchema = z
     jeepCapacity: z.number().int().min(1, "At least 1").max(20, "At most 20").nullable(),
     fixedGroupSize: z.number().int().min(1, "At least 1").max(200, "At most 200").nullable(),
     tukTuk: z.boolean(),
+    visitMinutes: z.number({ error: "Enter the minutes" }).int().min(15, "At least 15").max(720, "At most 720").default(120),
     active: z.boolean(),
   })
   .superRefine((v, ctx) => {
@@ -148,6 +149,7 @@ export type AttractionListItem = {
   destinationId: number;
   pricingMethod: string;
   isSafari: boolean;
+  visitMinutes: number;
   tukTuk: boolean;
   active: boolean;
   source: string;
@@ -177,6 +179,7 @@ export async function listAttractionsAdmin(
       pricingMethod: t.attraction.pricingMethod,
       isSafari: t.attraction.isSafari,
       tukTuk: t.attraction.tukTuk,
+      visitMinutes: t.attraction.visitMinutes,
       active: t.attraction.active,
       source: t.attraction.source,
       currentRates: sql<number>`(select count(*)::int from masterdata.rate r where r.subject_id = ${t.attraction.id} and r.family in ('ATTRACTION', 'TUK_TUK') and r.effective_to is null)`,

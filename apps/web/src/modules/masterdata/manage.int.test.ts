@@ -31,6 +31,7 @@ import {
   saveSeason,
   saveVehicle,
   saveVehicleType,
+  promotionDiscount,
   seasonFor,
   setRoadDistance,
   updateAttraction,
@@ -87,6 +88,15 @@ describe("attractions", () => {
     expect((await fails(createAttraction(ACTOR, { ...base, destinationId: kandy.id, isSafari: true }))).fieldErrors).toHaveProperty("jeepCapacity");
     expect((await fails(createAttraction(ACTOR, { ...base, destinationId: kandy.id, pricingMethod: "FIXED_GROUP" }))).fieldErrors).toHaveProperty("fixedGroupSize");
     expect((await fails(createAttraction(ACTOR, { ...base, destinationId: 9999 }))).code).toBe("not_found");
+  });
+
+  it("keeps the time on site, defaulting to two hours, within sensible bounds", async () => {
+    const { id } = await createAttraction(ACTOR, { ...base, destinationId: kandy.id });
+    expect((await db().select().from(t.attraction).where(eq(t.attraction.id, id)))[0]!.visitMinutes).toBe(120);
+    await updateAttraction(ACTOR, id, { ...base, destinationId: kandy.id, visitMinutes: 45 });
+    expect((await db().select().from(t.attraction).where(eq(t.attraction.id, id)))[0]!.visitMinutes).toBe(45);
+    expect((await fails(updateAttraction(ACTOR, id, { ...base, destinationId: kandy.id, visitMinutes: 5 }))).fieldErrors).toHaveProperty("visitMinutes");
+    expect((await fails(updateAttraction(ACTOR, id, { ...base, destinationId: kandy.id, visitMinutes: 1000 }))).fieldErrors).toHaveProperty("visitMinutes");
   });
 
   it("creates, toggles the Tuk Tuk flag and filters", async () => {
@@ -297,5 +307,22 @@ describe("info articles, restaurants, packages, promotions", () => {
     expect((await fails(savePromotion(ACTOR, null, { ...promo, value: "150" }))).fieldErrors).toHaveProperty("value");
     expect((await fails(savePromotion(ACTOR, null, { ...promo, validTo: "2019-01-01" }))).fieldErrors).toHaveProperty("validTo");
     expect(await findRate({ family: "PROMOTION_VALUE", subjectId: id }, today)).not.toBeNull();
+  });
+
+  it("saves a complimentary extra: it needs a description, has no value and changes no price (FR-19.1)", async () => {
+    const free = { name: "Welcome", type: "COMPLIMENTARY" as const, description: "Free airport welcome", validFrom: "2020-01-01", validTo: "2099-12-31", minGroupSize: null, destinationId: null, seasonId: null, active: true, value: "" };
+    expect((await fails(savePromotion(ACTOR, null, { ...free, description: "" }))).fieldErrors).toHaveProperty("description");
+    await savePromotion(ACTOR, null, free);
+    const today = new Date().toISOString().slice(0, 10);
+    const found = (await activePromotions({ groupSize: 2, at: today }))[0]!;
+    expect(found).toMatchObject({ name: "Welcome", type: "COMPLIMENTARY", description: "Free airport welcome", value: 0 });
+    expect(promotionDiscount(found, 100_000)).toBe(0);
+    expect(await db().select().from(t.rate)).toHaveLength(0); // no value row
+  });
+
+  it("saves a vehicle type's suggestion limit and keeps it within the seat range", async () => {
+    const { id } = await saveVehicleType(ACTOR, null, { name: "Bus (33-seat)", minCapacity: 19, maxCapacity: 33, suggestMaxCapacity: 24, guideRule: "NATIONAL_COMPULSORY" });
+    expect((await db().select().from(t.vehicleType).where(eq(t.vehicleType.id, id)))[0]!.suggestMaxCapacity).toBe(24);
+    expect((await fails(saveVehicleType(ACTOR, null, { name: "Odd", minCapacity: 19, maxCapacity: 33, suggestMaxCapacity: 40, guideRule: "OPTIONAL" }))).fieldErrors).toHaveProperty("suggestMaxCapacity");
   });
 });

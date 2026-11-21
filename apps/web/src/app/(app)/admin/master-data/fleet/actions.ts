@@ -21,6 +21,7 @@ export async function saveVehicleTypeAction(_previous: FormState, formData: Form
       name: str(formData, "name"),
       minCapacity: intOrNull(formData, "minCapacity") as number,
       maxCapacity: intOrNull(formData, "maxCapacity") as number,
+      suggestMaxCapacity: intOrNull(formData, "suggestMaxCapacity"),
       guideRule: str(formData, "guideRule") as "OPTIONAL" | "NATIONAL_COMPULSORY",
     });
   } catch (error) {

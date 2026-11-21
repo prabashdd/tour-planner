@@ -57,8 +57,8 @@ export default async function AttractionsPage({ searchParams }: PageProps<"/admi
               cancelHref={BASE}
               values={
                 editing
-                  ? { destinationId: editing.destinationId, name: editing.name, pricingMethod: editing.pricingMethod, isSafari: editing.isSafari, jeepCapacity: editing.jeepCapacity, fixedGroupSize: editing.fixedGroupSize, tukTuk: editing.tukTuk, active: editing.active }
-                  : { pricingMethod: "PER_PERSON", active: true, destinationId: destinationId ?? "" }
+                  ? { destinationId: editing.destinationId, name: editing.name, pricingMethod: editing.pricingMethod, isSafari: editing.isSafari, jeepCapacity: editing.jeepCapacity, fixedGroupSize: editing.fixedGroupSize, tukTuk: editing.tukTuk, visitMinutes: editing.visitMinutes, active: editing.active }
+                  : { pricingMethod: "PER_PERSON", visitMinutes: 120, active: true, destinationId: destinationId ?? "" }
               }
               fields={[
                 { kind: "select", name: "destinationId", label: "Destination", required: true, blankLabel: "Choose…", options: destinations.map((d) => ({ value: String(d.id), label: d.name })) },
@@ -76,6 +76,7 @@ export default async function AttractionsPage({ searchParams }: PageProps<"/admi
                 { kind: "checkbox", name: "isSafari", label: "Safari (entry ticket plus jeep hire, FR-7.8)" },
                 { kind: "number", name: "jeepCapacity", label: "Guests per jeep", hint: "Only for a safari; usually 6", inputMode: "numeric" },
                 { kind: "checkbox", name: "tukTuk", label: "Needs a Tuk Tuk or walk decision" },
+                { kind: "number", name: "visitMinutes", label: "Usual time on site (minutes)", hint: "Used to warn when a day is overfilled", inputMode: "numeric", required: true },
                 { kind: "checkbox", name: "active", label: "Available when planning a tour" },
               ]}
             />

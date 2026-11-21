@@ -1,0 +1,49 @@
+/** Who may see and do what with a quotation. The module applies this itself: pages and actions cannot forget it. */
+import { and, eq, or, type SQL } from "drizzle-orm";
+import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { DomainError } from "@/modules/shared";
+import { quotation } from "./schema";
+
+type Row = typeof quotation.$inferSelect;
+
+export const forbidden = () => new DomainError("forbidden", "You do not have permission to do that.");
+export const notFound = () => new DomainError("not_found", "That quotation was not found.");
+
+/** Head Office sees all, a Manager their team's (and their own), an Agent their own. Nobody else sees any. */
+export function visibilityFilter(actor: SessionUser): SQL | undefined {
+  if (hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL)) return undefined;
+  if (hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM)) return or(eq(quotation.agentId, actor.id), eq(quotation.managerId, actor.id));
+  if (hasPermission(actor, PERMISSIONS.QUOTATION_CREATE)) return eq(quotation.agentId, actor.id);
+  throw forbidden();
+}
+
+export function canView(actor: SessionUser, row: Row): boolean {
+  if (hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL)) return true;
+  if (row.agentId === actor.id) return hasPermission(actor, PERMISSIONS.QUOTATION_CREATE) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM);
+  return hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM) && row.managerId === actor.id;
+}
+
+export const isOwner = (actor: SessionUser, row: Row) => row.agentId === actor.id;
+
+/** The Agent edits their own Draft; nobody edits a quotation under review or Finalized. */
+export function canEdit(actor: SessionUser, row: Row): boolean {
+  return isOwner(actor, row) && row.status === "DRAFT" && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE);
+}
+
+/** The team's Manager (or Head Office) reviews what is Submitted: their team's, or, for an Agent with no Manager, Head Office's. */
+export function canReview(actor: SessionUser, row: Row): boolean {
+  if (row.status !== "SUBMITTED" || !hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW)) return false;
+  if (row.agentId === actor.id && actor.role !== "ADMIN") return false; // nobody approves their own quotation
+  return hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) || row.managerId === actor.id;
+}
+
+export function canAddMisc(actor: SessionUser, row: Row): boolean {
+  return canReview(actor, row) && hasPermission(actor, PERMISSIONS.QUOTATION_MISC_COSTS);
+}
+
+export function canCancel(actor: SessionUser, row: Row): boolean {
+  if (!["DRAFT", "SUBMITTED", "FINALIZED"].includes(row.status)) return false;
+  return isOwner(actor, row) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL);
+}
+
+export const andAll = (...parts: (SQL | undefined)[]) => and(...parts);

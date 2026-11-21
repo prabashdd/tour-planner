@@ -21,6 +21,7 @@ export async function saveAttractionAction(_previous: FormState, formData: FormD
       jeepCapacity: intOrNull(formData, "jeepCapacity"),
       fixedGroupSize: intOrNull(formData, "fixedGroupSize"),
       tukTuk: bool(formData, "tukTuk"),
+      visitMinutes: intOrNull(formData, "visitMinutes") as number,
       active: bool(formData, "active"),
     };
     if (id === null) await createAttraction(actor.id, input);

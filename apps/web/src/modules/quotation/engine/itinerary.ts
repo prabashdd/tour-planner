@@ -1,0 +1,199 @@
+/**
+ * The day-by-day itinerary and what realistically fits in each day (FR-2.5, FR-2.6, FR-7.2, FR-8.1). Pure: the service
+ * passes in the facts (distances, hotel times, how long each place takes) and gets back a timeline per day.
+ *
+ * Assumptions, stated once so the Agent and Head Office can see them (ADR 0006):
+ * - touring runs from 08:00 to 18:00 (no touring after dark);
+ * - after landing, 60 minutes to clear the airport, then the transfer to the first hotel;
+ * - the guest should be at the airport 3 hours before departure, so the last day ends that much earlier plus the transfer;
+ * - one hour is kept for lunch on a day with at least 5 hours to use;
+ * - where no road time is known, 40 km/h is assumed.
+ */
+
+export const DAY_START_MIN = 8 * 60;
+export const DAY_END_MIN = 18 * 60;
+export const AIRPORT_PROCESSING_MIN = 60;
+export const AIRPORT_CHECKIN_BUFFER_MIN = 180;
+export const LUNCH_MIN = 60;
+export const ASSUMED_SPEED_KMH = 40;
+
+export const toMinutes = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+export const toHhmm = (minutes: number): string => {
+  const m = Math.max(0, Math.round(minutes));
+  return `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+/** Driving time for a distance: the recorded duration, else the distance at the assumed speed. */
+export function driveMinutes(km: number, recordedMinutes: number | null): number {
+  return recordedMinutes ?? Math.round((km / ASSUMED_SPEED_KMH) * 60);
+}
+
+export type DayFacts = {
+  date: string;
+  dayNumber: number;
+  isFirst: boolean;
+  isLast: boolean;
+  /** Where the night is spent (the last day: where the trip ends). */
+  locationName: string;
+  /** The guest lands at this local time (first day). */
+  arrivalTime: string | null;
+  /** Transfer from the airport to the first stop (first day) in minutes, and its distance. */
+  arrivalTransferMin: number;
+  arrivalKm?: number;
+  departureTime: string | null;
+  /** Transfer to the airport (last day) in minutes, and its distance. */
+  departureTransferMin: number;
+  departureKm?: number;
+  /** The drive from the previous destination, when this day changes destination. */
+  move: { fromName: string; km: number; minutes: number } | null;
+  /** The hotel the guest wakes in (checks out of on a move or departure day) and the one they reach. */
+  checkOutOf: { name: string; time: string | null } | null;
+  checkInTo: { name: string; time: string | null } | null;
+  mealPlan: string | null;
+  mealPlanName: string | null;
+  outsideKm: number;
+  extraKm: number;
+  activities: { id: string; name: string; minutes: number; note?: string }[];
+  /** The Agent's own note for the day. */
+  agentNote?: string;
+  guide: string | null;
+  vehicle: string | null;
+};
+
+export type TimelineEntry = { time: string | null; text: string; flag?: "late" | "tight" };
+
+export type ItineraryDay = {
+  date: string;
+  dayNumber: number;
+  title: string;
+  location: string;
+  timeline: TimelineEntry[];
+  mealPlanName: string | null;
+  mealNote: string | null;
+  agentNote: string | null;
+  vehicle: string | null;
+  guide: string | null;
+  totalKm: number;
+  /** Minutes available for sightseeing, before and after drives and lunch. */
+  windowMinutes: number;
+  usedMinutes: number;
+  fits: boolean;
+  /** Activities that do not fit, by id (FR-2.6, FR-7.2). */
+  notFitting: string[];
+  warnings: string[];
+};
+
+export type DayWindow = { startMin: number; endMin: number; driveMin: number; lunchMin: number; availableMin: number };
+
+/** The usable time in a day: from when the guest is free to when they must stop, less the drive and lunch. */
+export function dayWindow(d: Pick<DayFacts, "isFirst" | "isLast" | "arrivalTime" | "arrivalTransferMin" | "departureTime" | "departureTransferMin" | "move">): DayWindow {
+  let startMin = DAY_START_MIN;
+  let endMin = DAY_END_MIN;
+  if (d.isFirst && d.arrivalTime) startMin = Math.max(startMin, toMinutes(d.arrivalTime) + AIRPORT_PROCESSING_MIN + d.arrivalTransferMin);
+  if (d.isLast && d.departureTime) endMin = Math.min(endMin, toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN - d.departureTransferMin);
+  const driveMin = d.move?.minutes ?? 0;
+  const gross = Math.max(0, endMin - startMin);
+  const lunchMin = gross - driveMin >= 5 * 60 ? LUNCH_MIN : 0;
+  return { startMin, endMin, driveMin, lunchMin, availableMin: Math.max(0, gross - driveMin - lunchMin) };
+}
+
+/** Would an activity of `minutes` still fit after what the day already holds? Used to flag suggestions (FR-2.6). */
+export function activityFits(window: DayWindow, alreadyUsedMin: number, minutes: number): boolean {
+  return alreadyUsedMin + minutes <= window.availableMin;
+}
+
+export function buildItineraryDay(d: DayFacts): ItineraryDay {
+  const w = dayWindow(d);
+  const timeline: TimelineEntry[] = [];
+  const warnings: string[] = [];
+  const notFitting: string[] = [];
+  let cursor = w.startMin;
+
+  if (d.isFirst) {
+    if (d.arrivalTime) {
+      timeline.push({ time: d.arrivalTime, text: "Flight lands; meet the guest at the airport" });
+      timeline.push({ time: toHhmm(toMinutes(d.arrivalTime) + AIRPORT_PROCESSING_MIN), text: `Leave the airport (${AIRPORT_PROCESSING_MIN} min for immigration and baggage)` });
+    } else {
+      timeline.push({ time: null, text: "Meet the guest at the airport (arrival time not entered)" });
+    }
+    if (d.arrivalTransferMin > 0) timeline.push({ time: null, text: `Transfer to ${d.locationName} (about ${toHours(d.arrivalTransferMin)})` });
+  } else if (d.checkOutOf) {
+    timeline.push({ time: toHhmm(DAY_START_MIN), text: `Check out of ${d.checkOutOf.name}${d.checkOutOf.time ? ` (by ${d.checkOutOf.time})` : ""}` });
+  }
+
+  if (d.move) {
+    timeline.push({ time: toHhmm(cursor), text: `Drive from ${d.move.fromName} to ${d.locationName}: ${Math.round(d.move.km)} km, about ${toHours(d.move.minutes)}` });
+    cursor += d.move.minutes;
+  }
+
+  let used = w.driveMin + w.lunchMin;
+  let lunchPlaced = w.lunchMin === 0;
+  for (const a of d.activities) {
+    if (!lunchPlaced && cursor >= 12 * 60) {
+      timeline.push({ time: toHhmm(cursor), text: "Lunch" });
+      cursor += w.lunchMin;
+      lunchPlaced = true;
+    }
+    const start = cursor;
+    const end = cursor + a.minutes;
+    const over = end > w.endMin;
+    if (over) {
+      notFitting.push(a.id);
+      warnings.push(`${a.name} (${toHours(a.minutes)}) does not fit: the day's sightseeing ends at ${toHhmm(w.endMin)}.`);
+    }
+    timeline.push({ time: toHhmm(start), text: `${a.name} (about ${toHours(a.minutes)})${a.note ? `, ${a.note}` : ""}`, flag: over ? "late" : undefined });
+    cursor = end;
+    used += a.minutes;
+  }
+  if (!lunchPlaced) {
+    timeline.push({ time: toHhmm(Math.max(cursor, 12 * 60)), text: "Lunch" });
+  }
+
+  if (d.checkInTo && !d.isLast) {
+    const earliest = d.checkInTo.time ? toMinutes(d.checkInTo.time) : null;
+    timeline.push({ time: earliest !== null ? toHhmm(Math.max(cursor, earliest)) : null, text: `Check in at ${d.checkInTo.name}${d.checkInTo.time ? ` (from ${d.checkInTo.time})` : ""}` });
+    if (d.isFirst && d.arrivalTime && earliest !== null && w.startMin < earliest) {
+      warnings.push(`The guest reaches ${d.checkInTo.name} before check-in time (${d.checkInTo.time}); ask for early check-in or plan sightseeing first.`);
+    }
+  }
+  if (d.isLast) {
+    if (d.departureTime) {
+      const leave = toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN - d.departureTransferMin;
+      timeline.push({ time: toHhmm(leave), text: `Leave for the airport (about ${toHours(d.departureTransferMin)}; at the airport ${AIRPORT_CHECKIN_BUFFER_MIN / 60} hours before the flight)` });
+      timeline.push({ time: d.departureTime, text: "Flight departs" });
+    } else {
+      timeline.push({ time: null, text: "Transfer to the airport (departure time not entered)" });
+    }
+  }
+
+  if (w.availableMin === 0 && d.activities.length === 0 && (d.isFirst || d.isLast)) {
+    warnings.push(d.isFirst ? "Nothing realistic fits on the arrival day with this flight time." : "Nothing realistic fits on the departure day with this flight time.");
+  }
+  const mealNote =
+    d.mealPlanName === null ? null : d.outsideKm > 0 ? `${d.mealPlanName}; other meals outside the hotel (+${d.outsideKm} km)` : d.mealPlanName;
+
+  return {
+    date: d.date,
+    dayNumber: d.dayNumber,
+    title: d.isFirst ? `Arrival in ${d.locationName}` : d.isLast ? `Departure from ${d.locationName}` : d.move ? `${d.move.fromName} to ${d.locationName}` : d.locationName,
+    location: d.locationName,
+    timeline,
+    mealPlanName: d.mealPlanName,
+    mealNote,
+    agentNote: d.agentNote?.trim() || null,
+    vehicle: d.vehicle,
+    guide: d.guide,
+    totalKm: Math.round(((d.move?.km ?? 0) + (d.isFirst ? (d.arrivalKm ?? 0) : 0) + (d.isLast ? (d.departureKm ?? 0) : 0) + d.outsideKm + d.extraKm) * 10) / 10,
+    windowMinutes: w.availableMin,
+    usedMinutes: used - w.driveMin - w.lunchMin,
+    fits: notFitting.length === 0,
+    notFitting,
+    warnings,
+  };
+}
+
+function toHours(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+}

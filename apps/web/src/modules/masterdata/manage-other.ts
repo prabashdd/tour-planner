@@ -284,7 +284,9 @@ export async function listPackages(db: DbOrTx = getDb()) {
 const promotionSchema = z
   .object({
     name: text(120),
-    type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"], { error: "Choose a type" }),
+    type: z.enum(["PERCENTAGE", "FIXED_AMOUNT", "COMPLIMENTARY"], { error: "Choose a type" }),
+    /** For a complimentary offer: what the guest gets (shown on the quotation). */
+    description: z.string().trim().max(300, "At most 300 characters").nullish().transform((v) => (v ? v : null)),
     validFrom: date,
     validTo: date,
     minGroupSize: z.number().int().min(1, "At least 1").max(500).nullable(),
@@ -299,8 +301,11 @@ export type PromotionInput = z.input<typeof promotionSchema>;
 
 export async function savePromotion(actor: string, id: number | null, input: PromotionInput): Promise<{ id: number }> {
   const v = check(promotionSchema, input);
+  if (v.type === "COMPLIMENTARY" && !v.description) throw new DomainError("invalid", "Say what the guest receives.", { description: "Required for a complimentary offer" });
   let valueCents: number | null = null;
-  if (v.value !== "") {
+  if (v.type === "COMPLIMENTARY") {
+    valueCents = null;
+  } else if (v.value !== "") {
     try {
       valueCents = parseUsd(v.value.replace(/,/g, "").replace(/%$/, ""));
     } catch {
@@ -312,7 +317,7 @@ export async function savePromotion(actor: string, id: number | null, input: Pro
     throw new DomainError("invalid", "Enter the value of the promotion.", { value: "Required" });
   }
   return getDb().transaction(async (tx) => {
-    const base = { name: v.name, type: v.type, validFrom: v.validFrom, validTo: v.validTo, minGroupSize: v.minGroupSize, destinationId: v.destinationId, seasonId: v.seasonId, active: v.active };
+    const base = { name: v.name, type: v.type, description: v.type === "COMPLIMENTARY" ? v.description : null, validFrom: v.validFrom, validTo: v.validTo, minGroupSize: v.minGroupSize, destinationId: v.destinationId, seasonId: v.seasonId, active: v.active };
     let promotionId = id;
     if (id === null) {
       const [row] = await tx.insert(t.promotion).values({ ...base, source: "MANUAL" }).returning({ id: t.promotion.id });

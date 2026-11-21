@@ -71,6 +71,12 @@ export type StayPricingInput = {
   propertyChildRules: readonly PropertyChildRule[];
   stayRules: readonly StayRule[];
   babyCot: string | null;
+  /** Length of the whole stay when `nights` is only part of it (one meal-plan run); minimum-stay rules are checked against it. */
+  stayLength?: number;
+  /** Optional extra beds the Agent adds on top of what the child rule needs (FR-3.7): Single or Double rooms only. */
+  extraBedsRequested?: number;
+  /** False for the later runs of a stay split by meal plan, so stay-wide charges are made once. Default true. */
+  chargeStayLevel?: boolean;
 };
 
 export type PriceLine = {
@@ -282,6 +288,29 @@ export function priceStay(input: StayPricingInput): StayPrice {
     }
   }
 
+  // ---- extra beds asked for by the Agent (FR-3.7)
+  const requested = input.extraBedsRequested ?? 0;
+  if (requested > 0) {
+    if (occupancy === "TPL" || occupancy === "UNIT") {
+      return fail("Extra beds can only be added to Single or Double rooms.");
+    }
+    if (room.maxExtraBeds !== null && extraBedsUsed + requested > room.maxExtraBeds) {
+      return fail(room.maxExtraBeds === 0 ? `${room.name} does not allow extra beds.` : `${room.name} allows at most ${room.maxExtraBeds} extra bed(s).`);
+    }
+    if (extraBed) {
+      lines.push({
+        kind: "EXTRA_BED",
+        label: `${extraBed.label ?? "Extra bed"} (requested)`,
+        quantity: requested * nights.length,
+        unitCents: extraBed.cents,
+        totalCents: extraBed.cents * requested * nights.length,
+      });
+    } else {
+      warnings.push("An extra bed was asked for but the contract lists no extra-bed price.");
+    }
+    if (input.chargeStayLevel !== false) explain.push(`${requested} extra bed(s) added at the Agent's request.`);
+  }
+
   // ---- infants and the baby cot
   if (input.infants > 0) {
     explain.push(`${input.infants} infant(s) under 2 stay free of charge in the parents' bed.`);
@@ -307,6 +336,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
     if (!s.compulsory) continue;
     if (s.appliesOn && !nights.includes(s.appliesOn)) continue;
     if (s.unit === "PER_PERSON") {
+      if (!s.appliesOn && input.chargeStayLevel === false) continue; // already charged on the first run
       const people = input.adults + input.childAges.length;
       lines.push({ kind: "SUPPLEMENT", label: s.label ?? s.kind, quantity: people, unitCents: s.cents, totalCents: s.cents * people, note: "Compulsory" });
     } else {
@@ -317,7 +347,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
   // ---- contract conditions
   for (const rule of input.stayRules) {
     const overlaps = nights.some((n) => n >= rule.validFrom && n <= rule.validTo);
-    if (overlaps && nights.length < rule.minNights) {
+    if (overlaps && (input.stayLength ?? nights.length) < rule.minNights) {
       restrictions.push(rule.note ?? `Minimum ${rule.minNights} nights from ${rule.validFrom} to ${rule.validTo}.`);
     }
   }

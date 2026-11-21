@@ -33,6 +33,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { label: "Companies", href: "/admin/companies", icon: "building", anyOf: [PERMISSIONS.COMPANIES_MANAGE] },
   { label: "Master data", href: "/admin/master-data", icon: "database", anyOf: [PERMISSIONS.MASTERDATA_READ] },
   { label: "Settings", href: "/admin/settings", icon: "settings", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
+  { label: "Review policy", href: "/admin/review-policy", icon: "file", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
   { label: "Dev mailbox", href: "/admin/dev-mailbox", icon: "mail", anyOf: [PERMISSIONS.SETTINGS_MANAGE], localOnly: true },
 ];
 

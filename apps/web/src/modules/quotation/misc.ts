@@ -1,0 +1,131 @@
+/**
+ * Costs the Manager adds while reviewing (FR-18) and the National Guide's accommodation (FR-6.6, FR-6.7).
+ * They are lines of their own, never merged with the Agent's transport expenses or guest charges.
+ */
+import { and, eq } from "drizzle-orm";
+import type { SessionUser } from "@/modules/identity";
+import { getNationality, guideAccommodationRate, listMiscCostTypes, miscCostRate, toUsdCents } from "@/modules/masterdata/server";
+import { DomainError, parseUsd } from "@/modules/shared";
+import { audit, getDb, type Tx } from "@/modules/shared/server";
+import { canAddMisc, canView, forbidden, notFound } from "./access";
+import { loadFacts } from "./facts";
+import { planSchema, tripDates } from "./plan";
+import { priceAndCorrect, recordEvent } from "./service";
+import { quotation, quotationMiscCost } from "./schema";
+
+type Row = typeof quotation.$inferSelect;
+
+async function load(tx: Tx, actor: SessionUser, id: number): Promise<Row> {
+  const [row] = await tx.select().from(quotation).where(eq(quotation.id, id)).for("update").limit(1);
+  if (!row || !canView(actor, row)) throw notFound();
+  if (!canAddMisc(actor, row)) throw forbidden();
+  return row;
+}
+
+/** Keep the stored price in step after a cost is added or removed. */
+async function reprice(tx: Tx, row: Row) {
+  const misc = await tx.select().from(quotationMiscCost).where(eq(quotationMiscCost.quotationId, row.id));
+  const rows = misc.map((r) => ({ id: r.id, kind: r.kind as "MISC" | "GUIDE_ACCOMMODATION", label: r.label, quantity: Number(r.quantity), unitCents: r.unitCents, rateSource: r.rateSource as "CONFIGURED" | "MANUAL", note: r.note }));
+  const { priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), rows);
+  await tx.update(quotation).set({ priced, totalCents: priced.totalCents, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, row.id));
+}
+
+const parseQuantity = (v: number): number => {
+  if (!Number.isFinite(v) || v <= 0 || v > 1000) throw new DomainError("invalid", "Enter a quantity above zero.", { quantity: "Above zero" });
+  return Math.round(v * 100) / 100;
+};
+
+/** FR-18.1 to FR-18.3: add a configured miscellaneous cost (the rate by nationality for sightseeing fees) or type the amount where no rate is configured. */
+export async function addMiscCost(
+  actor: SessionUser,
+  quotationId: number,
+  input: { miscTypeId: number; quantity: number; amountUsd: string; note: string },
+): Promise<void> {
+  const quantity = parseQuantity(input.quantity);
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    const type = (await listMiscCostTypes(tx)).find((t) => t.id === input.miscTypeId);
+    if (!type) throw new DomainError("invalid", "Choose the kind of cost.", { miscTypeId: "Choose one" });
+    const nationality = plan.nationality ? await getNationality(plan.nationality, tx) : null;
+    const feeClass = nationality?.feeClass ?? "FOREIGN";
+    const at = plan.startDate ?? new Date().toISOString().slice(0, 10);
+    const rate = await miscCostRate(type.id, type.byNationality ? feeClass : "FOREIGN", at, tx);
+    let unit: number;
+    let source: "CONFIGURED" | "MANUAL";
+    const typed = input.amountUsd.trim();
+    if (typed !== "") {
+      try {
+        unit = parseUsd(typed);
+      } catch {
+        throw new DomainError("invalid", "Enter an amount such as 12.50.", { amountUsd: "Enter an amount such as 12.50" });
+      }
+      if (unit <= 0) throw new DomainError("invalid", "The amount must be above zero.", { amountUsd: "Above zero" });
+      source = "MANUAL";
+    } else if (rate) {
+      unit = await toUsdCents(rate, tx);
+      source = "CONFIGURED";
+    } else {
+      throw new DomainError("no_rate", `No rate is configured for ${type.name}. Enter the amount.`, { amountUsd: "No configured rate: enter the amount" });
+    }
+    const label = type.byNationality && nationality ? `${type.name} (${nationality.name} rate)` : type.name;
+    const [added] = await tx
+      .insert(quotationMiscCost)
+      .values({ quotationId, kind: "MISC", miscTypeId: type.id, label, quantity: String(quantity), unitCents: unit, rateSource: source, note: input.note.trim().slice(0, 300) || null, addedBy: actor.id })
+      .returning({ id: quotationMiscCost.id });
+    await recordEvent(tx, quotationId, actor.id, "MISC_ADDED", label, { id: added!.id, unitCents: unit, quantity });
+    await audit(tx, { actor: actor.id, action: "quotation.misc_cost_added", subjectType: "quotation", subjectId: String(quotationId), detail: { label, unitCents: unit, quantity, source } });
+    await reprice(tx, row);
+  });
+}
+
+/** FR-6.6: the Manager adds the National Guide's accommodation as its own line, at the configured rate per night for the destination. */
+export async function addGuideAccommodation(actor: SessionUser, quotationId: number, input: { destinationId: number; nights: number; amountUsd: string }): Promise<void> {
+  const nights = parseQuantity(input.nights);
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    const facts = await loadFacts(plan, tx);
+    if (facts.transport.guideType !== "NATIONAL") throw new DomainError("not_national", "Guide accommodation is added only where a National Guide is selected.");
+    const segment = plan.destinations.find((d) => d.destinationId === input.destinationId);
+    if (!segment) throw new DomainError("invalid", "Choose one of the trip's destinations.", { destinationId: "Choose one" });
+    const name = facts.destinationNames[input.destinationId] ?? "destination";
+    const at = tripDates(plan)[0] ?? new Date().toISOString().slice(0, 10);
+    let unit: number;
+    let source: "CONFIGURED" | "MANUAL";
+    const typed = input.amountUsd.trim();
+    if (typed !== "") {
+      try {
+        unit = parseUsd(typed);
+      } catch {
+        throw new DomainError("invalid", "Enter an amount such as 25.00.", { amountUsd: "Enter an amount such as 25.00" });
+      }
+      if (unit <= 0) throw new DomainError("invalid", "The amount must be above zero.", { amountUsd: "Above zero" });
+      source = "MANUAL";
+    } else {
+      const rate = await guideAccommodationRate(input.destinationId, at, tx);
+      if (!rate) throw new DomainError("no_rate", `No guide accommodation rate is configured for ${name}. Enter the amount per night.`, { amountUsd: "No configured rate: enter the amount per night" });
+      unit = await toUsdCents(rate, tx);
+      source = "CONFIGURED";
+    }
+    const label = `National Guide accommodation: ${name}, ${nights} night${nights === 1 ? "" : "s"}`;
+    const [added] = await tx
+      .insert(quotationMiscCost)
+      .values({ quotationId, kind: "GUIDE_ACCOMMODATION", label, quantity: String(nights), unitCents: unit, rateSource: source, addedBy: actor.id })
+      .returning({ id: quotationMiscCost.id });
+    await recordEvent(tx, quotationId, actor.id, "MISC_ADDED", label, { id: added!.id, unitCents: unit, nights });
+    await audit(tx, { actor: actor.id, action: "quotation.guide_accommodation_added", subjectType: "quotation", subjectId: String(quotationId), detail: { label, unitCents: unit, nights, source } });
+    await reprice(tx, row);
+  });
+}
+
+export async function removeMiscCost(actor: SessionUser, quotationId: number, costId: number): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const removed = await tx.delete(quotationMiscCost).where(and(eq(quotationMiscCost.id, costId), eq(quotationMiscCost.quotationId, quotationId))).returning({ label: quotationMiscCost.label });
+    if (!removed.length) throw notFound();
+    await recordEvent(tx, quotationId, actor.id, "MISC_REMOVED", removed[0]!.label);
+    await reprice(tx, row);
+  });
+}
+

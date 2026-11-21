@@ -25,6 +25,7 @@ export {
   getUser,
   listManagers,
   listUsers,
+  namesForQuotations,
   sendPasswordResetLink,
   setUserActive,
   updateOwnProfile,

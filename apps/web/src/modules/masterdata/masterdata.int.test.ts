@@ -9,6 +9,7 @@ import {
   distanceKm,
   findRate,
   guideAccommodationRate,
+  listVehicleChoices,
   priceAttraction,
   priceRoom,
   restaurantsOpen,
@@ -176,6 +177,18 @@ describe("vehicles and distances", () => {
     expect((await vehicleFor(10))).toMatchObject({ name: "Mini Coach", guideRule: "NATIONAL_COMPULSORY" });
     expect(await vehicleFor(40)).toBeNull();
     expect((await fails(vehicleFor(0))).code).toBe("invalid_seats");
+  });
+
+  it("suggests the 33-seat bus only up to 24, but still lets it be assigned up to 33 (FRS 4.1)", async () => {
+    await w.db.insert(t.vehicleType).values([
+      { name: "Bus (33-seat)", minCapacity: 19, maxCapacity: 33, suggestMaxCapacity: 24, guideRule: "NATIONAL_COMPULSORY", sort: 4 },
+      { name: "Bus (41-seat)", minCapacity: 34, maxCapacity: 41, guideRule: "NATIONAL_COMPULSORY", sort: 5 },
+    ]);
+    expect((await vehicleFor(24))?.name).toBe("Bus (33-seat)");
+    expect((await vehicleFor(25))?.name).toBe("Bus (41-seat)");
+    const all = await listVehicleChoices();
+    expect(all.find((v) => v.name === "Bus (33-seat)")).toMatchObject({ maxCapacity: 33, suggestMaxCapacity: 24 });
+    expect(all.find((v) => v.name === "Car")).toMatchObject({ maxCapacity: 2, suggestMaxCapacity: 2 });
   });
 
   it("prefers hand-entered road distances, works both ways and ignores suspect rows", async () => {

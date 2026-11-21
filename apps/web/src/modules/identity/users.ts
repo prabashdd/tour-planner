@@ -361,6 +361,25 @@ export async function userDisplayNames(actor: SessionUser, ids: readonly string[
   return new Map(rows.map((r) => [r.id, `${r.first} ${r.last}`.trim()]));
 }
 
+/**
+ * Names for user ids, for people who work with quotations: Head Office, Managers, and Agents (themselves only).
+ * Unlike userDisplayNames this does not need the user-management permission.
+ */
+export async function namesForQuotations(actor: SessionUser, ids: readonly string[], options: { authorizedByQuotation?: boolean } = {}): Promise<Map<string, string>> {
+  // The quotation module passes authorizedByQuotation only for the people named on a quotation the actor may already see
+  // (its Agent, Manager and the users who acted on it), so an Agent sees who commented on their own quotation.
+  const broad =
+    options.authorizedByQuotation ||
+    hasPermission(actor, PERMISSIONS.USERS_MANAGE) ||
+    hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) ||
+    hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM) ||
+    hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW);
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id) && (broad || id === actor.id)))];
+  if (unique.length === 0) return new Map();
+  const rows = await getDb().select({ id: users.id, first: users.firstName, last: users.lastName }).from(users).where(inArray(users.id, unique));
+  return new Map(rows.map((r) => [r.id, `${r.first} ${r.last}`.trim()]));
+}
+
 /** The signed-in user's own editable details (the phone number is not kept on the session). */
 export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: string; lastName: string; email: string; phone: string }> {
   const row = await loadUser(getDb(), actor.id);

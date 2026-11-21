@@ -54,12 +54,13 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
               action={saveVehicleTypeAction}
               hidden={type ? { id: type.id } : {}}
               cancelHref={BASE}
-              values={type ? { name: type.name, minCapacity: type.minCapacity, maxCapacity: type.maxCapacity, guideRule: type.guideRule } : { guideRule: "OPTIONAL" }}
+              values={type ? { name: type.name, minCapacity: type.minCapacity, maxCapacity: type.maxCapacity, suggestMaxCapacity: type.suggestMaxCapacity, guideRule: type.guideRule } : { guideRule: "OPTIONAL" }}
               fields={[
                 { kind: "text", name: "name", label: "Name", required: true },
                 { kind: "select", name: "guideRule", label: "Guide", options: [{ value: "OPTIONAL", label: "Optional" }, { value: "NATIONAL_COMPULSORY", label: "National Guide compulsory" }] },
                 { kind: "number", name: "minCapacity", label: "Smallest group (seats)", required: true, inputMode: "numeric" },
                 { kind: "number", name: "maxCapacity", label: "Largest group (seats)", required: true, inputMode: "numeric" },
+                { kind: "number", name: "suggestMaxCapacity", label: "Suggest up to (seats)", hint: "Blank = the largest group. The 33-seat bus is suggested up to 24 because luggage takes room", inputMode: "numeric" },
               ]}
             />
           </Card>
@@ -91,6 +92,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
                   <td className={TD}>{t.name}</td>
                   <td className={TD}>
                     {t.minCapacity} to {t.maxCapacity}
+                    {t.suggestMaxCapacity ? ` (suggested up to ${t.suggestMaxCapacity})` : ""}
                   </td>
                   <td className={TD}>{t.guideRule === "OPTIONAL" ? "Optional" : "National Guide compulsory"}</td>
                   {canWrite ? (

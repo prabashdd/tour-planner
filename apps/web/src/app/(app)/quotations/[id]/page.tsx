@@ -1,0 +1,186 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { StatusBadge } from "@/components/status-badge";
+import { buttonClass } from "@/components/ui/button";
+import { Alert, Card, PageHeader } from "@/components/ui/layout";
+import { SubmitButton } from "@/components/ui/submit-button";
+import { getNationality, listMiscCostTypes } from "@/modules/masterdata/server";
+import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
+import { promotionOptions } from "@/modules/quotation/server";
+import { KeyValue } from "../../admin/master-data/ui";
+import { copyQuotationAction } from "../actions";
+import { loadQuotation, one, parseId } from "../_lib/load";
+import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/quote-view";
+import { IssueList, Stepper } from "../_components/wizard-chrome";
+import { AgentActions, PricingPanel, ReviewPanel } from "../_components/workflow-panel";
+
+export const metadata: Metadata = { title: "Quotation" };
+
+const EVENT_LABEL: Record<string, string> = {
+  CREATED: "Started",
+  SUBMITTED: "Submitted for review",
+  RETURNED: "Returned to the Agent",
+  APPROVED: "Approved and finalized",
+  FINALIZED: "Finalized",
+  WITHDRAWN: "Taken back by the Agent",
+  CANCELLED: "Cancelled",
+  COPIED: "Started as a copy",
+  MISC_ADDED: "Cost added by the Manager",
+  MISC_REMOVED: "Cost removed by the Manager",
+};
+
+export default async function QuotationPage({ params, searchParams }: PageProps<"/quotations/[id]">) {
+  const id = parseId((await params).id);
+  const sp = await searchParams;
+  const { actor, quotation: q } = await loadQuotation(id);
+  const { plan, priced } = q;
+  const nationality = plan.nationality ? await getNationality(plan.nationality) : null;
+  const promotions = q.can.edit ? await promotionOptions(actor, id) : [];
+  const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
+  const errors = priced.issues.filter((i) => i.severity === "error");
+  const showIssues = (q.can.edit || q.can.review) && priced.issues.length > 0;
+  const guideLabel = priced.summary.guideType ?? (plan.transport.guideType ? GUIDE_TYPE_LABEL[plan.transport.guideType] : null);
+
+  return (
+    <>
+      <PageHeader
+        title={q.reference}
+        description={`${q.clientName || "No client name yet"} · ${plan.startDate ? `${shortDate(plan.startDate)} to ${plan.endDate ? shortDate(plan.endDate) : "?"}` : "dates not set"}`}
+        actions={
+          <>
+            <StatusBadge status={badgeFor(q.shownStatus)} label={STATUS_LABEL[q.shownStatus]} />
+            {q.can.edit ? (
+              <Link href={`/quotations/${id}/plan/trip`} className={buttonClass("secondary")}>
+                Edit the plan
+              </Link>
+            ) : null}
+            <Link href={`/print/quotations/${id}`} target="_blank" className={buttonClass("secondary")}>
+              Print or save as PDF
+            </Link>
+          </>
+        }
+      />
+      <p className="-mt-3 mb-6 text-sm">
+        <Link href="/quotations" className="font-semibold text-link hover:text-link-hover">
+          ← All quotations
+        </Link>
+      </p>
+
+      {q.can.edit ? <Stepper id={id} current={7} tripType={plan.tripType} reached={q.step} issues={priced.issues} editable /> : null}
+
+      <div className="flex max-w-6xl flex-col gap-6">
+        {one(sp.saved) ? <Alert tone="success">Saved.</Alert> : null}
+        {q.status === "DRAFT" && q.lastComment ? (
+          <Alert tone="info">
+            <strong>{q.managerName ?? "Your Manager"} returned this quotation with a comment:</strong> {q.lastComment}
+          </Alert>
+        ) : null}
+        {q.status === "SUBMITTED" ? (
+          <Alert tone="info">
+            Submitted for review{q.managerName ? ` to ${q.managerName}` : " to Head Office"}. The itinerary and price cannot be changed while it is being reviewed.
+          </Alert>
+        ) : null}
+        {q.shownStatus === "FINALIZED" ? (
+          <Alert tone="success">
+            Finalized{q.finalizedAt ? ` on ${q.finalizedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}. The itinerary and price are locked as presented to the client.
+            {q.validUntil ? ` Valid until ${shortDate(q.validUntil)}.` : ""}
+          </Alert>
+        ) : null}
+        {q.shownStatus === "EXPIRED" ? <Alert tone="error">This quotation was valid until {q.validUntil ? shortDate(q.validUntil) : "a date that has passed"} and has expired. Copy it into a new Draft to quote again at today&apos;s prices.</Alert> : null}
+        {q.status === "CANCELLED" ? <Alert tone="error">This quotation was cancelled.</Alert> : null}
+
+        {showIssues ? (
+          <Card title={errors.length ? "To fix before this can be sent" : "Worth a look"}>
+            <IssueList issues={priced.issues} id={id} />
+          </Card>
+        ) : null}
+
+        <Card title="The trip">
+          <KeyValue
+            items={[
+              ["Trip type", TRIP_TYPE_LABEL[plan.tripType]],
+              ["Nationality", nationality?.name ?? null],
+              ["Dates", plan.startDate && plan.endDate ? `${shortDate(plan.startDate)} to ${shortDate(plan.endDate)} (${priced.summary.nights ?? "?"} nights)` : null],
+              ["Season", priced.summary.season],
+              ["Guests", `${plan.adults} adult${plan.adults === 1 ? "" : "s"}${plan.kidAges.length ? `, ${plan.kidAges.length} kid${plan.kidAges.length === 1 ? "" : "s"} (${plan.kidAges.join(", ")})` : ""}${plan.infants ? `, ${plan.infants} infant${plan.infants === 1 ? "" : "s"}` : ""}`],
+              [
+                "Flights",
+                [
+                  plan.arrival.time ? `Arrives ${plan.arrival.time}${plan.arrival.flight ? ` (${plan.arrival.flight})` : ""}` : null,
+                plan.departure.time ? `Departs ${plan.departure.time}${plan.departure.flight ? ` (${plan.departure.flight})` : ""}` : null,
+                ]
+                  .filter(Boolean)
+                  .join("; ") || null,
+              ],
+              ["Vehicle", priced.summary.vehicle ? `${priced.summary.vehicle} (${priced.summary.seats} seats needed)` : null],
+              ["Guide", guideLabel],
+              ["Distance", priced.summary.totalKm ? `${priced.summary.totalKm} km` : null],
+              ["Agent", q.agentName],
+              ["Manager", q.managerName],
+              ["Notes", plan.notes],
+            ]}
+          />
+        </Card>
+
+        {q.can.edit ? <PricingPanel quotation={q} promotions={promotions} /> : null}
+
+        <section aria-labelledby="quote-heading" className="flex flex-col gap-3">
+          <h2 id="quote-heading" className="text-lg font-extrabold">
+            Quotation
+          </h2>
+          <QuoteTable priced={priced} showMargin />
+          <div className="rounded-lg border border-line bg-surface p-4 text-sm">
+            <KeyValue
+              items={[
+                ["Currency", "US dollars (USD)"],
+                ["Validity", q.validUntil ? `Until ${shortDate(q.validUntil)}` : `${q.validityDays} days from the day it is finalized`],
+                ["Payment terms", q.paymentTerms || "Not set yet (Settings > Quotations)"],
+                ["Exchange rate used for rupee prices", `Rs ${priced.usdToLkr} per US dollar`],
+              ]}
+            />
+          </div>
+        </section>
+
+        {q.can.addMisc || q.can.review ? (
+          <ReviewPanel
+            quotation={q}
+            miscTypes={miscTypes}
+            destinations={plan.destinations.map((d, i) => ({ id: d.destinationId, name: priced.stays.find((s) => s.position === i)?.destination ?? `Destination ${i + 1}`, nights: d.nights }))}
+          />
+        ) : null}
+
+        <AgentActions quotation={q} />
+
+        {priced.stays.length ? (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lg font-extrabold">Hotels, terms and child rules</h2>
+            <StayNotes priced={priced} />
+          </section>
+        ) : null}
+
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-extrabold">Itinerary</h2>
+          <ItineraryView days={q.itinerary} />
+        </section>
+
+        <Card title="History">
+          <ol className="flex flex-col gap-2 text-sm">
+            {q.events.map((e) => (
+              <li key={e.id}>
+                <span className="font-semibold">{EVENT_LABEL[e.kind] ?? e.kind}</span> by {e.actorName}{" "}
+                <span className="text-muted">{e.at.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>
+                {e.comment ? <span className="block text-muted">{e.comment}</span> : null}
+              </li>
+            ))}
+          </ol>
+          {q.can.duplicate ? (
+            <form action={copyQuotationAction} className="mt-4">
+              <input type="hidden" name="quotationId" value={q.id} />
+              <SubmitButton variant="secondary">Copy into a new Draft</SubmitButton>
+            </form>
+          ) : null}
+        </Card>
+      </div>
+    </>
+  );
+}

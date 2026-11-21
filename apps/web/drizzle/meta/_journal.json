@@ -29,6 +29,13 @@
       "when": 1795237708159,
       "tag": "0003_masterdata",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795241824076,
+      "tag": "0004_quotation",
+      "breakpoints": true
     }
   ]
 }
