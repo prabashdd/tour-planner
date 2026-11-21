@@ -261,7 +261,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
       ) : null}
 
       <section aria-labelledby="entrance">
-        <SectionTitle title="Entrance fees" hint="Per person. Type rupees (divided by the line's rate, or the sheet's) or dollars." />
+        <SectionTitle title="Entrance fees" hint="Per person. Places from Step 6 come in by themselves (change them there); type your own in rupees (divided by the line's rate, or the sheet's) or dollars." />
         <div className="overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="w-full min-w-[40rem] border-collapse" id="entrance">
             <thead>
@@ -277,6 +277,22 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
             <tbody>
               {sheet.entrance.map((e, i) => (
                 <tr key={i} className="border-t border-divider">
+                  {e.fromPlan ? (
+                    <>
+                      <td className={TD}>
+                        <span className="text-sm font-semibold">{e.label}</span>
+                        <span className="ml-2 rounded-full bg-brand-tint px-2 py-0.5 text-xs font-semibold text-brand-ink">From the plan</span>
+                      </td>
+                      <td className={`${TD} text-right text-sm tabular-nums`}>{n2(e.amount)}</td>
+                      <td className={`${TD} text-sm text-muted`}>Dollars</td>
+                      <td className={TD} />
+                      <td className={TD}>
+                        <Calc>{n2(result.entrance.lines[i]?.usd ?? 0)}</Calc>
+                      </td>
+                      <td className={TD} />
+                    </>
+                  ) : (
+                    <>
                   <td className={TD}>
                     <TextInput label={`Attraction, line ${i + 1}`} value={e.label} placeholder="Attraction" disabled={!editable} onChange={(v) => update((s) => void (s.entrance[i]!.label = v))} />
                   </td>
@@ -302,6 +318,8 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
                       </button>
                     ) : null}
                   </td>
+                    </>
+                  )}
                 </tr>
               ))}
               {!sheet.entrance.length ? (
@@ -335,7 +353,7 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
         </div>
         {editable ? (
           <div className="mt-3 flex flex-wrap items-end gap-3">
-            <Button variant="secondary" disabled={sheet.entrance.length >= SHEET_LIMITS.entrance} onClick={() => update((s) => void s.entrance.push({ label: "", amount: 0, currency: "LKR", rate: null, attractionId: null }))} className="h-9 px-3">
+            <Button variant="secondary" disabled={sheet.entrance.length >= SHEET_LIMITS.entrance} onClick={() => update((s) => void s.entrance.push({ label: "", amount: 0, currency: "LKR", rate: null, attractionId: null, fromPlan: null }))} className="h-9 px-3">
               Add a line
             </Button>
             <AttractionPicker lookups={lookups} nationality={nationality} date={date} persons={persons} onAdd={(line) => update((s) => void s.entrance.push(line))} />

@@ -47,7 +47,19 @@ const ATTRACTION_NAME_FIXES: Record<number, string> = {
   99: "Kandy City Tour",
 };
 
-const MEAL_PLAN_ORDER =["RO", "BB", "HB", "FB", "AI", "BO", "LC", "DO"];
+/** Places the old system holds twice under two spellings, by old id: the duplicate (key) is folded into the one kept (value). */
+const DESTINATION_MERGES: Record<number, number> = {
+  152: 153, // Benthota into Bentota
+  221: 220, // Nuwaraeliya into Nuwara Eliya
+  355: 151, // Belihuloya into Belihulouya (kept, and renamed below)
+  358: 227, // Pottuvil into Potuvil (kept, and renamed below)
+};
+const DESTINATION_NAME_FIXES: Record<number, string> = { 151: "Belihuloya", 227: "Pottuvil" };
+
+/** Old attractions that repeat another one under the same name and fees (24 = 26, 85 = 97): imported switched off. */
+const ATTRACTIONS_SWITCHED_OFF = new Set([24, 85]);
+
+const MEAL_PLAN_ORDER = ["RO", "BB", "HB", "FB", "AI", "BO", "LC", "DO"];
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -77,19 +89,25 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   // ---- destinations
   const allDest = await read("select id, name, region, country from destination order by id");
   // Mileage adjustments typed in as destinations ("Add 100Km") are not places: skipped, with their distance rows.
-  const destRows = allDest.filter((r) => classifyDestination(String(r.name)) !== "MILEAGE");
-  report.destinationsSkippedMileage = allDest.length - destRows.length;
+  const placeRows = allDest.filter((r) => classifyDestination(String(r.name)) !== "MILEAGE");
+  report.destinationsSkippedMileage = allDest.length - placeRows.length;
+  // A place typed twice under two spellings is one place: the second spelling is not imported, its rows go to the first.
+  const destRows = placeRows.filter((r) => !(num(r.id)! in DESTINATION_MERGES));
   const destMap = new Map<number, number>();
   for (const part of chunks(destRows, 200)) {
     const saved = await tx
       .insert(t.destination)
-      .values(part.map((r) => ({ legacyId: num(r.id)!, name: String(r.name), region: str(r.region), country: str(r.country) ?? "Sri Lanka", active: classifyDestination(String(r.name)) === "PLACE" })))
+      .values(part.map((r) => ({ legacyId: num(r.id)!, name: DESTINATION_NAME_FIXES[num(r.id)!] ?? String(r.name), region: str(r.region), country: str(r.country) ?? "Sri Lanka", active: classifyDestination(String(r.name)) === "PLACE" })))
       .onConflictDoUpdate({
         target: t.destination.legacyId,
         set: { legacyId: sql`excluded.legacy_id` },
       })
       .returning({ id: t.destination.id, legacyId: t.destination.legacyId });
     for (const s of saved) destMap.set(s.legacyId!, s.id);
+  }
+  for (const [duplicate, kept] of Object.entries(DESTINATION_MERGES)) {
+    const keptId = destMap.get(kept);
+    if (keptId) destMap.set(Number(duplicate), keptId);
   }
   report.destinations = destRows.length;
 
@@ -255,6 +273,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       jeepCapacity: num(r.jeep_capacity),
       fixedGroupSize: num(r.fixed_group_size),
       tukTuk: tuk.has(num(r.id)!),
+      active: !ATTRACTIONS_SWITCHED_OFF.has(num(r.id)!),
       source: "LEGACY" as const,
     };
     await tx.insert(t.attraction).values({ legacyId: num(r.id)!, ...values }).onConflictDoUpdate({ target: t.attraction.legacyId, set: { legacyId: num(r.id)! } });

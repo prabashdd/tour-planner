@@ -8,7 +8,7 @@ import type { ItineraryDay } from "./engine/itinerary";
 import type { Issue, PricedQuotation } from "./engine/types";
 import { addDaysIso, type Plan } from "./plan";
 import type { quotation } from "./schema";
-import { sheetSchema, type Sheet } from "./sheet";
+import { SHEET_LIMITS, sheetSchema, type EntranceLine, type Sheet } from "./sheet";
 
 /** The sheet a quotation is priced on, if the Manager's costing sheet is what prices it. */
 export function pricingSheet(row: Pick<typeof quotation.$inferSelect, "pricingBasis" | "costing">): Sheet | null {
@@ -42,7 +42,33 @@ function itineraryFromSheet(plan: Plan, sheet: Sheet, vehicle: string | null): I
   }));
 }
 
-export function priceFromSheet(built: PricedQuotation, plan: Plan, sheet: Sheet): PricedQuotation {
+/**
+ * The places the Agent added in Step 6 (and their Tuk Tuk fares), as entrance lines per paying guest in dollars, with the guest
+ * entry tax where it applies. The guide's own fee is left out: the sheet has the tour leader's share for that.
+ */
+export function planEntranceLines(planned: PricedQuotation, plan: Pick<Plan, "adults" | "kidAges">): EntranceLine[] {
+  const persons = Math.max(1, payingGuests(plan));
+  const tax = planned.taxPercent;
+  return planned.lines
+    .filter((l) => l.section === "ACTIVITIES" || l.section === "TUK_TUK")
+    .map((l) => ({
+      label: l.label.slice(0, 120),
+      amount: Math.round((l.costCents / 100 / persons) * (l.taxable ? 1 + tax / 100 : 1) * 100) / 100,
+      currency: "USD" as const,
+      rate: null,
+      attractionId: null,
+      fromPlan: l.key,
+    }));
+}
+
+/** The sheet with its plan-owned entrance lines rebuilt from the plan's Step 6, ahead of the lines the Manager typed. */
+export function withPlanEntrance(sheet: Sheet, planned: PricedQuotation, plan: Pick<Plan, "adults" | "kidAges">): Sheet {
+  const typed = sheet.entrance.filter((e) => !e.fromPlan);
+  return { ...sheet, entrance: [...planEntranceLines(planned, plan), ...typed].slice(0, SHEET_LIMITS.entrance) };
+}
+
+export function priceFromSheet(built: PricedQuotation, plan: Plan, sheetAsSaved: Sheet): PricedQuotation {
+  const sheet = withPlanEntrance(sheetAsSaved, built, plan);
   const persons = payingGuests(plan);
   const options = { persons, transport: plan.tripType !== "ACCOMMODATION_ONLY", accommodation: plan.tripType !== "TRANSPORT_ONLY" };
   const result = computeSheet(sheet, options);

@@ -52,6 +52,10 @@ markup. Its formulas are mapped in `docs/costing-sheet-analysis.md`.
   contract's child rule, per child, for the party's children), a share of the meals and a share of the entrance fees (both settable,
   100% by default), with the same transport and other costs and the same markup. Adults and children are quoted on separate lines
   where they differ; a single supplement and a triple reduction are for adults only. Infants travel free.
+- **Step 6 places reach the sheet by themselves.** Each place (and Tuk Tuk fare) the plan holds becomes an entrance line tagged
+  `fromPlan`, in dollars per paying guest with the guest entry tax, rebuilt from the plan every time the sheet is priced or
+  opened. They show as read-only "From the plan" rows (change them in Step 6); the Manager's own lines stay. The guide's own
+  entry fee is not copied (the sheet has the tour leader's share for that).
 - Manager extra distance and other costs (migration 0005 tools) are not used while the sheet prices a quotation: kilometres and
   "others per person" are on the sheet itself.
 

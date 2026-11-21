@@ -125,8 +125,9 @@ export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: Manager
   }
   const built = buildQuotation(current, facts, additions);
   // A costing sheet, where the Manager uses one, replaces the price; the plan still supplies the itinerary and the trip checks.
-  if (sheet) return { plan: current, ...built, priced: priceFromSheet(built.priced, current, sheet), facts };
-  return { plan: current, ...built, facts };
+  // `planned` is always the plan's own price: the costing sheet reads the Agent's Step 6 places from it.
+  if (sheet) return { plan: current, ...built, planned: built.priced, priced: priceFromSheet(built.priced, current, sheet), facts };
+  return { plan: current, ...built, planned: built.priced, facts };
 }
 
 export function columnsFor(plan: Plan, priced: PricedQuotation) {

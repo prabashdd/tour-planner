@@ -5,6 +5,7 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import {
+  addActivity,
   approveQuotation,
   attractionFee,
   attractionList,
@@ -19,6 +20,7 @@ import {
   hotelRates,
   listQuotations,
   quotation,
+  removeActivity,
   returnToAgent,
   saveCostingSheet,
   saveDestinations,
@@ -303,10 +305,10 @@ describe("the review rule and the workflow", () => {
 });
 
 /** The Agent's plan: Kandy 2 nights then Sigiriya 2 nights, both hotels, a Car. */
-async function agentPlan(kidAges: number[] = []) {
-  const { id } = await createQuotation(agent.user);
-  await saveTrip(agent.user, id, { ...TRIP, kidAges });
-  await saveDestinations(agent.user, id, {
+async function agentPlan(kidAges: number[] = [], owner: { user: Parameters<typeof createQuotation>[0] } = agent) {
+  const { id } = await createQuotation(owner.user);
+  await saveTrip(owner.user, id, { ...TRIP, kidAges });
+  await saveDestinations(owner.user, id, {
     arrivalPointId: w.airport.id,
     departurePointId: w.airport.id,
     destinations: [
@@ -314,9 +316,9 @@ async function agentPlan(kidAges: number[] = []) {
       { destinationId: w.sigiriya.id, nights: 2 },
     ],
   });
-  await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
-  await chooseStay(agent.user, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
-  await savePricing(agent.user, id, { markupPercent: 10, promotionId: null });
+  await chooseStay(owner.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+  await chooseStay(owner.user, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+  await savePricing(owner.user, id, { markupPercent: 10, promotionId: null });
   return id;
 }
 
@@ -373,6 +375,30 @@ describe("reviewing an Agent's quotation in the sheet's layout", () => {
 });
 
 const db = () => getDb();
+
+describe("places from Step 6 on a sheet-priced quotation", () => {
+  it("come in as entrance lines the plan owns, follow later changes, and leave the Manager's own lines alone", async () => {
+    const id = await agentPlan([], manager); // a Manager plans on their own Draft
+    await setPricingBasis(manager.user, id, "SHEET");
+    const none = await getCostingSheet(manager.user, id);
+    expect(none.sheet.entrance).toEqual([]);
+
+    await addActivity(manager.user, id, { date: "2027-01-11", attractionId: w.temple.id, packageId: null, tukTuk: null });
+    const withTemple = await getCostingSheet(manager.user, id);
+    const planned = withTemple.sheet.entrance.filter((e) => e.fromPlan);
+    expect(planned).toHaveLength(1);
+    expect(planned[0]).toMatchObject({ label: expect.stringContaining("Temple of the Tooth"), currency: "USD", amount: 23.6 }); // 20.00 + 18%, per guest
+    expect(withTemple.priced.totalCents).toBeGreaterThan(none.priced.totalCents); // the fee reached the sheet's price
+
+    // A line the Manager types stays when the sheet is saved and the plan changes again.
+    await saveCostingSheet(manager.user, id, { ...withTemple.sheet, entrance: [...withTemple.sheet.entrance, { label: "Mask museum", amount: 5, currency: "USD" }] });
+    const act = (await getQuotation(manager.user, id)).plan.activities[0]!;
+    await removeActivity(manager.user, id, act.id);
+    const after = await getCostingSheet(manager.user, id);
+    expect(after.sheet.entrance.map((e) => e.label)).toEqual(["Mask museum"]);
+    expect(after.priced.totalCents).toBeLessThan(withTemple.priced.totalCents);
+  });
+});
 
 describe("a child on the plan", () => {
   it("gets the contract's child rate on every night, and the sheet quotes adults and the child apart", async () => {

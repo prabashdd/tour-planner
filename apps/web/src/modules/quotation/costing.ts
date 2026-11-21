@@ -169,19 +169,12 @@ export async function seedSheetFromPlan(db: DbOrTx, plan: Plan, priced: PricedQu
   const selected = chosen ? sheet.vehicles.find((v) => v.vehicleTypeId === chosen.vehicleTypeId) : sheet.vehicles[0];
   sheet.selectedVehicleId = plan.tripType === "ACCOMMODATION_ONLY" ? null : (selected?.id ?? null);
 
-  // Entrance fees (with the guest entry tax where it applies) and the rest, per person.
-  const taxPercent = Number(await getSetting("pricing.guest_entry_tax_percent", db));
-  const entrance: EntranceLine[] = [];
+  // The places from Step 6 are not copied: the sheet rebuilds them from the plan every time (withPlanEntrance), so a later
+  // change in Step 6 reaches the sheet. The rest (inclusions, Manager costs, the guide's fees) goes in "others", per person.
   let others = 0;
   for (const l of priced.lines) {
-    if (l.section === "ACTIVITIES" || l.section === "TUK_TUK") {
-      const usd = (l.costCents / 100 / persons) * (l.taxable ? 1 + taxPercent / 100 : 1);
-      entrance.push({ label: l.label.slice(0, 120), amount: Math.round(usd * 100) / 100, currency: "USD", rate: null, attractionId: null });
-    } else if (l.section === "INCLUSIONS" || l.section === "MISC" || l.section === "GUIDE") {
-      others += l.costCents / 100 / persons;
-    }
+    if (l.section === "INCLUSIONS" || l.section === "MISC" || l.section === "GUIDE") others += l.costCents / 100 / persons;
   }
-  sheet.entrance = entrance.slice(0, 40);
   sheet.othersPp = Math.round(others * 100) / 100;
   sheet.notes = "Built from the Agent's plan. The driver's trip expenses are covered by the daily rates here.";
   return sheetSchema.parse(sheet);
@@ -272,5 +265,5 @@ export async function attractionFee(actor: SessionUser, input: { attractionId: n
     const cents = await toUsdCents(l.total, db);
     usd += (cents / 100) * (l.taxable ? 1 + tax / 100 : 1);
   }
-  return { label: ref.name, amount: Math.round((usd / persons) * 100) / 100, currency: "USD", rate: null, attractionId: ref.id };
+  return { label: ref.name, amount: Math.round((usd / persons) * 100) / 100, currency: "USD", rate: null, attractionId: ref.id, fromPlan: null };
 }

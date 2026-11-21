@@ -98,6 +98,8 @@ export const entranceLineSchema = z.object({
   /** Rupees per dollar for this line; blank uses the sheet's rate. */
   rate: z.number().positive().max(100000).nullable().default(null),
   attractionId: z.number().int().positive().nullable().default(null),
+  /** Set on a line that comes from the plan's Step 6 (the plan line's key): the plan owns it, so it is rebuilt whenever the sheet is priced. */
+  fromPlan: z.string().max(80).nullable().default(null),
 });
 export type EntranceLine = z.infer<typeof entranceLineSchema>;
 

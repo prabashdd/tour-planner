@@ -15,7 +15,7 @@ import { evaluateReview } from "./policy";
 import { quotation } from "./schema";
 import { columnsFor, createQuotation, loadAdditions, lockRow, priceAndCorrect, recordEvent } from "./service";
 import { sheetSchema, type Sheet } from "./sheet";
-import { payingGuests, pricingSheet } from "./sheet-pricing";
+import { payingGuests, pricingSheet, withPlanEntrance } from "./sheet-pricing";
 
 type Row = typeof quotation.$inferSelect;
 
@@ -60,14 +60,21 @@ export async function getCostingSheet(actor: SessionUser, id: number): Promise<S
   let sheet = stored;
   let derived = false;
   let priced: PricedQuotation;
+  let planned: PricedQuotation | null = null;
   if (frozen && row.priced) priced = row.priced;
-  else priced = (await priceAndCorrect(db, plan, additions, pricingSheet(row))).priced;
+  else {
+    const result = await priceAndCorrect(db, plan, additions, pricingSheet(row));
+    priced = result.priced;
+    planned = result.planned;
+  }
   if (!sheet) {
     // The Agent's quotation viewed as a sheet: made from the plan's own price, with today's master data.
     const planPriced = row.pricingBasis === "SHEET" ? (await priceAndCorrect(db, plan, additions, null)).priced : priced;
     sheet = hasContent(plan) ? await seedSheetFromPlan(db, plan, planPriced) : await startingSheet(db, plan);
     derived = true;
   }
+  // The places the Agent added in Step 6 are entrance lines the plan owns (rebuilt each time).
+  if (planned) sheet = withPlanEntrance(sheet, planned, plan);
   const nationality = plan.nationality ? await getNationality(plan.nationality, db) : null;
   return {
     id: row.id,
