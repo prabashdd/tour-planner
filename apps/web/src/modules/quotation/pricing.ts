@@ -20,9 +20,14 @@ export type MiscRow = {
   note: string | null;
 };
 
+/** What the Manager (or Head Office) adds to a quotation: costs and extra distance. */
+export type ManagerAdditions = { misc: readonly MiscRow[]; extraKm: number; extraKmNote: string | null };
+export const NO_ADDITIONS: ManagerAdditions = { misc: [], extraKm: 0, extraKmNote: null };
+
 export type Built = { priced: PricedQuotation; itinerary: ItineraryDay[] };
 
-export function buildQuotation(plan: Plan, facts: Facts, misc: readonly MiscRow[], now = new Date().toISOString()): Built {
+export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAdditions, now = new Date().toISOString()): Built {
+  const misc = additions.misc;
   const lines: CostLine[] = [];
   const issues: Issue[] = [];
   const addIssue = (code: string, step: Issue["step"], severity: Issue["severity"], message: string) => issues.push({ code, step, severity, message });
@@ -163,6 +168,24 @@ export function buildQuotation(plan: Plan, facts: Facts, misc: readonly MiscRow[
         taxable: false,
         day: e.date,
       });
+    }
+
+    // Extra distance added by the Manager: it adds to the total mileage and is costed at the vehicle's per-km rate
+    if (additions.extraKm > 0 && tr.vehicle && plan.startDate) {
+      const rate = facts.vehicleRateByDate[plan.startDate];
+      totalKm += additions.extraKm;
+      if (rate) {
+        lines.push({
+          key: "manager-extra-km",
+          section: "TRANSPORT",
+          label: `${tr.vehicle.name}: extra distance added by the Manager`,
+          detail: [`${additions.extraKm} km`, additions.extraKmNote].filter(Boolean).join("; "),
+          quantity: additions.extraKm,
+          unitCents: money(rate),
+          costCents: money({ cents: multiply(rate.cents, additions.extraKm), currency: rate.currency }),
+          taxable: false,
+        });
+      }
     }
 
     // FR-4.7, FR-4.8, FR-5.5: the extra distance when meals are bought outside the hotel

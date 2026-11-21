@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, PERMISSIONS } from "./permissions";
@@ -6,8 +6,16 @@ import { ROLES } from "./roles";
 
 describe("default role permissions", () => {
   it("match what the seed migration inserts (so code and database cannot drift)", () => {
-    const sql = readFileSync(path.resolve(__dirname, "../../../drizzle/0002_seed_role_permissions.sql"), "utf8");
-    const seeded = [...sql.matchAll(/\('(\w+)', '(\w+)'\)/g)].map((m) => `${m[1]}:${m[2]}`).sort();
+    // every migration that inserts into role_permissions counts (the first seed, then later changes)
+    const dir = path.resolve(__dirname, "../../../drizzle");
+    const seeded = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .flatMap((f) => {
+        const sql = readFileSync(path.join(dir, f), "utf8");
+        return sql.includes('"role_permissions" ("role", "permission")') ? [...sql.matchAll(/\('(\w+)', '(\w+)'\)/g)].map((m) => `${m[1]}:${m[2]}`) : [];
+      })
+      .sort();
     const expected = ROLES.flatMap((role) => DEFAULT_ROLE_PERMISSIONS[role].map((p) => `${role}:${p}`)).sort();
     expect(seeded).toEqual(expected);
   });
@@ -32,14 +40,14 @@ describe("default role permissions", () => {
     expect(agent).toContain(PERMISSIONS.QUOTATION_CREATE);
   });
 
-  it("lets Managers review quotations and use master data, but not administer users or settings (design decision D3)", () => {
+  it("lets Managers review quotations, plan tours of their own and use master data, but not administer users or settings", () => {
     const manager = DEFAULT_ROLE_PERMISSIONS.MANAGER;
     expect(manager).toContain(PERMISSIONS.QUOTATION_REVIEW);
     expect(manager).toContain(PERMISSIONS.QUOTATION_MISC_COSTS);
     expect(manager).toContain(PERMISSIONS.MASTERDATA_WRITE);
     expect(manager).not.toContain(PERMISSIONS.USERS_MANAGE);
     expect(manager).not.toContain(PERMISSIONS.SETTINGS_MANAGE);
-    expect(manager).not.toContain(PERMISSIONS.QUOTATION_CREATE);
+    expect(manager).toContain(PERMISSIONS.QUOTATION_CREATE);
   });
 
   it("uses the <module>_<action>_access naming everywhere", () => {

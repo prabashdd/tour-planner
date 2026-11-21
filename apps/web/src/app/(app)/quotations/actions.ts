@@ -25,6 +25,7 @@ import {
   saveMeals,
   savePricing,
   saveTransport,
+  setManagerExtraKm,
   saveTrip,
   setTukTuk,
   submitForReview,
@@ -367,12 +368,25 @@ export async function addMiscCostAction(_previous: FormState, formData: FormData
       quantity: numOrNull(formData, "quantity") ?? Number.NaN,
       amountUsd: str(formData, "amountUsd"),
       note: str(formData, "note"),
+      label: str(formData, "label"),
     });
   } catch (error) {
     return errorState(error, formData);
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Added to the quotation.");
+}
+
+export async function setExtraKmAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await setManagerExtraKm(actor, id, { km: numOrNull(formData, "km"), note: str(formData, "note") });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved. The extra distance is in the total mileage and the price.");
 }
 
 export async function addGuideAccommodationAction(_previous: FormState, formData: FormData): Promise<FormState> {

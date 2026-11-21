@@ -24,6 +24,7 @@ import {
   removeActivity,
   removeMiscCost,
   returnToAgent,
+  setManagerExtraKm,
   saveDayNote,
   saveDestinations,
   saveMeals,
@@ -741,6 +742,99 @@ describe("FR-18, FR-6.6: costs the Manager adds", () => {
     const done = await getQuotation(agent.user, id);
     expect(done.priced.lines.some((l) => l.section === "MISC")).toBe(true);
     await fails(addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" })); // locked now
+  });
+});
+
+describe("extra distance and other costs added by the Manager", () => {
+  async function submitted(markup = 5) {
+    const id = await completeDraft(agent.user, { markup });
+    await submitForReview(agent.user, id);
+    return id;
+  }
+
+  it("adds to the total mileage and is priced at the vehicle's per-km rate, as its own line", async () => {
+    const id = await submitted();
+    const before = (await getQuotation(manager.user, id)).priced;
+    await setManagerExtraKm(manager.user, id, { km: 50, note: "Detour to the tea estate" });
+    const q = await getQuotation(manager.user, id);
+    expect(q.priced.summary.totalKm).toBe(before.summary.totalKm + 50);
+    const line = q.priced.lines.find((l) => l.key === "manager-extra-km")!;
+    expect(line).toMatchObject({ section: "TRANSPORT", quantity: 50, costCents: lkrToUsd(50 * 100 * 100, 333) });
+    expect(line.detail).toContain("Detour to the tea estate");
+    expect(q.priced.totalCents).toBeGreaterThan(before.totalCents);
+    expect(q.extraKm).toEqual({ km: 50, note: "Detour to the tea estate" });
+  });
+
+  it("stays through a return to the Agent, who sees it but cannot change it, and is removed by 0", async () => {
+    const id = await submitted();
+    await setManagerExtraKm(manager.user, id, { km: 20, note: "" });
+    await returnToAgent(manager.user, id, "Check the route");
+    const asAgent = await getQuotation(agent.user, id);
+    expect(asAgent.extraKm.km).toBe(20);
+    expect(asAgent.can.setExtraKm).toBe(false);
+    await fails(setManagerExtraKm(agent.user, id, { km: 0, note: "" }));
+    await submitForReview(agent.user, id);
+    await setManagerExtraKm(manager.user, id, { km: null, note: "" });
+    expect((await getQuotation(manager.user, id)).priced.lines.some((l) => l.key === "manager-extra-km")).toBe(false);
+  });
+
+  it("is locked in with the finalized price", async () => {
+    const id = await submitted();
+    await setManagerExtraKm(manager.user, id, { km: 30, note: "" });
+    await approveQuotation(manager.user, id);
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.lines.some((l) => l.key === "manager-extra-km")).toBe(true);
+    await fails(setManagerExtraKm(manager.user, id, { km: 5, note: "" }));
+  });
+
+  it("is also available to Head Office while building their own new quotation, but not to an Agent", async () => {
+    const own = await completeDraft(admin.user);
+    await setManagerExtraKm(admin.user, own, { km: 10, note: "" });
+    expect((await getQuotation(admin.user, own)).priced.lines.some((l) => l.key === "manager-extra-km")).toBe(true);
+    const agentsOwn = await completeDraft(agent.user);
+    await fails(setManagerExtraKm(agent.user, agentsOwn, { km: 10, note: "" }));
+  });
+
+  it("rejects a negative or silly distance, and a trip with no transport", async () => {
+    const id = await submitted();
+    expect((await fails(setManagerExtraKm(manager.user, id, { km: -5, note: "" }))).fieldErrors).toHaveProperty("km");
+    expect((await fails(setManagerExtraKm(manager.user, id, { km: 99999, note: "" }))).fieldErrors).toHaveProperty("km");
+    const { id: stay } = await createQuotation(admin.user);
+    await saveTrip(admin.user, stay, { clientName: "Stay", notes: "", tripType: "ACCOMMODATION_ONLY", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
+    expect((await fails(setManagerExtraKm(admin.user, stay, { km: 5, note: "" }))).code).toBe("no_transport");
+  });
+
+  it("adds an other cost with its own description and typed amount", async () => {
+    const id = await submitted();
+    await addMiscCost(manager.user, id, { miscTypeId: 0, quantity: 2, amountUsd: "40.00", note: "two boats", label: "Boat ride" });
+    const line = (await getQuotation(manager.user, id)).priced.lines.find((l) => l.label === "Boat ride")!;
+    expect(line).toMatchObject({ section: "MISC", quantity: 2, unitCents: 4000, costCents: 8000 });
+    expect(line.detail).toContain("entered by hand");
+    expect((await fails(addMiscCost(manager.user, id, { miscTypeId: 0, quantity: 1, amountUsd: "10", note: "", label: "" }))).fieldErrors).toHaveProperty("label");
+    expect((await fails(addMiscCost(manager.user, id, { miscTypeId: 0, quantity: 1, amountUsd: "", note: "", label: "Guide tip" }))).fieldErrors).toHaveProperty("amountUsd");
+  });
+});
+
+describe("a Manager planning a tour of their own", () => {
+  it("builds a quotation, sets the extra distance and costs on it, and sends it to Head Office, never approving it themselves", async () => {
+    const id = await completeDraft(manager.user, { markup: 5 });
+    await setManagerExtraKm(manager.user, id, { km: 25, note: "Planned detour" });
+    await addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" });
+    const draft = await getQuotation(manager.user, id);
+    expect(draft.can.setExtraKm).toBe(true);
+    expect(draft.priced.lines.some((l) => l.key === "manager-extra-km")).toBe(true);
+    await submitForReview(manager.user, id);
+    expect((await getQuotation(manager.user, id)).can.review).toBe(false);
+    await fails(approveQuotation(manager.user, id));
+    expect((await listQuotations(admin.user, { awaitingMyReview: true })).items.map((i) => i.id)).toEqual([id]);
+    await approveQuotation(admin.user, id);
+    expect((await getQuotation(manager.user, id)).status).toBe("FINALIZED");
+  });
+
+  it("does not let a Manager edit an Agent's Draft, and the team still sees it", async () => {
+    const id = await completeDraft(agent.user);
+    await fails(setManagerExtraKm(manager.user, id, { km: 5, note: "" })); // a Draft of someone else's
+    expect((await listQuotations(manager.user)).items.map((i) => i.id)).toEqual([id]);
   });
 });
 

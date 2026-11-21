@@ -14,7 +14,7 @@ import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
 import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
 import { evaluateReview } from "./policy";
-import { buildQuotation, type MiscRow } from "./pricing";
+import { buildQuotation, NO_ADDITIONS, type ManagerAdditions, type MiscRow } from "./pricing";
 import { quotation, quotationCounter, quotationEvent, quotationMiscCost, type QuotationStatus } from "./schema";
 import { effectiveStatus } from "./status";
 
@@ -52,8 +52,10 @@ export type QuotationView = {
   validityDays: number;
   paymentTerms: string;
   misc: MiscRow[];
+  /** Extra distance the Manager added, and the note with it. */
+  extraKm: { km: number; note: string | null };
   events: QuotationEvent[];
-  can: { edit: boolean; submit: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
+  can: { edit: boolean; submit: boolean; setExtraKm: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
   createdAt: Date;
   updatedAt: Date;
   finalizedAt: Date | null;
@@ -89,8 +91,17 @@ async function lockRow(tx: Tx, id: number): Promise<Row> {
   return row;
 }
 
-async function loadMisc(db: DbOrTx, quotationId: number): Promise<MiscRow[]> {
+export async function loadAdditions(db: DbOrTx, quotationId: number): Promise<ManagerAdditions> {
   const rows = await db.select().from(quotationMiscCost).where(eq(quotationMiscCost.quotationId, quotationId)).orderBy(asc(quotationMiscCost.id));
+  const [q] = await db.select({ km: quotation.managerExtraKm, note: quotation.managerExtraKmNote }).from(quotation).where(eq(quotation.id, quotationId)).limit(1);
+  return {
+    misc: toMisc(rows),
+    extraKm: q?.km ? Number(q.km) : 0,
+    extraKmNote: q?.note ?? null,
+  };
+}
+
+function toMisc(rows: (typeof quotationMiscCost.$inferSelect)[]): MiscRow[] {
   return rows.map((r) => ({ id: r.id, kind: r.kind as MiscRow["kind"], label: r.label, quantity: Number(r.quantity), unitCents: r.unitCents, rateSource: r.rateSource as MiscRow["rateSource"], note: r.note }));
 }
 
@@ -99,14 +110,14 @@ export async function recordEvent(tx: DbOrTx, quotationId: number, actorId: stri
 }
 
 /** Price a plan against current master data. Corrects the guide type where the vehicle makes a National Guide compulsory (FR-6.2). */
-export async function priceAndCorrect(db: DbOrTx, plan: Plan, misc: readonly MiscRow[]) {
+export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: ManagerAdditions) {
   let current = plan;
   let facts = await loadFacts(current, db);
   if (facts.transport.guideForced && current.transport.guideType !== facts.transport.guideType) {
     current = { ...current, transport: { ...current.transport, guideType: facts.transport.guideType } };
     facts = await loadFacts(current, db);
   }
-  const built = buildQuotation(current, facts, misc);
+  const built = buildQuotation(current, facts, additions);
   return { plan: current, ...built, facts };
 }
 
@@ -151,7 +162,7 @@ export async function createQuotation(actor: SessionUser, initial: Partial<Plan>
     const defaultMarkup = Number(await getSetting("pricing.default_markup_percent", tx));
     const plan = planSchema.parse({ ...emptyPlan(), markupPercent: defaultMarkup, ...initial });
     const reference = await nextReference(tx);
-    const { priced } = await priceAndCorrect(tx, plan, []);
+    const { priced } = await priceAndCorrect(tx, plan, NO_ADDITIONS);
     const [row] = await tx
       .insert(quotation)
       .values({ reference, agentId: actor.id, managerId: actor.managerId, status: "DRAFT", plan, priced, ...columnsFor(plan, priced) })
@@ -173,8 +184,8 @@ export async function savePlan(actor: SessionUser, id: number, change: (plan: Pl
     if (!canEdit(actor, row)) throw new DomainError("locked", row.status === "DRAFT" ? "Only the Agent who owns this quotation can change it." : "This quotation can no longer be changed.");
     const before = planSchema.parse(row.plan);
     const edited = planSchema.parse(await change(structuredClone(before), tx));
-    const misc = await loadMisc(tx, id);
-    const { plan, priced } = await priceAndCorrect(tx, edited, misc);
+    const additions = await loadAdditions(tx, id);
+    const { plan, priced } = await priceAndCorrect(tx, edited, additions);
     const review = await evaluateReview(actor.managerId, priced.markupPercent, tx);
     await tx
       .update(quotation)
@@ -198,11 +209,12 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   const [row] = await db.select().from(quotation).where(eq(quotation.id, id)).limit(1);
   if (!row || !canView(actor, row)) throw notFound();
   const plan = planSchema.parse(row.plan);
-  const misc = await loadMisc(db, id);
+  const additions = await loadAdditions(db, id);
+  const misc = [...additions.misc];
   const frozen = row.lockedAt !== null || row.status === "CANCELLED";
   let priced: PricedQuotation;
   if (frozen && row.priced) priced = row.priced;
-  else priced = (await priceAndCorrect(db, plan, misc)).priced;
+  else priced = (await priceAndCorrect(db, plan, additions)).priced;
 
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
@@ -232,6 +244,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     validityDays: Number(validityDays),
     paymentTerms: String(paymentTerms),
     misc,
+    extraKm: { km: additions.extraKm, note: additions.extraKmNote },
     events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: e.comment })),
     can: {
       edit: editable,
@@ -239,6 +252,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       finalize: editable && priced.complete && !review.required,
       review: canReview(actor, row),
       addMisc: canAddMisc(actor, row),
+      setExtraKm: canAddMisc(actor, row),
       cancel: canCancel(actor, row),
       withdraw: owner && row.status === "SUBMITTED",
       duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
@@ -343,8 +357,7 @@ function canReviewScope(actor: SessionUser, managerId: string | null): boolean {
 // ---------------------------------------------------------------------------------------------------------------------
 
 async function priceFor(tx: Tx, row: Row) {
-  const misc = await loadMisc(tx, row.id);
-  return priceAndCorrect(tx, planSchema.parse(row.plan), misc);
+  return priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
 }
 
 function assertComplete(result: { priced: PricedQuotation }) {

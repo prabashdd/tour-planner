@@ -10,7 +10,7 @@ import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
 import { loadFacts } from "./facts";
 import { planSchema, tripDates } from "./plan";
-import { priceAndCorrect, recordEvent } from "./service";
+import { loadAdditions, priceAndCorrect, recordEvent } from "./service";
 import { quotation, quotationMiscCost } from "./schema";
 
 type Row = typeof quotation.$inferSelect;
@@ -24,9 +24,7 @@ async function load(tx: Tx, actor: SessionUser, id: number): Promise<Row> {
 
 /** Keep the stored price in step after a cost is added or removed. */
 async function reprice(tx: Tx, row: Row) {
-  const misc = await tx.select().from(quotationMiscCost).where(eq(quotationMiscCost.quotationId, row.id));
-  const rows = misc.map((r) => ({ id: r.id, kind: r.kind as "MISC" | "GUIDE_ACCOMMODATION", label: r.label, quantity: Number(r.quantity), unitCents: r.unitCents, rateSource: r.rateSource as "CONFIGURED" | "MANUAL", note: r.note }));
-  const { priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), rows);
+  const { priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
   await tx.update(quotation).set({ priced, totalCents: priced.totalCents, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, row.id));
 }
 
@@ -35,15 +33,38 @@ const parseQuantity = (v: number): number => {
   return Math.round(v * 100) / 100;
 };
 
-/** FR-18.1 to FR-18.3: add a configured miscellaneous cost (the rate by nationality for sightseeing fees) or type the amount where no rate is configured. */
+/**
+ * FR-18.1 to FR-18.3: add a configured miscellaneous cost (the rate by nationality for sightseeing fees) or type the amount where
+ * no rate is configured. With no type chosen it is an "other cost": a description and an amount typed by the Manager.
+ */
 export async function addMiscCost(
   actor: SessionUser,
   quotationId: number,
-  input: { miscTypeId: number; quantity: number; amountUsd: string; note: string },
+  input: { miscTypeId: number; quantity: number; amountUsd: string; note: string; label?: string },
 ): Promise<void> {
   const quantity = parseQuantity(input.quantity);
   await getDb().transaction(async (tx) => {
     const row = await load(tx, actor, quotationId);
+    if (!input.miscTypeId) {
+      const text = (input.label ?? "").trim();
+      if (!text) throw new DomainError("invalid", "Describe the cost.", { label: "Describe the cost" });
+      if (text.length > 120) throw new DomainError("invalid", "Keep the description under 120 characters.", { label: "At most 120 characters" });
+      let unit: number;
+      try {
+        unit = parseUsd(input.amountUsd.trim());
+      } catch {
+        throw new DomainError("invalid", "Enter an amount such as 40.00.", { amountUsd: "Enter an amount such as 40.00" });
+      }
+      if (unit <= 0) throw new DomainError("invalid", "The amount must be above zero.", { amountUsd: "Above zero" });
+      const [added] = await tx
+        .insert(quotationMiscCost)
+        .values({ quotationId, kind: "MISC", miscTypeId: null, label: text, quantity: String(quantity), unitCents: unit, rateSource: "MANUAL", note: input.note.trim().slice(0, 300) || null, addedBy: actor.id })
+        .returning({ id: quotationMiscCost.id });
+      await recordEvent(tx, quotationId, actor.id, "MISC_ADDED", text, { id: added!.id, unitCents: unit, quantity });
+      await audit(tx, { actor: actor.id, action: "quotation.misc_cost_added", subjectType: "quotation", subjectId: String(quotationId), detail: { label: text, unitCents: unit, quantity, source: "MANUAL" } });
+      await reprice(tx, row);
+      return;
+    }
     const plan = planSchema.parse(row.plan);
     const type = (await listMiscCostTypes(tx)).find((t) => t.id === input.miscTypeId);
     if (!type) throw new DomainError("invalid", "Choose the kind of cost.", { miscTypeId: "Choose one" });
@@ -116,6 +137,21 @@ export async function addGuideAccommodation(actor: SessionUser, quotationId: num
     await recordEvent(tx, quotationId, actor.id, "MISC_ADDED", label, { id: added!.id, unitCents: unit, nights });
     await audit(tx, { actor: actor.id, action: "quotation.guide_accommodation_added", subjectType: "quotation", subjectId: String(quotationId), detail: { label, unitCents: unit, nights, source } });
     await reprice(tx, row);
+  });
+}
+
+/** Extra distance (km) added to the total mileage, costed at the vehicle's per-km rate. 0 or blank removes it. */
+export async function setManagerExtraKm(actor: SessionUser, quotationId: number, input: { km: number | null; note: string }): Promise<void> {
+  const km = input.km === null ? 0 : input.km;
+  if (!Number.isFinite(km) || km < 0 || km > 5000) throw new DomainError("invalid", "Enter a distance between 0 and 5,000 km.", { km: "Between 0 and 5,000 km" });
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    if (planSchema.parse(row.plan).tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport.");
+    const value = km > 0 ? (Math.round(km * 10) / 10).toFixed(1) : null;
+    await tx.update(quotation).set({ managerExtraKm: value, managerExtraKmNote: value ? input.note.trim().slice(0, 300) || null : null }).where(eq(quotation.id, quotationId));
+    await recordEvent(tx, quotationId, actor.id, "EXTRA_KM", value ? `${value} km` : "Removed", { km: value });
+    await audit(tx, { actor: actor.id, action: "quotation.extra_km_set", subjectType: "quotation", subjectId: String(quotationId), detail: { km: value } });
+    await reprice(tx, { ...row, managerExtraKm: value });
   });
 }
 

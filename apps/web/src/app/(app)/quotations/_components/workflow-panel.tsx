@@ -13,6 +13,7 @@ import {
   removeMiscCostAction,
   returnAction,
   savePricingAction,
+  setExtraKmAction,
   submitAction,
   withdrawAction,
 } from "../actions";
@@ -115,6 +116,32 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
   );
 }
 
+/** Extra distance only the Manager (or Head Office) can add: it joins the total mileage and is costed at the vehicle's per-km rate. */
+export function ExtraKmForm({ quotation }: { quotation: QuotationView }) {
+  const noTransport = quotation.plan.tripType === "ACCOMMODATION_ONLY";
+  if (noTransport) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-bold">Extra distance (Manager only)</h3>
+      <ActionForm action={setExtraKmAction} className="grid items-end gap-3 md:grid-cols-[9rem_minmax(0,1fr)_auto]">
+        <input type="hidden" name="quotationId" value={quotation.id} />
+        <label className={label}>
+          Extra km
+          <input name="km" inputMode="decimal" defaultValue={quotation.extraKm.km || ""} placeholder="0" className={input} />
+        </label>
+        <label className={label}>
+          Note
+          <input name="note" maxLength={300} defaultValue={quotation.extraKm.note ?? ""} placeholder="Why the extra distance is needed" className={input} />
+        </label>
+        <SubmitButton variant="secondary">Save</SubmitButton>
+      </ActionForm>
+      <p className="text-xs text-muted">
+        Added to the trip&apos;s total mileage ({quotation.priced.summary.totalKm} km now) and priced at the vehicle&apos;s per-kilometre rate as its own line. Leave it blank or 0 to remove it. The Agent sees it but cannot change it.
+      </p>
+    </div>
+  );
+}
+
 /** The Manager's review: add costs (FR-18, FR-6.6), then approve or return with comments (FR-10.3). */
 export function ReviewPanel({
   quotation,
@@ -151,12 +178,12 @@ export function ReviewPanel({
               ))}
             </ul>
           ) : null}
-          <ActionForm action={addMiscCostAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_minmax(0,1fr)_auto]">
+          <ActionForm action={addMiscCostAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_minmax(0,1fr)_auto]">
             <input type="hidden" name="quotationId" value={quotation.id} />
             <label className={label}>
               Cost
               <select name="miscTypeId" className={input} defaultValue="">
-                <option value="">Choose…</option>
+                <option value="">Other cost (describe it)</option>
                 {miscTypes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -164,6 +191,10 @@ export function ReviewPanel({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className={label}>
+              Description (for an other cost)
+              <input name="label" maxLength={120} placeholder="For example: Boat ride" className={input} />
             </label>
             <label className={label}>
               Quantity
@@ -179,7 +210,10 @@ export function ReviewPanel({
             </label>
             <SubmitButton variant="secondary">Add</SubmitButton>
           </ActionForm>
-          <p className="mt-2 text-xs text-muted">Leave the amount blank to use the configured rate (the guest&apos;s nationality rate for sightseeing fees); type an amount only where no rate is configured.</p>
+          <p className="mt-2 text-xs text-muted">Leave the amount blank to use the configured rate (the guest&apos;s nationality rate for sightseeing fees); type an amount only where no rate is configured. For an other cost, describe it and type the amount.</p>
+          <div className="mt-6 border-t border-divider pt-5">
+            <ExtraKmForm quotation={quotation} />
+          </div>
 
           {national ? (
             <div className="mt-6 border-t border-divider pt-5">

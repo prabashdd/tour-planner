@@ -6,6 +6,7 @@ import { CHAUFFEUR_GUIDE_LIMIT, GUIDE_TYPE_LABEL, TRANSPORT_COST_LABEL, TRANSPOR
 import type { QuotationView, transportFacts } from "@/modules/quotation/server";
 import { addTransportCostAction, removeTransportCostAction, saveTransportAction } from "../actions";
 import { StepButtons } from "./step-buttons";
+import { ExtraKmForm } from "./workflow-panel";
 import { weekdayDate } from "./quote-view";
 
 type Facts = Awaited<ReturnType<typeof transportFacts>>;
@@ -125,6 +126,17 @@ export function TransportStep({ quotation, facts, extraKm }: { quotation: Quotat
           <StepButtons back={`/quotations/${quotation.id}/plan/${plan.tripType === "TRANSPORT_ONLY" ? "destinations" : "meals"}`} />
         </ActionForm>
       </Card>
+
+      {quotation.extraKm.km > 0 ? (
+        <Alert tone="info">
+          The Manager added {quotation.extraKm.km} km of extra distance{quotation.extraKm.note ? ` (${quotation.extraKm.note})` : ""}. It is in the total mileage and the price.
+        </Alert>
+      ) : null}
+      {quotation.can.setExtraKm ? (
+        <Card>
+          <ExtraKmForm quotation={quotation} />
+        </Card>
+      ) : null}
 
       <Card title="Driver costs and trip expenses" description="Driver allowance, a helper, the guide's own fee, parking and tolls you know of (FR-5.4). The Manager adds other costs during review.">
         {costs.length ? (

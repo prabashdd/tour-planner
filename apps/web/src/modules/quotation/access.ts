@@ -37,8 +37,13 @@ export function canReview(actor: SessionUser, row: Row): boolean {
   return hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) || row.managerId === actor.id;
 }
 
+/**
+ * The Manager's extras (miscellaneous costs, extra distance): the reviewer while a quotation is Submitted, and anyone who
+ * holds the permission while building their own Draft (Head Office, or a Manager who plans a tour).
+ */
 export function canAddMisc(actor: SessionUser, row: Row): boolean {
-  return canReview(actor, row) && hasPermission(actor, PERMISSIONS.QUOTATION_MISC_COSTS);
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_MISC_COSTS)) return false;
+  return canReview(actor, row) || canEdit(actor, row);
 }
 
 export function canCancel(actor: SessionUser, row: Row): boolean {

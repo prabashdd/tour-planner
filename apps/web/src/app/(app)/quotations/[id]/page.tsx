@@ -25,6 +25,7 @@ const EVENT_LABEL: Record<string, string> = {
   WITHDRAWN: "Taken back by the Agent",
   CANCELLED: "Cancelled",
   COPIED: "Started as a copy",
+  EXTRA_KM: "Extra distance set by the Manager",
   MISC_ADDED: "Cost added by the Manager",
   MISC_REMOVED: "Cost removed by the Manager",
 };

@@ -31,7 +31,7 @@ export {
   setTukTuk,
 } from "./operations";
 export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportCostInput, TransportInput, TripInput } from "./operations";
-export { addGuideAccommodation, addMiscCost, removeMiscCost } from "./misc";
+export { addGuideAccommodation, addMiscCost, removeMiscCost, setManagerExtraKm } from "./misc";
 export { activityChoices, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, DayChoices, StayOptions } from "./options";
 export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";

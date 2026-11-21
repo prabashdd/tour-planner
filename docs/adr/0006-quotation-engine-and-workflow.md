@@ -35,6 +35,10 @@ to test one by one. The old system had none of this logic in one place.
 - **Manager-added costs** (FR-18, FR-6.6) are rows of their own (`quotation_misc_cost`), priced at the configured rate (the
   guest's nationality rate for sightseeing fees) or typed where no rate exists, shown as separate lines, and kept through
   return and resubmission.
+- **Extra distance and other costs** are Manager tools: extra kilometres (`manager_extra_km`, migration 0005) join the
+  total mileage and are costed at the vehicle's per-km rate as their own line, and an "other cost" is a free description with
+  a typed amount. Both are available to the reviewer while a quotation is Submitted, and to anyone holding the
+  Manager-costs permission while building their own Draft (Head Office and Managers). Managers may plan tours of their own (migration 0006); such a quotation goes to Head Office for review, and nobody but Head Office approves their own. An Agent sees them, never edits them.
 - **Rooms and meals.** Each night is priced on its own meal plan (the hotel loader prices runs of the same plan; stay-wide
   rules still see the whole stay). A room type for the party is one option: pairs of adults share Doubles, an odd adult
   takes a Single, a villa takes the whole party; optional extra beds go on Single or Double rooms only.

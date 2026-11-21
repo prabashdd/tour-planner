@@ -40,6 +40,9 @@ export const quotation = quotationSchema.table(
     /** What the client pays, in US cents, as last priced. */
     totalCents: bigint("total_cents", { mode: "number" }),
     markupPercent: numeric("markup_percent", { precision: 5, scale: 2 }),
+    /** Extra distance added by the Manager (or Head Office), on top of the drives and outside-meal kilometres: costed at the vehicle's per-km rate. */
+    managerExtraKm: numeric("manager_extra_km", { precision: 7, scale: 1 }),
+    managerExtraKmNote: text("manager_extra_km_note"),
     /** The furthest wizard step reached, so a draft reopens where the Agent left it. */
     step: smallint("step").notNull().default(1),
     /** Set when a manager review is needed (low markup or team policy); fixed when the quotation is submitted or finalized. */

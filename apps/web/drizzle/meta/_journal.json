@@ -36,6 +36,20 @@
       "when": 1795241824076,
       "tag": "0004_quotation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795245003635,
+      "tag": "0005_manager_extra_km",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795254576438,
+      "tag": "0006_manager_can_plan_tours",
+      "breakpoints": true
     }
   ]
 }
