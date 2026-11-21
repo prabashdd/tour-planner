@@ -42,3 +42,6 @@ next-env.d.ts
 
 # scratch work (kept on D, never committed)
 /.scratch/
+
+# a Google key kept for local trials, never committed
+/demo-key.txt
