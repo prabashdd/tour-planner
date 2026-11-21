@@ -72,3 +72,62 @@ export {
   setContractStatus,
 } from "./admin";
 export type { ContractDetail, ExpiryState, Overview, PropertyDetail, PropertyListItem, RateGridRow, RateRowView, VehicleView } from "./admin";
+export { classifyDestination } from "./destination-rules";
+export {
+  createAttraction,
+  createDestination,
+  deleteDistance,
+  getAttraction,
+  getDestination,
+  listAttractionsAdmin,
+  listDestinationsAdmin,
+  listDistances,
+  lookupDistance,
+  setRoadDistance,
+  updateAttraction,
+  updateDestination,
+} from "./manage-places";
+export type { AttractionInput, AttractionListItem, DestinationInput, DestinationListItem, DistanceView, RoadDistanceInput } from "./manage-places";
+export {
+  createLanguage,
+  getDriver,
+  getGuide,
+  getVehicle,
+  listLanguages,
+  saveDriver,
+  saveGuide,
+  saveNationality,
+  saveVehicle,
+  saveVehicleType,
+} from "./manage-fleet";
+export type { DriverInput, GuideInput, NationalityInput, VehicleInput, VehicleTypeInput } from "./manage-fleet";
+export {
+  listInclusionTypes,
+  listPropertyTypes,
+  listRoomCategories,
+  saveChildRules,
+  saveDietary,
+  saveInclusions,
+  saveInclusionType,
+  saveProperty,
+  saveRoom,
+} from "./manage-hotels";
+export type { ChildRuleInput, InclusionInput, PropertyInput, RoomInput } from "./manage-hotels";
+export {
+  deleteInfoArticle,
+  deletePackage,
+  getInfoArticle,
+  getPromotion,
+  getRestaurant,
+  INFO_CATEGORIES,
+  listInfoArticles,
+  listPackages,
+  listPromotions,
+  listRestaurants,
+  saveInfoArticle,
+  savePackage,
+  savePromotion,
+  saveRestaurant,
+  saveSeason,
+} from "./manage-other";
+export type { InfoCategory, InfoInput, PackageInput, PromotionInput, RestaurantInput, SeasonInput } from "./manage-other";

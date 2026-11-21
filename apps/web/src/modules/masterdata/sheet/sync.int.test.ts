@@ -207,6 +207,15 @@ describe("rate sync", () => {
     expect(rows.find((c) => c.id === untouched!.id)).toMatchObject({ source: "LEGACY", status: "DRAFT", missingSince: null });
   });
 
+  it("never erases a room value set by hand when the sheet cell is blank", async () => {
+    await sync(sheet());
+    await getDb().update(t.propertyRoom).set({ maxAdults: 2, maxExtraBeds: 0 });
+    const blank = sheet({ Rooms: [["Hill Hotel", "Deluxe", "", "", "", "", "", ""]] });
+    const r = await sync(blank);
+    expect(r.diff.entries.filter((e) => e.kind === "room")).toEqual([]);
+    expect((await getDb().select().from(t.propertyRoom))[0]).toMatchObject({ maxAdults: 2, maxExtraBeds: 0, maxTotal: 4, pricingUnit: "ROOM" });
+  });
+
   it("flags nothing from a sheet with no valid contracts", async () => {
     await sync(sheet());
     const empty = sheet({ Contracts: [], Periods: [], Rates: [], Rooms: [] });

@@ -6,8 +6,15 @@ const SECTIONS = [
   { href: "/admin/master-data/hotels", label: "Hotels" },
   { href: "/admin/master-data/rates", label: "Rates" },
   { href: "/admin/master-data/rate-sync", label: "Rate sync" },
+  { href: "/admin/master-data/destinations", label: "Destinations" },
+  { href: "/admin/master-data/attractions", label: "Attractions" },
+  { href: "/admin/master-data/distances", label: "Distances" },
   { href: "/admin/master-data/fleet", label: "Vehicles and drivers" },
   { href: "/admin/master-data/guides", label: "Guides" },
+  { href: "/admin/master-data/restaurants", label: "Restaurants" },
+  { href: "/admin/master-data/packages", label: "Packages" },
+  { href: "/admin/master-data/promotions", label: "Promotions" },
+  { href: "/admin/master-data/info", label: "Info articles" },
   { href: "/admin/master-data/reference", label: "Reference lists" },
 ] as const;
 
@@ -64,3 +71,12 @@ export function KeyValue({ items }: { items: [string, ReactNode][] }) {
 
 export const yesNo = (v: boolean | null | undefined): string => (v === null || v === undefined ? "Not stated" : v ? "Yes" : "No");
 export const money = (amount: string, currency: string): string => `${currency === "PERCENT" ? "" : `${currency} `}${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency === "PERCENT" ? "%" : ""}`;
+
+/** "Saved." banner shown after an edit redirects back to its list. */
+export const SAVED_PARAM = "saved";
+
+export const one = (v: string | string[] | undefined): string | undefined => (typeof v === "string" && v ? v : undefined);
+export const numParam = (v: string | string[] | undefined): number | undefined => {
+  const n = Number(one(v));
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+};

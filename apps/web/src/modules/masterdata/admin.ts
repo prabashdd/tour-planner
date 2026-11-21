@@ -27,6 +27,12 @@ export type Overview = {
   attractions: number;
   distances: number;
   distancesSuspect: number;
+  infoArticles: number;
+  restaurants: number;
+  packages: number;
+  promotions: number;
+  nationalities: number;
+  destinationsOff: number;
   demoRates: number;
   lastSync: { id: number; status: string; startedAt: Date; message: string | null } | null;
 };
@@ -48,6 +54,12 @@ export async function getOverview(db: DbOrTx = getDb()): Promise<Overview> {
     attractions: await count(db, t.attraction),
     distances: await count(db, t.locationDistance),
     distancesSuspect: await count(db, t.locationDistance, eq(t.locationDistance.suspect, true)),
+    infoArticles: await count(db, t.infoArticle),
+    restaurants: await count(db, t.restaurant),
+    packages: await count(db, t.siteTourPackage),
+    promotions: await count(db, t.promotion),
+    nationalities: await count(db, t.nationality),
+    destinationsOff: await count(db, t.destination, eq(t.destination.active, false)),
     demoRates: await count(db, t.rate, eq(t.rate.source, "DEMO")),
     lastSync: lastSync ?? null,
   };

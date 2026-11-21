@@ -28,11 +28,16 @@ export default async function MasterDataPage() {
         <Stat label="Hotels with rates" value={o.hotelsRated} href="/admin/master-data/hotels?scope=rated" hint={`${o.contractsActive} active contracts`} />
         <Stat label="Hotels without an active contract" value={o.hotelsShells.toLocaleString("en-US")} href="/admin/master-data/hotels?scope=unrated" hint="Never suggested until a contract is active" />
         <Stat label="Draft contracts" value={o.contractsDraft} href="/admin/master-data/hotels?scope=rated" hint="Not quoted from until activated" />
-        <Stat label="Destinations" value={o.destinations} />
+        <Stat label="Destinations" value={o.destinations} href="/admin/master-data/destinations" hint={`${o.destinationsOff} switched off`} />
         <Stat label="Vehicles" value={o.vehicles} href="/admin/master-data/fleet" hint={`${o.drivers} drivers`} />
         <Stat label="Guides" value={o.guides.toLocaleString("en-US")} href="/admin/master-data/guides" />
-        <Stat label="Attractions" value={o.attractions} href="/admin/master-data/rates?family=ATTRACTION" />
-        <Stat label="Distances" value={o.distances.toLocaleString("en-US")} hint={`${o.distancesSuspect} suspect rows ignored`} />
+        <Stat label="Attractions" value={o.attractions} href="/admin/master-data/attractions" />
+        <Stat label="Distances" value={o.distances.toLocaleString("en-US")} href="/admin/master-data/distances" hint={`${o.distancesSuspect} suspect rows ignored`} />
+        <Stat label="Restaurants" value={o.restaurants} href="/admin/master-data/restaurants" />
+        <Stat label="Packages" value={o.packages} href="/admin/master-data/packages" />
+        <Stat label="Promotions" value={o.promotions} href="/admin/master-data/promotions" />
+        <Stat label="Info articles" value={o.infoArticles} href="/admin/master-data/info" />
+        <Stat label="Nationalities" value={o.nationalities} href="/admin/master-data/reference" hint="Add the real list before go-live" />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">

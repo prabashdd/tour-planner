@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { EmptyState, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/status-badge";
-import { PERMISSIONS } from "@/modules/identity";
+import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { listDestinations, listProperties } from "@/modules/masterdata/server";
 import { SubNav } from "../ui";
@@ -14,7 +14,8 @@ export const metadata: Metadata = { title: "Hotels" };
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === "string" && v ? v : undefined);
 
 export default async function HotelsPage({ searchParams }: PageProps<"/admin/master-data/hotels">) {
-  await requirePagePermission(PERMISSIONS.MASTERDATA_READ);
+  const actor = await requirePagePermission(PERMISSIONS.MASTERDATA_READ);
+  const canWrite = hasPermission(actor, PERMISSIONS.MASTERDATA_WRITE);
   const sp = await searchParams;
   const q = one(sp.q);
   const scopeParam = one(sp.scope);
@@ -27,7 +28,11 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
   const label = "flex flex-col gap-1 text-xs font-bold uppercase tracking-wider text-muted";
   return (
     <>
-      <PageHeader title="Hotels" description="Properties with their rooms and contract rates. Hotels without an active contract are never suggested on a quotation." />
+      <PageHeader
+        title="Hotels"
+        description="Properties with their rooms and contract rates. Hotels without an active contract are never suggested on a quotation."
+        actions={canWrite ? <LinkButton href="/admin/master-data/hotels/new">New hotel</LinkButton> : null}
+      />
       <SubNav current="/admin/master-data/hotels" />
       <form method="get" className="mb-5 flex flex-wrap items-end gap-3">
         <label className={label}>

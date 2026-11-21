@@ -31,7 +31,7 @@ export type ContractRow = Base & {
 };
 export type PeriodRow = Base & { hotel: string; contract: string; label: string; from: string; to: string };
 export type RoomRow = Base & {
-  hotel: string; room: string; category: string | null; pricingUnit: "ROOM" | "UNIT"; units: number | null; maxTotal: number | null;
+  hotel: string; room: string; category: string | null; pricingUnit: "ROOM" | "UNIT" | null; units: number | null; maxTotal: number | null;
   maxAdults: number | null; maxChildren: number | null; maxExtraBeds: number | null; notes: string | null;
 };
 export type RateRow = Base & {
@@ -260,7 +260,7 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
     hotel: v.hotel as string,
     room: v.room as string,
     category: orNull(v.category as string | undefined),
-    pricingUnit: (v.pricingUnit as "ROOM" | "UNIT" | undefined) ?? "ROOM",
+    pricingUnit: orNull(v.pricingUnit as "ROOM" | "UNIT" | undefined),
     units: orNull(v.units as number | undefined),
     maxTotal: orNull(v.maxTotal as number | undefined),
     maxAdults: orNull(v.maxAdults as number | undefined),

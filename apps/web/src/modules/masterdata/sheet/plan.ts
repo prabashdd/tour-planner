@@ -191,14 +191,26 @@ export function buildPlan(sheet: ParsedSheet, snap: Snapshot): Plan {
       continue;
     }
     sheetRoomKeys.add(k);
-    const data: RoomData = { propertyId: prop.id, name: r.room, category: r.category, pricingUnit: r.pricingUnit, units: r.units, maxTotal: r.maxTotal, maxAdults: r.maxAdults, maxChildren: r.maxChildren, maxExtraBeds: r.maxExtraBeds, notes: r.notes };
     const existing = roomMap.get(k);
-    if (!existing) {
+    const e = existing?.data;
+    // A blank sheet cell means "no opinion": it never erases a value Head Office set by hand or an earlier sync loaded.
+    const data: RoomData = {
+      propertyId: prop.id,
+      name: r.room,
+      category: r.category ?? e?.category ?? null,
+      pricingUnit: r.pricingUnit ?? e?.pricingUnit ?? "ROOM",
+      units: r.units ?? e?.units ?? null,
+      maxTotal: r.maxTotal ?? e?.maxTotal ?? null,
+      maxAdults: r.maxAdults ?? e?.maxAdults ?? null,
+      maxChildren: r.maxChildren ?? e?.maxChildren ?? null,
+      maxExtraBeds: r.maxExtraBeds ?? e?.maxExtraBeds ?? null,
+      notes: r.notes ?? e?.notes ?? null,
+    };
+    if (!existing || !e) {
       ops.push({ t: "room.create", data });
       diff.push({ kind: "room", action: "new", hotel: prop.name, contract: "", label: r.room });
       roomMap.set(k, { id: null, row: r.row, data });
     } else {
-      const e = existing.data;
       const changed = !(same(e.category, data.category) && same(e.pricingUnit, data.pricingUnit) && same(e.units, data.units) && same(e.maxTotal, data.maxTotal) && same(e.maxAdults, data.maxAdults) && same(e.maxChildren, data.maxChildren) && same(e.maxExtraBeds, data.maxExtraBeds) && same(e.notes, data.notes));
       if (changed && existing.id !== null) {
         ops.push({ t: "room.update", id: existing.id, data });

@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { getSetting } from "@/modules/settings/server";
-import { audit, getDb, type DbOrTx } from "@/modules/shared/server";
+import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { DomainError, parseUsd, toDecimalString, type Cents } from "@/modules/shared";
 import { rate, RATE_FAMILIES, type RateFamily } from "./schema";
 
@@ -96,6 +96,11 @@ export type SetRateInput = RateKey & {
 
 /** Head Office sets a new value: the open row for the same key ends the day before, a new one opens. Audited. */
 export async function setRate(actor: string, input: SetRateInput, source: "MANUAL" | "SHEET" | "DEMO" = "MANUAL"): Promise<{ id: number }> {
+  return getDb().transaction((tx) => setRateInTx(tx, actor, input, source));
+}
+
+/** Same as setRate, inside a transaction the caller already holds (so a promotion and its value save together). */
+export async function setRateInTx(tx: Tx, actor: string, input: SetRateInput, source: "MANUAL" | "SHEET" | "DEMO" = "MANUAL"): Promise<{ id: number }> {
   if (!(RATE_FAMILIES as readonly string[]).includes(input.family)) {
     throw new DomainError("invalid_family", "Unknown rate family.");
   }
@@ -109,7 +114,7 @@ export async function setRate(actor: string, input: SetRateInput, source: "MANUA
   if (cents < 0) throw new DomainError("invalid_amount", "The amount cannot be negative.", { amount: "The amount cannot be negative." });
   const amount = toDecimalString(cents);
 
-  return getDb().transaction(async (tx) => {
+  {
     const sameKey = and(
       eq(rate.family, input.family),
       eqOrNull(rate.subjectId, input.subjectId),
@@ -150,5 +155,5 @@ export async function setRate(actor: string, input: SetRateInput, source: "MANUA
       detail: { family: input.family, subjectId: input.subjectId ?? null, seasonId: input.seasonId ?? null, feeClass: input.feeClass ?? null, kind: input.kind ?? null, amount, currency: input.currency, from: input.effectiveFrom, replaced: open ? { id: open.id, amount: open.amount } : null },
     });
     return { id: created!.id };
-  });
+  }
 }

@@ -37,6 +37,24 @@ contracts are read from PDFs by Head Office staff, who will keep the rates in a 
 - **Demo data** (`npm run seed:demo`): ten invented hotels with full contracts, attraction fees, packages, promotions,
   restaurants, nationalities, all `source = DEMO`, hidden by Settings > Show demo data.
 
+## Head Office screens (all of FR-17)
+
+Destinations, attractions (with the Tuk Tuk flag), distances (look up a pair, enter a road distance, clear suspect rows),
+hotels (details, rooms, child rule, dietary cover, inclusions, contract activate/end), the small rate families, vehicle
+types, vehicles, drivers, guides and languages, restaurants, site-tour packages with their sites, promotions with their
+value, seasons, nationalities, hotel inclusion list, info articles, and the rate sync. Edits go through `manage-*.ts`
+(validated, audited, one transaction); every edit screen is the same generic `ManagedForm`. Destinations and attractions
+are switched off rather than deleted; info articles and packages can be deleted.
+
+Not editable by hand on purpose: hotel contract rates (the Google Sheet is the source), meal plans and miscellaneous cost
+types (fixed lists).
+
+## The import never overwrites
+
+After the first import, Head Office owns the data. A re-run adds what is missing but never updates or removes an existing
+row, never reloads distances or the legacy vehicle and guide rates, and never replaces a hotel's child rule, dietary cover
+or inclusions. Contracts stay Draft until activated, and are skipped altogether once the sheet has loaded any.
+
 ## What was deliberately not copied or changed
 
 - Drivers' national ID numbers, birth dates and home addresses (not needed to schedule or call a driver).
@@ -49,8 +67,11 @@ contracts are read from PDFs by Head Office staff, who will keep the rates in a 
 
 ## Known data issues found
 
-- The old `destination` list mixes real places with route and mileage entries ("Add 100Km", "Extra Mileage 16 Km",
-  "Garage") and hotel names. They are loaded as-is; Head Office should deactivate the ones nobody plans a stay in.
+- The old `destination` list mixed real places with non-places. 15 mileage adjustments ("Add 100Km", "Add. 15 Miles", "Less 20 Km",
+  "Extra Mileage 16 Km", "Vehicle Provided For Up To 80 Km Max", "Airport To Colombo Fixed") are not imported; 19 route variants,
+  yard/garage/event entries, activities and hotel names ("Bentota Via Hiway", "Garage", "Earls Regency Hotel") are imported switched off
+  (`destination-rules.ts`). Spelling duplicates that hotels point to (Belihuloya / Belihulouya, Nuwara Eliya / Nuwaraeliya,
+  Bentota / Benthota, Pottuvil / Potuvil) are left for Head Office to tidy; there is no merge tool yet.
 - 1,287 of the 1,399 properties are bare shells (no rooms or rates) and are never suggested.
 - Legacy rooms have no max adults / children / extra-bed limits, so those limits are not enforced for them.
 

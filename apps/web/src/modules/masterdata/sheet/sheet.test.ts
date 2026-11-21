@@ -47,7 +47,7 @@ describe("parseSheet", () => {
     expect(p.contracts[0]).toMatchObject({ hotel: "Hill Hotel", currency: "USD", taxIncluded: true, serviceChargeIncluded: null, status: "ACTIVE", row: 3 });
     expect(p.errors).toEqual([{ tab: "Contracts", row: 5, message: expect.stringContaining("Valid from") }]);
     expect(p.rates[0]).toMatchObject({ mealPlan: "BB", occupancy: "DBL", cents: 12000, row: 2 });
-    expect(p.rooms[0]).toMatchObject({ pricingUnit: "ROOM", maxAdults: 3 });
+    expect(p.rooms[0]).toMatchObject({ pricingUnit: null, maxAdults: 3 });
     expect(p.tabsPresent).toEqual(["Contracts", "Periods", "Rooms", "Rates"]);
   });
 

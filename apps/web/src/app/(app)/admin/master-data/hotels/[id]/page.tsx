@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
+import { LinkButton } from "@/components/ui/button";
 import { Alert, Card, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusBadge } from "@/components/status-badge";
@@ -156,7 +157,12 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
       <PageHeader
         title={p.name}
         description={`${d.type ?? "Property"} in ${d.destination}${p.starRating ? ` · ${p.starRating} star` : ""}`}
-        actions={p.source === "DEMO" ? <StatusBadge status="review" label="Demo data" /> : null}
+        actions={
+          <>
+            {p.source === "DEMO" ? <StatusBadge status="review" label="Demo data" /> : null}
+            {canWrite ? <LinkButton href={`/admin/master-data/hotels/${propertyId}/edit`}>Edit hotel</LinkButton> : null}
+          </>
+        }
       />
       <p className="-mt-3 mb-6 text-sm">
         <Link href="/admin/master-data/hotels" className="font-semibold text-link hover:text-link-hover">
@@ -184,7 +190,7 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
           />
         </Card>
 
-        <Card title={`Rooms (${d.rooms.length})`} description="Rooms are set up from the Rooms tab of the rate sheet.">
+        <Card title={`Rooms (${d.rooms.length})`} description="Rooms come from the Rooms tab of the rate sheet or from Edit hotel.">
           {d.rooms.length === 0 ? (
             <p className="text-sm text-muted">No rooms yet.</p>
           ) : (

@@ -2,15 +2,17 @@
  * One-off, repeatable copy of the old `tour-management` database into the masterdata schema.
  *
  * - The source connection is opened read-only; nothing is ever written to the old database.
- * - Safe to run again: rows are matched on their old ids (or names) and updated, not duplicated. Contracts and rates are
+ * - Safe to run again: rows are matched on their old ids (or names) and never duplicated, and a row that already exists is NOT
+ *   overwritten, so edits Head Office made since (an inactive hotel, a Tuk Tuk flag, a corrected phone) survive. Contracts and rates are
  *   skipped once the Google Sheet has loaded any (the sheet is then the source of truth for them).
  * - Deliberately NOT copied: drivers' national ID numbers, birth dates and home addresses; the 3,074 expired v1 hotel
  *   rates (2018-2024; they stay in the old database as history); ROADA / ROADB distance variants (near copies of ROAD).
  * - Suspect distances (self-pointing, zero or negative) are kept but flagged, and never used for pricing.
  */
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { getDb, type Database, type Tx } from "@/modules/shared/server";
+import { classifyDestination } from "./destination-rules";
 import { contractKey } from "./keys";
 import * as t from "./schema";
 
@@ -52,15 +54,18 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   const report: ImportReport = {};
 
   // ---- destinations
-  const destRows = await read("select id, name, region, country from destination order by id");
+  const allDest = await read("select id, name, region, country from destination order by id");
+  // Mileage adjustments typed in as destinations ("Add 100Km") are not places: skipped, with their distance rows.
+  const destRows = allDest.filter((r) => classifyDestination(String(r.name)) !== "MILEAGE");
+  report.destinationsSkippedMileage = allDest.length - destRows.length;
   const destMap = new Map<number, number>();
   for (const part of chunks(destRows, 200)) {
     const saved = await tx
       .insert(t.destination)
-      .values(part.map((r) => ({ legacyId: num(r.id)!, name: String(r.name), region: str(r.region), country: str(r.country) ?? "Sri Lanka" })))
+      .values(part.map((r) => ({ legacyId: num(r.id)!, name: String(r.name), region: str(r.region), country: str(r.country) ?? "Sri Lanka", active: classifyDestination(String(r.name)) === "PLACE" })))
       .onConflictDoUpdate({
         target: t.destination.legacyId,
-        set: { name: sql`excluded.name`, region: sql`excluded.region`, country: sql`excluded.country` },
+        set: { legacyId: sql`excluded.legacy_id` },
       })
       .returning({ id: t.destination.id, legacyId: t.destination.legacyId });
     for (const s of saved) destMap.set(s.legacyId!, s.id);
@@ -87,7 +92,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     await tx
       .insert(t.mealPlan)
       .values({ code, name: String(r.name), sort: sort < 0 ? 99 : sort })
-      .onConflictDoUpdate({ target: t.mealPlan.code, set: { name: String(r.name), sort: sort < 0 ? 99 : sort } });
+      .onConflictDoNothing();
   }
   const byName = async (table: typeof t.propertyType, query: string) => {
     const legacy = await read(query);
@@ -106,7 +111,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     await tx
       .insert(t.hotelInclusion)
       .values({ name: String(r.name), description: str(r.description) })
-      .onConflictDoUpdate({ target: t.hotelInclusion.name, set: { description: str(r.description) } });
+      .onConflictDoNothing();
   }
   const inclusionIds = new Map((await tx.select().from(t.hotelInclusion)).map((r) => [r.name, r.id]));
   const inclusionMap = new Map(inclusions.map((r) => [num(r.id)!, inclusionIds.get(String(r.name))!]));
@@ -129,7 +134,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       .values({ legacyId: num(r.id)!, name, minCapacity: num(r.min_capacity)!, maxCapacity: num(r.max_capacity)!, guideRule, sort: num(r.id)! })
       .onConflictDoUpdate({
         target: t.vehicleType.legacyId,
-        set: { name, minCapacity: num(r.min_capacity)!, maxCapacity: num(r.max_capacity)!, guideRule },
+        set: { legacyId: num(r.id)! },
       })
       .returning({ id: t.vehicleType.id });
     vtMap.set(num(r.id)!, saved!.id);
@@ -152,7 +157,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       })
       .onConflictDoUpdate({
         target: t.driver.legacyId,
-        set: { name: String(r.name), shortName: str(r.shortname), phone: str(r.contact), licenseNo: str(r.license_no), role: String(r.role), isChauffeurGuide: Boolean(r.is_chauffeur), active: Boolean(r.active) },
+        set: { legacyId: num(r.id)! },
       })
       .returning({ id: t.driver.id });
     driverMap.set(num(r.id)!, saved!.id);
@@ -178,7 +183,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       driverId: r.driver_id == null ? null : (driverMap.get(num(r.driver_id)!) ?? null),
       active: Boolean(r.active),
     };
-    await tx.insert(t.vehicle).values({ legacyId: num(r.id)!, ...values }).onConflictDoUpdate({ target: t.vehicle.legacyId, set: values });
+    await tx.insert(t.vehicle).values({ legacyId: num(r.id)!, ...values }).onConflictDoUpdate({ target: t.vehicle.legacyId, set: { legacyId: num(r.id)! } });
   }
   report.vehicles = vehicleRows.length;
 
@@ -201,7 +206,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       )
       .onConflictDoUpdate({
         target: t.guide.legacyId,
-        set: { guideNo: sql`excluded.guide_no`, name: sql`excluded.name`, phone: sql`excluded.phone`, email: sql`excluded.email`, town: sql`excluded.town`, active: sql`excluded.active` },
+        set: { legacyId: sql`excluded.legacy_id` },
       })
       .returning({ id: t.guide.id, legacyId: t.guide.legacyId });
     for (const s of saved) guideMap.set(s.legacyId!, s.id);
@@ -231,7 +236,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       tukTuk: tuk.has(num(r.id)!),
       source: "LEGACY" as const,
     };
-    await tx.insert(t.attraction).values({ legacyId: num(r.id)!, ...values }).onConflictDoUpdate({ target: t.attraction.legacyId, set: values });
+    await tx.insert(t.attraction).values({ legacyId: num(r.id)!, ...values }).onConflictDoUpdate({ target: t.attraction.legacyId, set: { legacyId: num(r.id)! } });
   }
   report.attractions = attractionRows.length;
 
@@ -271,7 +276,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     const [saved] = await tx
       .insert(t.property)
       .values({ legacyV2Id: num(r.id)!, ...values })
-      .onConflictDoUpdate({ target: t.property.legacyV2Id, set: values })
+      .onConflictDoUpdate({ target: t.property.legacyV2Id, set: { legacyV2Id: num(r.id)! } })
       .returning({ id: t.property.id });
     v2Map.set(num(r.id)!, saved!.id);
     if (values.legacyId) v1ToProperty.set(values.legacyId, saved!.id);
@@ -336,21 +341,21 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     const [saved] = await tx
       .insert(t.propertyRoom)
       .values({ legacyV2Id: num(r.id)!, ...values })
-      .onConflictDoUpdate({ target: t.propertyRoom.legacyV2Id, set: values })
+      .onConflictDoUpdate({ target: t.propertyRoom.legacyV2Id, set: { legacyV2Id: num(r.id)! } })
       .returning({ id: t.propertyRoom.id });
     roomMap.set(num(r.id)!, saved!.id);
   }
   report.rooms = roomMap.size;
 
-  const v2Ids = [...v2Map.values()];
-  if (v2Ids.length) {
-    await tx.delete(t.propertyChildRule).where(inArray(t.propertyChildRule.propertyId, v2Ids));
-    await tx.delete(t.propertyDietary).where(inArray(t.propertyDietary.propertyId, v2Ids));
-  }
+  // Child rules, dietary cover and inclusions are copied only for hotels that have none yet, so a re-run never undoes what Head Office edited.
+  const hasChildRule = new Set((await tx.select({ id: t.propertyChildRule.propertyId }).from(t.propertyChildRule)).map((r) => r.id));
+  const hasDietary = new Set((await tx.select({ id: t.propertyDietary.propertyId }).from(t.propertyDietary)).map((r) => r.id));
+  const hasInclusion = new Set((await tx.select({ id: t.propertyInclusion.propertyId }).from(t.propertyInclusion)).map((r) => r.id));
+
   const childRules = await read("select property_id, age_from, age_to, bed_arrangement, stay_policy, meal_policy, breakfast_policy, notes from property_child_rule_v2");
   const childValues = childRules.flatMap((r) => {
     const propertyId = v2Map.get(num(r.property_id)!);
-    return propertyId
+    return propertyId && !hasChildRule.has(propertyId)
       ? [{ propertyId, ageFrom: String(r.age_from), ageTo: String(r.age_to), bedArrangement: String(r.bed_arrangement), stayPolicy: String(r.stay_policy), mealPolicy: str(r.meal_policy), breakfastPolicy: str(r.breakfast_policy), notes: str(r.notes) }]
       : [];
   });
@@ -361,7 +366,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   const dietaryValues = dietary.flatMap((r) => {
     const propertyId = v2Map.get(num(r.property_id)!);
     const dietaryId = dietaryMap.get(num(r.dietary_category_id)!);
-    return propertyId && dietaryId ? [{ propertyId, dietaryId, onRequest: Boolean(r.on_request) }] : [];
+    return propertyId && dietaryId && !hasDietary.has(propertyId) ? [{ propertyId, dietaryId, onRequest: Boolean(r.on_request) }] : [];
   });
   for (const part of chunks(dietaryValues, 500)) await tx.insert(t.propertyDietary).values(part).onConflictDoNothing();
   report.dietary = dietaryValues.length;
@@ -371,11 +376,9 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   for (const r of propInclusions) {
     const propertyId = v1ToProperty.get(num(r.property_id)!);
     const inclusionId = inclusionMap.get(num(r.inclusion_id)!);
-    if (propertyId && inclusionId) inclusionValues.set(`${propertyId}:${inclusionId}`, { propertyId, inclusionId, cost: str(r.cost) });
+    if (propertyId && inclusionId && !hasInclusion.has(propertyId)) inclusionValues.set(`${propertyId}:${inclusionId}`, { propertyId, inclusionId, cost: str(r.cost) });
   }
-  const touched = [...new Set([...inclusionValues.values()].map((v) => v.propertyId))];
-  for (const part of chunks(touched, 500)) await tx.delete(t.propertyInclusion).where(inArray(t.propertyInclusion.propertyId, part));
-  for (const part of chunks([...inclusionValues.values()], 500)) await tx.insert(t.propertyInclusion).values(part);
+  for (const part of chunks([...inclusionValues.values()], 500)) await tx.insert(t.propertyInclusion).values(part).onConflictDoNothing();
   report.inclusions = inclusionValues.size;
 
   // ---- hotel contracts and rates (skipped once the sheet has loaded any)
@@ -387,7 +390,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   }
 
   // ---- other rates
-  await tx.delete(t.rate).where(and(eq(t.rate.source, "LEGACY"), inArray(t.rate.family, ["VEHICLE_PER_KM", "GUIDE_ACCOMMODATION"])));
+  const [haveRates] = await tx.select({ id: t.rate.id }).from(t.rate).where(inArray(t.rate.family, ["VEHICLE_PER_KM", "GUIDE_ACCOMMODATION"])).limit(1);
   const vehicleRates = await read("select vehicle_type_id, season_id, rate, effective_from::text f, effective_to::text e from vehicle_rate");
   const rateValues: (typeof t.rate.$inferInsert)[] = vehicleRates.flatMap((r) => {
     const subjectId = vtMap.get(num(r.vehicle_type_id)!);
@@ -412,8 +415,12 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       createdBy: "legacy_import",
     });
   }
-  if (rateValues.length) await tx.insert(t.rate).values(rateValues);
-  report.rates = rateValues.length;
+  if (haveRates) {
+    report.rates = "skipped: vehicle and guide rates already exist";
+  } else {
+    if (rateValues.length) await tx.insert(t.rate).values(rateValues);
+    report.rates = rateValues.length;
+  }
 
   // ---- info articles
   const articles = await read("select id, category, destination_id, title, body from info_article order by id");
@@ -421,13 +428,13 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     await tx
       .insert(t.infoArticle)
       .values(part.map((r) => ({ legacyId: num(r.id)!, category: String(r.category), destinationId: r.destination_id == null ? null : (destMap.get(num(r.destination_id)!) ?? null), title: String(r.title), body: String(r.body) })))
-      .onConflictDoUpdate({ target: t.infoArticle.legacyId, set: { category: sql`excluded.category`, destinationId: sql`excluded.destination_id`, title: sql`excluded.title`, body: sql`excluded.body` } });
+      .onConflictDoUpdate({ target: t.infoArticle.legacyId, set: { legacyId: sql`excluded.legacy_id` } });
   }
   report.infoArticles = articles.length;
 
-  // ---- distances: ROAD (hand-entered) and OSM (computed); reloaded in full each time
+  // ---- distances: ROAD (hand-entered) and OSM (computed); loaded once (later runs keep what is there)
   const distances = await read("select from_destination_id, to_destination_id, route_type, distance_km, duration_minutes from location_distance where route_type in ('ROAD', 'OSM')");
-  await tx.delete(t.locationDistance);
+  const [haveDistance] = await tx.select({ id: t.locationDistance.id }).from(t.locationDistance).limit(1);
   let suspect = 0;
   const distValues = distances.flatMap((r) => {
     const fromId = destMap.get(num(r.from_destination_id)!);
@@ -438,9 +445,13 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
     if (bad) suspect++;
     return [{ fromId, toId, routeType: String(r.route_type), distanceKm: km < 0 ? "0" : String(r.distance_km), durationMinutes: num(r.duration_minutes), suspect: bad }];
   });
-  for (const part of chunks(distValues, 2000)) await tx.insert(t.locationDistance).values(part);
-  report.distances = distValues.length;
-  report.distancesSuspect = suspect;
+  if (haveDistance) {
+    report.distances = "skipped: distances already loaded (road distances entered since are kept)";
+  } else {
+    for (const part of chunks(distValues, 2000)) await tx.insert(t.locationDistance).values(part);
+    report.distances = distValues.length;
+    report.distancesSuspect = suspect;
+  }
 
   await markRated(tx);
   return report;

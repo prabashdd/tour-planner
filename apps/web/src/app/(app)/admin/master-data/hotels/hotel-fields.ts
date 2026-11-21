@@ -1,0 +1,28 @@
+import type { FieldDef } from "@/components/managed-form";
+
+type Opt = { id: number; name: string };
+
+/** The fields of the hotel details form, shared by "New hotel" and "Edit hotel". */
+export function hotelFields(destinations: Opt[], types: Opt[]): FieldDef[] {
+  return [
+    { kind: "text", name: "name", label: "Hotel name", required: true },
+    { kind: "text", name: "code", label: "Short code", hint: "Optional; can be used instead of the name in the rate sheet" },
+    { kind: "select", name: "destinationId", label: "Destination", required: true, blankLabel: "Choose…", options: destinations.map((d) => ({ value: String(d.id), label: d.name })) },
+    { kind: "select", name: "typeId", label: "Type", blankLabel: "Not set", options: types.map((t) => ({ value: String(t.id), label: t.name })) },
+    { kind: "number", name: "starRating", label: "Star rating", inputMode: "numeric", hint: "1 to 5" },
+    { kind: "text", name: "legalName", label: "Legal name" },
+    { kind: "text", name: "address", label: "Address", wide: true },
+    { kind: "text", name: "phone", label: "Phone" },
+    { kind: "email", name: "email", label: "Reservations email" },
+    { kind: "text", name: "website", label: "Website" },
+    { kind: "time", name: "checkInTime", label: "Check-in time", hint: "24-hour, for example 14:00" },
+    { kind: "time", name: "checkOutTime", label: "Check-out time", hint: "24-hour, for example 11:00" },
+    { kind: "select", name: "babyCot", label: "Baby cot", blankLabel: "Not stated", options: [{ value: "COMPLIMENTARY", label: "Free" }, { value: "CHARGEABLE", label: "Charged (price on the contract)" }, { value: "ON_REQUEST", label: "On request" }, { value: "NOT_AVAILABLE", label: "Not available" }] },
+    { kind: "select", name: "extraBeds", label: "Extra beds", blankLabel: "Not stated", options: [{ value: "AVAILABLE", label: "Available" }, { value: "ON_REQUEST", label: "On request" }, { value: "NOT_AVAILABLE", label: "Not available" }] },
+    { kind: "checkbox", name: "childrenAllowed", label: "Children welcome" },
+    { kind: "checkbox", name: "vatRegistered", label: "VAT registered" },
+    { kind: "textarea", name: "paymentTerms", label: "Payment terms", rows: 3 },
+    { kind: "textarea", name: "notes", label: "Notes", rows: 3 },
+    { kind: "checkbox", name: "active", label: "Offered to Agents" },
+  ];
+}
