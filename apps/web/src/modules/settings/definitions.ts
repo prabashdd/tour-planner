@@ -1,0 +1,122 @@
+/**
+ * Every configurable business rule that Head Office may change without a release (FRS NFR-1), declared once.
+ * The admin screen is generated from this list; other modules read values by key with getSetting().
+ *
+ * Secrets (API keys, the Google service account) are NOT settings: they live in environment variables.
+ * Money is held as integer US cents (type "money_usd"). Seasons and per-property rules are master data, not settings.
+ */
+
+export type SettingType =
+  | "text"
+  | "textarea"
+  | "email"
+  | "phone"
+  | "url"
+  | "integer"
+  | "decimal"
+  | "percent"
+  | "money_usd"
+  | "boolean"
+  | "select";
+
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "notifications" | "access" | "system";
+
+export type SettingDefinition = {
+  readonly key: string;
+  readonly group: SettingGroupId;
+  readonly label: string;
+  readonly help?: string;
+  readonly type: SettingType;
+  /** Used until Head Office saves a value. Strings for text-like types, numbers for numeric types, cents for money. */
+  readonly default: string | number | boolean;
+  /** Text-like: an empty value is allowed only when required is false. */
+  readonly required?: boolean;
+  readonly min?: number;
+  readonly max?: number;
+  readonly maxLength?: number;
+  readonly unit?: string;
+  readonly options?: readonly { readonly value: string; readonly label: string }[];
+};
+
+export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; description: string }[] = [
+  { id: "company", label: "Company profile", description: "Shown on vouchers, invoices and emails (FR-12.4)." },
+  { id: "pricing", label: "Pricing", description: "Rates and rules the quotation engine applies (FR-4.7, FR-5.5, FR-7.3, FR-9.1, FR-10)." },
+  { id: "quotation", label: "Quotations", description: "What every quotation states (FR-9.4)." },
+  { id: "invoice", label: "Invoices", description: "Invoice numbering (FR-12.4)." },
+  { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
+  { id: "notifications", label: "Notifications", description: "Email sender details and switches (FR-13)." },
+  { id: "access", label: "Sign-in and access", description: "Registration and session rules." },
+  { id: "system", label: "System", description: "Switches for the whole system." },
+];
+
+export const SETTING_DEFINITIONS = [
+  // ---- Company profile
+  { key: "company.name", group: "company", label: "Company name", type: "text", default: "Serene Travels (Pvt) Ltd", required: true, maxLength: 120 },
+  { key: "company.address", group: "company", label: "Address", type: "textarea", default: "", maxLength: 400 },
+  { key: "company.phone", group: "company", label: "Phone", type: "phone", default: "" },
+  { key: "company.email", group: "company", label: "Contact email", type: "email", default: "" },
+  { key: "company.website", group: "company", label: "Website", type: "url", default: "" },
+  { key: "company.document_footer", group: "company", label: "Voucher and invoice footer", type: "textarea", default: "", maxLength: 600, help: "A short line printed at the bottom of every PDF." },
+
+  // ---- Pricing
+  { key: "pricing.usd_to_lkr", group: "pricing", label: "Exchange rate", type: "decimal", default: 333, required: true, min: 1, max: 100000, unit: "LKR per USD", help: "Some rates (vehicle and per-km, Tuk Tuk fares, guide accommodation) are held in rupees and converted to US dollars with this rate (FR-9.2). The rate in force when a quotation is Finalized is stored on it. Replace the starting value with today's rate." },
+  { key: "pricing.guest_entry_tax_percent", group: "pricing", label: "Tax on guest entry fees", type: "percent", default: 18, required: true, min: 0, max: 100, unit: "%", help: "Applies to guest entry fees only, not to the guide's own fee (FR-7.3, FR-7.4)." },
+  { key: "pricing.outside_meal_extra_km", group: "pricing", label: "Extra distance when meals are bought outside the hotel", type: "integer", default: 15, required: true, min: 0, max: 200, unit: "km", help: "Added to the day's tour distance for Half Board or Bed & Breakfast days where the box is ticked (FR-4.7, FR-4.8)." },
+  { key: "pricing.outside_meal_rate_per_km_lkr", group: "pricing", label: "Rate for that extra distance", type: "decimal", default: 0, required: true, min: 0, max: 100000, unit: "LKR per km", help: "FR-5.5. Not supplied by the business yet: until it is entered, the extra distance is costed at zero and flagged." },
+  { key: "pricing.markup_review_threshold_percent", group: "pricing", label: "Manager review required below this markup", type: "percent", default: 8, required: true, min: 0, max: 100, unit: "%", help: "A quotation with less markup than this must be reviewed by the Manager (confirmed business rule, FRS 6.1 item 1)." },
+  { key: "pricing.default_markup_percent", group: "pricing", label: "Default markup on a new quotation", type: "percent", default: 10, required: true, min: 0, max: 500, unit: "%", help: "Starting value; the Agent can change it per quotation. A starting figure to confirm with the business." },
+
+  // ---- Quotations
+  { key: "quotation.validity_days", group: "quotation", label: "Quotation validity", type: "integer", default: 14, required: true, min: 1, max: 365, unit: "days", help: "Printed on the quotation (FR-9.4). A starting figure to confirm with the business." },
+  { key: "quotation.payment_terms", group: "quotation", label: "Payment terms", type: "textarea", default: "", maxLength: 1000, help: "Printed on the quotation (FR-9.4). The system does not take payment." },
+
+  // ---- Invoices
+  { key: "invoice.number_prefix", group: "invoice", label: "Invoice number prefix", type: "text", default: "INV", required: true, maxLength: 10 },
+  { key: "invoice.number_digits", group: "invoice", label: "Digits in the running number", type: "integer", default: 5, required: true, min: 3, max: 10 },
+  { key: "invoice.number_includes_year", group: "invoice", label: "Include the year and restart each year", type: "boolean", default: true },
+
+  // ---- Rate sync
+  { key: "ratesync.enabled", group: "ratesync", label: "Read hotel rates from the Google Sheet every night", type: "boolean", default: false },
+  { key: "ratesync.sheet_id", group: "ratesync", label: "Google Sheet ID", type: "text", default: "", maxLength: 120, help: "The long id in the sheet's address. Share the sheet (read-only) with the service account's email." },
+  { key: "ratesync.auto_apply", group: "ratesync", label: "Apply new and changed rows that pass checks automatically", type: "boolean", default: true, help: "Rows that disappear from the sheet are only flagged, never ended automatically." },
+
+  // ---- Notifications
+  { key: "notifications.from_name", group: "notifications", label: "Sender name", type: "text", default: "Serene Travels", required: true, maxLength: 80 },
+  { key: "notifications.reply_to", group: "notifications", label: "Reply-to address", type: "email", default: "" },
+  { key: "notifications.email_enabled", group: "notifications", label: "Send emails", type: "boolean", default: true, help: "Turn off while testing so no real person is emailed." },
+
+  // ---- Sign-in and access
+  { key: "auth.registration_open", group: "access", label: "Agents can register themselves", type: "boolean", default: true, help: "New registrations still need Head Office to verify them." },
+  { key: "auth.session_idle_hours", group: "access", label: "Sign out after inactivity", type: "integer", default: 12, required: true, min: 1, max: 72, unit: "hours" },
+  { key: "auth.password_min_length", group: "access", label: "Minimum password length", type: "integer", default: 10, required: true, min: 8, max: 64, unit: "characters" },
+
+  // ---- System
+  { key: "system.demo_data_visible", group: "system", label: "Show demo data", type: "boolean", default: true, help: "Demo rates and records are flagged DEMO. Turn off before go-live." },
+] as const satisfies readonly SettingDefinition[];
+
+export type SettingKey = (typeof SETTING_DEFINITIONS)[number]["key"];
+
+type DefinitionOf<K extends SettingKey> = Extract<(typeof SETTING_DEFINITIONS)[number], { key: K }>;
+
+type ValueByType = {
+  text: string;
+  textarea: string;
+  email: string;
+  phone: string;
+  url: string;
+  integer: number;
+  decimal: number;
+  percent: number;
+  money_usd: number;
+  boolean: boolean;
+  select: string;
+};
+
+/** The TypeScript type of a setting's value, from its declared type: getSetting("pricing.usd_to_lkr") is a number. */
+export type SettingValue<K extends SettingKey> = ValueByType[DefinitionOf<K>["type"]];
+
+const BY_KEY: ReadonlyMap<string, SettingDefinition> = new Map(SETTING_DEFINITIONS.map((d) => [d.key, d]));
+
+export function findDefinition(key: string): SettingDefinition | undefined {
+  return BY_KEY.get(key);
+}

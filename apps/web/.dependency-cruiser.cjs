@@ -42,7 +42,7 @@ module.exports = {
       name: "app-uses-public-api-only",
       severity: "error",
       comment: "Pages and components may import only a module's public API.",
-      from: { path: "^src/(app|components)/" },
+      from: { path: "^src/(app|components|lib)/" },
       to: { path: "^src/modules/", pathNot: [PUBLIC_API] },
     },
     {
@@ -68,6 +68,6 @@ module.exports = {
     includeOnly: "^src",
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
-    exclude: { path: "\\.test\\.tsx?$" },
+    exclude: { path: "(\\.test\\.tsx?$|^src/test/)" },
   },
 };

@@ -42,9 +42,21 @@ create database some_db tablespace d_data;                -- or: alter database 
 
 To move it back: `alter database serene_travels set tablespace pg_default;` then `drop tablespace d_data;`.
 
+## Demo accounts and tests
+
+```bash
+cd apps/web
+npm run seed:dev    # admin, manager, agent, pending.agent (local only; the shared development password is in scripts/seed-dev.ts)
+npm test            # unit + integration tests; creates and migrates the database serene_travels_test on first run
+```
+
+The integration tests empty their own database (`serene_travels_test`, in the `d_data` tablespace on D when it exists), never `serene_travels`.
+Password reset emails are not sent anywhere yet: in local development read them at **Administration > Dev mailbox**.
+
 ## Checks
 
 ```bash
-npm run ci        # lint, typecheck, module boundaries, unit tests
+cd apps/web
+npm run ci        # lint, typecheck, module boundaries, unit and integration tests
 npm run build
 ```

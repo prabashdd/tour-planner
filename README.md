@@ -40,6 +40,6 @@ npm run build
 
 ## Status
 
-Phase 0 (foundations) is done: app shell with the brand theme, module skeleton with enforced boundaries, database and
-migrations, money helpers with tests, CI and deploy workflows (deploy and preview are untested until the Vercel project exists).
-Next: Phase 1 (identity and settings).
+Phase 0 (foundations) and Phase 1 (identity and settings) are done: sign-in, registration with Head Office verification, password
+reset, roles and permissions, users and companies administration, and the Settings framework, with 100+ automated tests.
+Deploy and preview workflows are untested until the Vercel project exists. Next: Phase 2 (master data).

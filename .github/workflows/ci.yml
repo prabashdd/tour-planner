@@ -42,6 +42,7 @@ jobs:
     env:
       APP_ENV: local
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/serene_travels_ci
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/serene_travels_ci
       NEXT_TELEMETRY_DISABLED: "1"
 
     steps:
@@ -64,11 +65,12 @@ jobs:
       - name: Module boundaries
         run: npm run check:modules
 
-      - name: Unit tests
-        run: npm test
-
+      # The database is still empty here, so this proves the migrations build the schema from nothing.
       - name: Migrations apply to an empty database
         run: npm run db:migrate
+
+      - name: Unit and integration tests
+        run: npm test
 
       - name: Build
         run: npm run build

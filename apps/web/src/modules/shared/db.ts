@@ -21,6 +21,18 @@ export function getDb() {
   return drizzle(pool());
 }
 
+/** The database handle, and the handle passed to a transaction callback; most helpers accept either. */
+export type Database = ReturnType<typeof getDb>;
+export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type DbOrTx = Database | Tx;
+
+/** Close the pool (tests and scripts; a serverless function never needs to). */
+export async function closeDb(): Promise<void> {
+  const p = holder.__serenePool;
+  holder.__serenePool = undefined;
+  await p?.end();
+}
+
 /** True when the database answers a trivial query. Never throws and never reveals why it failed. */
 export async function pingDb(): Promise<boolean> {
   try {

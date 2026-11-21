@@ -1,0 +1,32 @@
+-- Default role permissions (Head Office holds every permission; ADMIN is also treated as all-permitted in code).
+-- Kept in step with DEFAULT_ROLE_PERMISSIONS by a unit test. Later changes go in a new migration.
+INSERT INTO "identity"."role_permissions" ("role", "permission") VALUES
+  ('ADMIN', 'users_manage_access'),
+  ('ADMIN', 'companies_manage_access'),
+  ('ADMIN', 'settings_manage_access'),
+  ('ADMIN', 'masterdata_read_access'),
+  ('ADMIN', 'masterdata_write_access'),
+  ('ADMIN', 'quotation_create_access'),
+  ('ADMIN', 'quotation_view_team_access'),
+  ('ADMIN', 'quotation_view_all_access'),
+  ('ADMIN', 'quotation_review_access'),
+  ('ADMIN', 'quotation_misc_costs_access'),
+  ('ADMIN', 'booking_manage_access'),
+  ('ADMIN', 'booking_view_team_access'),
+  ('ADMIN', 'booking_view_all_access'),
+  ('ADMIN', 'packages_manage_access'),
+  ('ADMIN', 'reports_view_access'),
+  ('ADMIN', 'info_view_access'),
+  ('MANAGER', 'masterdata_read_access'),
+  ('MANAGER', 'masterdata_write_access'),
+  ('MANAGER', 'quotation_view_team_access'),
+  ('MANAGER', 'quotation_review_access'),
+  ('MANAGER', 'quotation_misc_costs_access'),
+  ('MANAGER', 'booking_view_team_access'),
+  ('MANAGER', 'reports_view_access'),
+  ('MANAGER', 'info_view_access'),
+  ('AGENT', 'quotation_create_access'),
+  ('AGENT', 'booking_manage_access'),
+  ('AGENT', 'packages_manage_access'),
+  ('AGENT', 'info_view_access')
+ON CONFLICT DO NOTHING;

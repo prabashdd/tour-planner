@@ -132,7 +132,7 @@ AWS figures are from your `Serene_Travels_AWS_Hosting_Plan.pdf` (six Java proces
 | Phase | Content |
 |---|---|
 | 0 | **DONE 2026-11-21**: repo, Next.js 16 + Tailwind brand tokens (light/dark), Drizzle + `shared.audit_log` migration, module skeleton with enforced boundaries, money helpers with tests, env validation, `/api/health`, CI / deploy / preview / security workflows (deploy and preview untested until Vercel exists), ADRs 0001-0004 |
-| 1 | identity + settings: login/register/forgot, roles, teams, companies, settings framework, audit |
+| 1 | **DONE 2026-11-21**: identity (register, sign-in, forgot/reset, roles, permissions, teams, companies, admin screens, same rules as the old user-service) and the Settings framework (typed, validated, audited, optimistic-locked, generated screen); 102 automated tests |
 | 2 | masterdata: schema, ETL from `tour-management`, demo data, read facade, Head Office screens, Google Sheet sync |
 | 3 | quotation: pricing engine (unit-tested against FRS rules), Plan Tour wizard, running cost, drafts, review workflow, misc costs, promotions |
 | 4 | notification: outbox, in-app + email, notification log, Agent notified at Finalized |
@@ -146,5 +146,4 @@ region is Singapore for functions and Neon (Mumbai not confirmed on Neon); the G
 Still open:
 - **B. Google Cloud service account.** Who owns it (needed in Phase 2 for the rate sync)?
 - **C. Domain.** Production domain name and the `uat.` subdomain.
-- **E. Auth library spike (Phase 1).** Confirm Better Auth against the permission model, or implement sessions in the `identity` module.
 - **F. Vercel and GitHub set-up.** Guided walk-through when you are ready (hosting-plan.md section 9); nothing has been created, linked or pushed.

@@ -1,0 +1,67 @@
+import { sql } from "drizzle-orm";
+import { hashPassword } from "@/modules/identity/password";
+import { loadPermissions } from "@/modules/identity/sessions";
+import { company, users } from "@/modules/identity/schema";
+import type { Role } from "@/modules/identity/roles";
+import type { SessionUser } from "@/modules/identity/types";
+import { getDb } from "@/modules/shared/server";
+
+/** Empty every table the tests write to (role_permissions keeps its migration seed). */
+export async function resetDatabase(): Promise<void> {
+  await getDb().execute(sql`
+    truncate identity.users, identity.company, identity.sessions, identity.password_resets, identity.rate_limits,
+             settings.setting, shared.audit_log, shared.email_outbox
+    restart identity cascade
+  `);
+}
+
+export const TEST_PASSWORD = "correct horse battery staple 42";
+
+let counter = 0;
+
+export async function makeCompany(overrides: Partial<typeof company.$inferInsert> = {}) {
+  const [row] = await getDb()
+    .insert(company)
+    .values({ name: `Company ${++counter}`, verified: true, ...overrides })
+    .returning();
+  return row!;
+}
+
+/** Insert a user directly (verified and active by default) and return it as a SessionUser, as a page would see it. */
+export async function makeUser(
+  role: Role,
+  overrides: Partial<typeof users.$inferInsert> = {},
+): Promise<{ user: SessionUser; id: string; username: string; password: string }> {
+  const n = ++counter;
+  const username = overrides.username ?? `${role.toLowerCase()}${n}`;
+  const db = getDb();
+  let companyId = overrides.companyId ?? null;
+  if (role === "AGENT" && !companyId) companyId = (await makeCompany()).id;
+  const [row] = await db
+    .insert(users)
+    .values({
+      username,
+      email: overrides.email ?? `${username}@example.test`,
+      firstName: overrides.firstName ?? role,
+      lastName: overrides.lastName ?? `User ${n}`,
+      passwordHash: await hashPassword(TEST_PASSWORD),
+      role,
+      verified: true,
+      active: true,
+      ...overrides,
+      companyId,
+    })
+    .returning();
+  const user: SessionUser = {
+    id: row!.id,
+    username: row!.username,
+    email: row!.email,
+    firstName: row!.firstName,
+    lastName: row!.lastName,
+    role,
+    managerId: row!.managerId,
+    companyId: row!.companyId,
+    permissions: await loadPermissions(db, role),
+  };
+  return { user, id: row!.id, username: row!.username, password: TEST_PASSWORD };
+}

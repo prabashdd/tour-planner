@@ -2,6 +2,12 @@ import { z } from "zod";
 
 const schema = z.object({
   APP_ENV: z.enum(["local", "uat", "production"]).default("local"),
+  /** Public address of this deployment, used in links inside emails (password reset). No trailing slash. */
+  APP_URL: z
+    .string()
+    .url()
+    .default("http://localhost:3000")
+    .transform((value) => value.replace(/\/+$/, "")),
   DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string"),
 });
 
@@ -23,4 +29,9 @@ export function getEnv(): Env {
   }
   cached = parsed.data;
   return cached;
+}
+
+/** Tests only: forget the cached environment after changing process.env. */
+export function resetEnvCache(): void {
+  cached = undefined;
 }

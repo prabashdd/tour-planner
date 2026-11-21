@@ -46,7 +46,11 @@ Modules: `identity`, `settings`, `masterdata`, `quotation`, `booking`, `notifica
 - Money is integer US cents (`@/modules/shared`): no `Number` maths on prices. See ADR 0003.
 - Colours: use the token utilities, never raw hex, so dark mode keeps working. Status colours never use red (red is the brand).
 - Dynamic data (database, session) sits inside `<Suspense>`; request-time route handlers call `connection()`.
-- Every server action and route handler declares the permission it needs (Phase 1 onward).
+- Every server action declares who may call it: `requireUser()` / `requirePermission(...)` in its body, or a `// @public-action`
+  comment with the reason (sign-in, register). A test fails otherwise. Pages use `requirePagePermission(...)`. Identity services
+  also check the acting user's permission themselves.
+- Forms: server action + `useActionState`; the action returns `FormState` (`@/lib/form-state`) with field errors and the typed
+  values (never passwords). Expected failures are thrown as `DomainError` and turned into messages by `toFormState`.
 - Secrets only in environment variables. `.env.local` is never committed.
 
 ## Commands
@@ -54,7 +58,9 @@ Modules: `identity`, `settings`, `masterdata`, `quotation`, `booking`, `notifica
 ```bash
 cd apps/web
 npm run dev            # http://localhost:3000
-npm run ci             # lint + typecheck + module boundaries + unit tests (what CI runs first)
+npm run ci             # lint + typecheck + module boundaries + tests (the tests need Postgres: see docs/local-dev.md)
+npm run seed:dev       # local demo accounts: admin, manager, agent, pending.agent (APP_ENV=local only)
+npm run admin:create   # first Head Office user of an environment (reads the ADMIN_* variables)
 npm run build
 npm run db:generate    # new migration from schema.ts changes
 npm run db:migrate     # apply migrations (uses .env.local locally)

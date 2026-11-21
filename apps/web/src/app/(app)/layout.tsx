@@ -1,0 +1,49 @@
+import { Suspense } from "react";
+import { AppShell } from "@/components/app-shell";
+import { ADMIN_NAV, MAIN_NAV, visibleNav } from "@/lib/navigation";
+import { displayName, ROLE_LABELS } from "@/modules/identity";
+import { requireUser } from "@/modules/identity/server";
+import { getEnv } from "@/modules/shared/server";
+import { signOutAction } from "./actions";
+
+// Everything signed-in reads the session, so it streams in behind this boundary.
+export default function SignedInLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<ShellSkeleton />}>
+      <Shell>{children}</Shell>
+    </Suspense>
+  );
+}
+
+async function Shell({ children }: { children: React.ReactNode }) {
+  const user = await requireUser();
+  const env = getEnv().APP_ENV;
+  const isLocal = env === "local";
+  return (
+    <AppShell
+      mainNav={visibleNav(MAIN_NAV, user.permissions, isLocal).map(({ label, href, icon }) => ({ label, href, icon }))}
+      adminNav={visibleNav(ADMIN_NAV, user.permissions, isLocal).map(({ label, href, icon }) => ({ label, href, icon }))}
+      userName={displayName(user)}
+      roleLabel={ROLE_LABELS[user.role]}
+      envLabel={env === "production" ? null : env === "uat" ? "UAT" : "Local"}
+      signOut={signOutAction}
+    >
+      {children}
+    </AppShell>
+  );
+}
+
+function ShellSkeleton() {
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]" aria-hidden="true">
+      <div className="hidden border-r border-line bg-surface lg:block" />
+      <div className="flex flex-col">
+        <div className="h-16 border-b border-line bg-surface" />
+        <div className="space-y-4 p-8">
+          <div className="h-9 w-1/3 animate-pulse rounded-md bg-divider" />
+          <div className="h-40 animate-pulse rounded-lg bg-divider" />
+        </div>
+      </div>
+    </div>
+  );
+}

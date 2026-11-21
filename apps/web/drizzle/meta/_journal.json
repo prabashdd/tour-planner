@@ -8,6 +8,20 @@
       "when": 1795234971499,
       "tag": "0000_tense_omega_sentinel",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795236000707,
+      "tag": "0001_identity_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795236003214,
+      "tag": "0002_seed_role_permissions",
+      "breakpoints": true
     }
   ]
 }

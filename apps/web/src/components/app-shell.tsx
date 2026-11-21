@@ -1,0 +1,109 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { Icon } from "./icons";
+import { ThemeToggle } from "./theme-toggle";
+import type { NavIcon } from "@/lib/navigation";
+
+export type ShellNavItem = { label: string; href: string; icon: NavIcon };
+
+type Props = {
+  mainNav: ShellNavItem[];
+  adminNav: ShellNavItem[];
+  userName: string;
+  roleLabel: string;
+  envLabel: string | null;
+  signOut: (formData: FormData) => void | Promise<void>;
+  children: ReactNode;
+};
+
+function isActive(pathname: string, href: string): boolean {
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function NavGroup({ title, items, pathname, onNavigate }: { title: string; items: ShellNavItem[]; pathname: string; onNavigate: () => void }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-6 first:mt-0">
+      <p className="px-3 pb-2 text-xs font-bold uppercase tracking-wider text-muted">{title}</p>
+      <ul className="flex flex-col gap-1">
+        {items.map((item) => {
+          const active = isActive(pathname, item.href);
+          return (
+            <li key={item.href}>
+              <Link
+                href={item.href}
+                onClick={onNavigate}
+                aria-current={active ? "page" : undefined}
+                className={`flex h-11 items-center gap-3 rounded-md px-3 text-sm font-semibold transition-colors ${
+                  active ? "bg-brand-tint text-brand-ink" : "text-ink-2 hover:bg-divider"
+                }`}
+              >
+                <Icon name={item.icon} />
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The signed-in frame: sidebar (a drawer on phones), top bar with the user, theme and sign-out. */
+export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, children }: Props) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+      {open ? <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={close} aria-hidden="true" /> : null}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:static lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex h-20 items-center justify-between px-5">
+          <Link href="/" onClick={close} aria-label="Dashboard">
+            <Image src="/brand/serene-travels-logo.svg" alt="Serene Travels" width={718} height={483} className="h-14 w-auto" unoptimized />
+          </Link>
+          <button type="button" onClick={close} aria-label="Close menu" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-2 hover:bg-divider lg:hidden">
+            <Icon name="close" />
+          </button>
+        </div>
+        <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pb-6">
+          <NavGroup title="Menu" items={mainNav} pathname={pathname} onNavigate={close} />
+          <NavGroup title="Administration" items={adminNav} pathname={pathname} onNavigate={close} />
+        </nav>
+        {envLabel ? <p className="border-t border-line px-5 py-3 text-xs font-bold uppercase tracking-wider text-muted">{envLabel} environment</p> : null}
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="flex h-16 items-center justify-between gap-3 border-b border-line bg-surface px-4 sm:px-6">
+          <button type="button" onClick={() => setOpen(true)} aria-label="Open menu" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-2 hover:bg-divider lg:hidden">
+            <Icon name="menu" />
+          </button>
+          <div className="ml-auto flex items-center gap-3">
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-bold leading-tight">{userName}</p>
+              <p className="text-xs text-muted">{roleLabel}</p>
+            </div>
+            <ThemeToggle />
+            <form action={signOut}>
+              <button type="submit" className="inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3.5 text-sm font-semibold text-ink-2 hover:bg-brand-tint hover:text-brand-ink">
+                <Icon name="logout" className="h-4 w-4" />
+                <span className="hidden sm:inline">Sign out</span>
+              </button>
+            </form>
+          </div>
+        </header>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+      </div>
+    </div>
+  );
+}
