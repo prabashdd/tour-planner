@@ -22,6 +22,8 @@ export const PERMISSIONS = {
   QUOTATION_VIEW_ALL: "quotation_view_all_access",
   QUOTATION_REVIEW: "quotation_review_access",
   QUOTATION_MISC_COSTS: "quotation_misc_costs_access",
+  /** The costing sheet view of a quotation (Managers and Head Office): create and review in the sheet's layout. */
+  QUOTATION_COSTING_SHEET: "quotation_costing_sheet_access",
   // Bookings
   BOOKING_MANAGE: "booking_manage_access",
   BOOKING_VIEW_TEAM: "booking_view_team_access",
@@ -45,6 +47,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.QUOTATION_VIEW_TEAM,
     PERMISSIONS.QUOTATION_REVIEW,
     PERMISSIONS.QUOTATION_MISC_COSTS,
+    PERMISSIONS.QUOTATION_COSTING_SHEET,
     PERMISSIONS.BOOKING_VIEW_TEAM,
     PERMISSIONS.REPORTS_VIEW,
     PERMISSIONS.INFO_VIEW,

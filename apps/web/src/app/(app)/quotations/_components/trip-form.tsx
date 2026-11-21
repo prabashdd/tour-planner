@@ -30,6 +30,7 @@ export function TripForm({
   nationalities,
   tripTypes,
   season,
+  returnTo,
 }: {
   action: (previous: FormState, formData: FormData) => Promise<FormState>;
   quotationId: number;
@@ -37,6 +38,8 @@ export function TripForm({
   nationalities: { code: string; name: string }[];
   tripTypes: { value: string; label: string }[];
   season: string | null;
+  /** "sheet": a quotation priced on the costing sheet goes back to it after saving. */
+  returnTo?: "sheet";
 }) {
   const [state, formAction] = useActionState(action, EMPTY_FORM);
   const typed = state.values;
@@ -68,6 +71,7 @@ export function TripForm({
     <form action={formAction} className="flex flex-col gap-6">
       <FormMessage state={state} />
       <input type="hidden" name="quotationId" value={quotationId} />
+      {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
       {/* React resets an uncontrolled form after an action: remounting on a new result puts the typed values back into selects and dates too. */}
       <div
         key={`${state.message ?? ""}|${JSON.stringify(typed ?? {})}`}

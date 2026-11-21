@@ -92,8 +92,8 @@ export function IssueList({ issues, id, only }: { issues: Issue[]; id: number; o
           <span className="font-bold">{i.severity === "error" ? "Fix: " : "Note: "}</span>
           {i.message}{" "}
           {!only ? (
-            <Link href={stepHref(id, i.step)} className="font-semibold underline">
-              Go to step {i.step}
+            <Link href={i.where === "sheet" ? `/quotations/${id}/sheet` : stepHref(id, i.step)} className="font-semibold underline">
+              {i.where === "sheet" ? "Open the costing sheet" : `Go to step ${i.step}`}
             </Link>
           ) : null}
         </li>

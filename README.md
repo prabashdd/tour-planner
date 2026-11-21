@@ -40,6 +40,6 @@ npm run build
 
 ## Status
 
-Phases 0 to 3 are done (foundations, identity and settings, master data with the Google Sheet rate sync, the quotation: Plan Tour wizard, pricing, review workflow). Phase 1: sign-in, registration with Head Office verification, password
+Phases 0 to 3 are done (foundations, identity and settings, master data with the Google Sheet rate sync, the quotation: Plan Tour wizard, pricing, review workflow, and for Managers the costing sheet view of a quotation). Phase 1: sign-in, registration with Head Office verification, password
 reset, roles and permissions, users and companies administration, and the Settings framework, with 100+ automated tests.
 Deploy and preview workflows are untested until the Vercel project exists. Next: Phase 4 (notifications), then Phase 5 (booking).

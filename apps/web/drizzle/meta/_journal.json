@@ -50,6 +50,20 @@
       "when": 1795254576438,
       "tag": "0006_manager_can_plan_tours",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795259544478,
+      "tag": "0007_costing_sheet",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795260776456,
+      "tag": "0008_costing_sheet_permission",
+      "breakpoints": true
     }
   ]
 }

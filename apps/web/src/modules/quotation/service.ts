@@ -8,13 +8,15 @@ import { namesForQuotations } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
-import { canAddMisc, canCancel, canEdit, canReview, canView, forbidden, isOwner, notFound, visibilityFilter } from "./access";
+import { canAddMisc, canCancel, canEdit, canReview, canSeeSheet, canUseSheet, canView, forbidden, isOwner, notFound, visibilityFilter } from "./access";
 import type { ItineraryDay } from "./engine/itinerary";
 import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
 import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
 import { evaluateReview } from "./policy";
 import { buildQuotation, NO_ADDITIONS, type ManagerAdditions, type MiscRow } from "./pricing";
+import { priceFromSheet, pricingSheet } from "./sheet-pricing";
+import type { Sheet } from "./sheet";
 import { quotation, quotationCounter, quotationEvent, quotationMiscCost, type QuotationStatus } from "./schema";
 import { effectiveStatus } from "./status";
 
@@ -44,6 +46,8 @@ export type QuotationView = {
   priced: PricedQuotation;
   itinerary: ItineraryDay[];
   frozen: boolean;
+  /** What prices it: the Agent's plan, or the Manager's costing sheet (ADR 0007). */
+  pricingBasis: "PLAN" | "SHEET";
   step: number;
   reviewRequired: boolean;
   reviewReason: string;
@@ -55,7 +59,7 @@ export type QuotationView = {
   /** Extra distance the Manager added, and the note with it. */
   extraKm: { km: number; note: string | null };
   events: QuotationEvent[];
-  can: { edit: boolean; submit: boolean; setExtraKm: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
+  can: { sheet: boolean; seeSheet: boolean; edit: boolean; submit: boolean; setExtraKm: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
   createdAt: Date;
   updatedAt: Date;
   finalizedAt: Date | null;
@@ -77,6 +81,8 @@ export type QuotationListItem = {
   reviewRequired: boolean;
   /** A Draft the Manager sent back with comments. */
   returned: boolean;
+  /** What prices it: the plan or the costing sheet. */
+  basis: "PLAN" | "SHEET";
   updatedAt: Date;
   step: number;
 };
@@ -85,7 +91,7 @@ export type QuotationListItem = {
 // Internals
 // ---------------------------------------------------------------------------------------------------------------------
 
-async function lockRow(tx: Tx, id: number): Promise<Row> {
+export async function lockRow(tx: Tx, id: number): Promise<Row> {
   const [row] = await tx.select().from(quotation).where(eq(quotation.id, id)).for("update").limit(1);
   if (!row) throw notFound();
   return row;
@@ -110,7 +116,7 @@ export async function recordEvent(tx: DbOrTx, quotationId: number, actorId: stri
 }
 
 /** Price a plan against current master data. Corrects the guide type where the vehicle makes a National Guide compulsory (FR-6.2). */
-export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: ManagerAdditions) {
+export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: ManagerAdditions, sheet: Sheet | null = null) {
   let current = plan;
   let facts = await loadFacts(current, db);
   if (facts.transport.guideForced && current.transport.guideType !== facts.transport.guideType) {
@@ -118,10 +124,12 @@ export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: Manager
     facts = await loadFacts(current, db);
   }
   const built = buildQuotation(current, facts, additions);
+  // A costing sheet, where the Manager uses one, replaces the price; the plan still supplies the itinerary and the trip checks.
+  if (sheet) return { plan: current, ...built, priced: priceFromSheet(built.priced, current, sheet), facts };
   return { plan: current, ...built, facts };
 }
 
-function columnsFor(plan: Plan, priced: PricedQuotation) {
+export function columnsFor(plan: Plan, priced: PricedQuotation) {
   return {
     clientName: plan.clientName.trim() || null,
     tripType: plan.tripType,
@@ -185,7 +193,7 @@ export async function savePlan(actor: SessionUser, id: number, change: (plan: Pl
     const before = planSchema.parse(row.plan);
     const edited = planSchema.parse(await change(structuredClone(before), tx));
     const additions = await loadAdditions(tx, id);
-    const { plan, priced } = await priceAndCorrect(tx, edited, additions);
+    const { plan, priced } = await priceAndCorrect(tx, edited, additions, pricingSheet(row));
     const review = await evaluateReview(actor.managerId, priced.markupPercent, tx);
     await tx
       .update(quotation)
@@ -210,11 +218,11 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   if (!row || !canView(actor, row)) throw notFound();
   const plan = planSchema.parse(row.plan);
   const additions = await loadAdditions(db, id);
-  const misc = [...additions.misc];
+  const misc = row.pricingBasis === "SHEET" ? [] : [...additions.misc];
   const frozen = row.lockedAt !== null || row.status === "CANCELLED";
   let priced: PricedQuotation;
   if (frozen && row.priced) priced = row.priced;
-  else priced = (await priceAndCorrect(db, plan, additions)).priced;
+  else priced = (await priceAndCorrect(db, plan, additions, pricingSheet(row))).priced;
 
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
@@ -236,6 +244,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     priced,
     itinerary: priced.itinerary,
     frozen,
+    pricingBasis: row.pricingBasis === "SHEET" ? "SHEET" : "PLAN",
     step: row.step,
     reviewRequired: row.status === "DRAFT" ? review.required : row.reviewRequired,
     reviewReason: review.reason,
@@ -247,12 +256,14 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     extraKm: { km: additions.extraKm, note: additions.extraKmNote },
     events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: e.comment })),
     can: {
+      sheet: canUseSheet(actor, row),
+      seeSheet: canSeeSheet(actor, row),
       edit: editable,
       submit: editable && priced.complete,
       finalize: editable && priced.complete && !review.required,
       review: canReview(actor, row),
-      addMisc: canAddMisc(actor, row),
-      setExtraKm: canAddMisc(actor, row),
+      addMisc: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
+      setExtraKm: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
       cancel: canCancel(actor, row),
       withdraw: owner && row.status === "SUBMITTED",
       duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
@@ -314,6 +325,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
       agentName: names.get(r.agentId) ?? "Agent",
       reviewRequired: r.reviewRequired,
       returned: r.status === "DRAFT" && r.lastComment !== null,
+      basis: r.pricingBasis === "SHEET" ? "SHEET" : "PLAN",
       updatedAt: r.updatedAt,
       step: r.step,
     })),
@@ -357,7 +369,7 @@ function canReviewScope(actor: SessionUser, managerId: string | null): boolean {
 // ---------------------------------------------------------------------------------------------------------------------
 
 async function priceFor(tx: Tx, row: Row) {
-  return priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
+  return priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), pricingSheet(row));
 }
 
 function assertComplete(result: { priced: PricedQuotation }) {
@@ -393,6 +405,24 @@ export async function submitForReview(actor: SessionUser, id: number): Promise<v
   });
 }
 
+/**
+ * A reviewer priced the quotation on the costing sheet (ADR 0007). When it goes back to the Agent, who never sees the sheet, the
+ * plan prices it again; the Manager's sheet is kept and can be applied again at the next review.
+ */
+async function revertReviewerSheet(tx: Tx, row: Row, actor: SessionUser): Promise<void> {
+  if (row.pricingBasis !== "SHEET") return;
+  const [last] = await tx
+    .select({ kind: quotationEvent.kind, actorId: quotationEvent.actorId })
+    .from(quotationEvent)
+    .where(and(eq(quotationEvent.quotationId, row.id), inArray(quotationEvent.kind, ["SHEET_ON", "SHEET_OFF"])))
+    .orderBy(desc(quotationEvent.id))
+    .limit(1);
+  if (!last || last.kind !== "SHEET_ON" || last.actorId === row.agentId) return; // the owner chose the sheet themselves: it stays
+  const { plan, priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), null);
+  await tx.update(quotation).set({ pricingBasis: "PLAN", plan, priced, ...columnsFor(plan, priced) }).where(eq(quotation.id, row.id));
+  await recordEvent(tx, row.id, actor.id, "SHEET_OFF", "Priced on the plan again: it went back to the Agent");
+}
+
 /** The Agent takes a submitted quotation back to work on it. */
 export async function withdrawSubmission(actor: SessionUser, id: number): Promise<void> {
   await getDb().transaction(async (tx) => {
@@ -401,6 +431,7 @@ export async function withdrawSubmission(actor: SessionUser, id: number): Promis
     if (row.status !== "SUBMITTED") throw new DomainError("state", "This quotation is not waiting for review.");
     await tx.update(quotation).set({ status: "DRAFT", updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "WITHDRAWN");
+    await revertReviewerSheet(tx, row, actor);
   });
 }
 
@@ -415,6 +446,7 @@ export async function returnToAgent(actor: SessionUser, id: number, comment: str
     if (!canReview(actor, row)) throw forbidden();
     await tx.update(quotation).set({ status: "DRAFT", lastComment: text, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "RETURNED", text);
+    await revertReviewerSheet(tx, row, actor);
     await audit(tx, { actor: actor.id, action: "quotation.returned", subjectType: "quotation", subjectId: String(id) });
   });
 }
@@ -490,6 +522,11 @@ export async function duplicateQuotation(actor: SessionUser, id: number): Promis
   const plan = planSchema.parse(row.plan);
   const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null });
   await recordEvent(db, copy.id, actor.id, "COPIED", `Copied from ${row.reference}`);
+  // A quotation priced on the costing sheet keeps its sheet in the copy (for those who may use it).
+  if (row.pricingBasis === "SHEET" && row.costing && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET)) {
+    await db.update(quotation).set({ pricingBasis: "SHEET", costing: row.costing }).where(eq(quotation.id, copy.id));
+    await savePlan(actor, copy.id, (p) => p);
+  }
   return copy;
 }
 

@@ -4,17 +4,19 @@ import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusBadge } from "@/components/status-badge";
 import { formatUsd } from "@/modules/shared";
-import { PERMISSIONS } from "@/modules/identity";
+import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { badgeFor, STATUS_LABEL, STEPS } from "@/modules/quotation";
 import { listQuotations } from "@/modules/quotation/server";
 import { startPlanAction } from "../quotations/actions";
+import { startSheetAction } from "../quotations/sheet-actions";
 import { shortDate } from "../quotations/_components/quote-view";
 
 export const metadata: Metadata = { title: "Plan Tour" };
 
 /** Where a Draft reopens: the furthest step the Agent reached (the review page counts as the last step). */
-const resumeHref = (id: number, step: number) => {
+const resumeHref = (id: number, step: number, basis: "PLAN" | "SHEET") => {
+  if (basis === "SHEET") return `/quotations/${id}/sheet`;
   const slug = STEPS[Math.min(Math.max(step, 1), 7) - 1]!.slug;
   return slug === "review" ? `/quotations/${id}` : `/quotations/${id}/plan/${slug}`;
 };
@@ -22,6 +24,7 @@ const resumeHref = (id: number, step: number) => {
 export default async function PlanTourPage() {
   const actor = await requirePagePermission(PERMISSIONS.QUOTATION_CREATE);
   const drafts = await listQuotations(actor, { status: "DRAFT", pageSize: 8 });
+  const sheetUser = hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET);
   return (
     <>
       <PageHeader title="Plan Tour" description="Plan a trip and build the quotation step by step. Every step saves a Draft, so you can stop at any point and carry on later." />
@@ -40,6 +43,12 @@ export default async function PlanTourPage() {
           <form action={startPlanAction}>
             <SubmitButton pendingLabel="Starting…">Start a new plan</SubmitButton>
           </form>
+          {sheetUser ? (
+            <form action={startSheetAction} className="mt-4 border-t border-divider pt-4">
+              <p className="mb-3 text-sm text-muted">Prefer the costing sheet? Cost the tour in the same layout as the Excel sheet: hotels and rates by day, distances, vehicle options side by side, entrance fees and markup, with the price updating as you type. You can switch between the two views at any time.</p>
+              <SubmitButton variant="secondary" pendingLabel="Starting…">Start in the costing sheet</SubmitButton>
+            </form>
+          ) : null}
         </Card>
         <Card title="Pick up a Draft" description="Plans you started and have not sent or finalized.">
           {drafts.items.length === 0 ? (
@@ -49,7 +58,7 @@ export default async function PlanTourPage() {
               {drafts.items.map((d) => (
                 <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                   <span>
-                    <Link href={resumeHref(d.id, d.step)} className="font-bold text-link hover:text-link-hover">
+                    <Link href={resumeHref(d.id, d.step, d.basis)} className="font-bold text-link hover:text-link-hover">
                       {d.reference}
                     </Link>{" "}
                     {d.clientName || <span className="text-muted">No client name yet</span>}

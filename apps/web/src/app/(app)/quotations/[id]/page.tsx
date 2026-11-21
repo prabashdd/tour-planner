@@ -5,6 +5,7 @@ import { buttonClass } from "@/components/ui/button";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { getNationality, listMiscCostTypes } from "@/modules/masterdata/server";
+import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
 import { promotionOptions } from "@/modules/quotation/server";
 import { KeyValue } from "../../admin/master-data/ui";
@@ -12,6 +13,7 @@ import { copyQuotationAction } from "../actions";
 import { loadQuotation, one, parseId } from "../_lib/load";
 import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/quote-view";
 import { IssueList, Stepper } from "../_components/wizard-chrome";
+import { ViewSwitch } from "../_components/view-switch";
 import { AgentActions, PricingPanel, ReviewPanel } from "../_components/workflow-panel";
 
 export const metadata: Metadata = { title: "Quotation" };
@@ -28,6 +30,8 @@ const EVENT_LABEL: Record<string, string> = {
   EXTRA_KM: "Extra distance set by the Manager",
   MISC_ADDED: "Cost added by the Manager",
   MISC_REMOVED: "Cost removed by the Manager",
+  SHEET_ON: "Priced on the Manager's costing sheet",
+  SHEET_OFF: "Priced on the plan again",
 };
 
 export default async function QuotationPage({ params, searchParams }: PageProps<"/quotations/[id]">) {
@@ -36,7 +40,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const { actor, quotation: q } = await loadQuotation(id);
   const { plan, priced } = q;
   const nationality = plan.nationality ? await getNationality(plan.nationality) : null;
-  const promotions = q.can.edit ? await promotionOptions(actor, id) : [];
+  const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   const errors = priced.issues.filter((i) => i.severity === "error");
   const showIssues = (q.can.edit || q.can.review) && priced.issues.length > 0;
@@ -49,6 +53,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         description={`${q.clientName || "No client name yet"} · ${plan.startDate ? `${shortDate(plan.startDate)} to ${plan.endDate ? shortDate(plan.endDate) : "?"}` : "dates not set"}`}
         actions={
           <>
+            {q.can.seeSheet ? <ViewSwitch id={id} current="steps" /> : null}
             <StatusBadge status={badgeFor(q.shownStatus)} label={STATUS_LABEL[q.shownStatus]} />
             {q.can.edit ? (
               <Link href={`/quotations/${id}/plan/trip`} className={buttonClass("secondary")}>
@@ -113,7 +118,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
                   .filter(Boolean)
                   .join("; ") || null,
               ],
-              ["Vehicle", priced.summary.vehicle ? `${priced.summary.vehicle} (${priced.summary.seats} seats needed)` : null],
+              ["Vehicle", priced.summary.vehicle ? `${priced.summary.vehicle}${priced.summary.seats ? ` (${priced.summary.seats} seats needed)` : ""}` : null],
               ["Guide", guideLabel],
               ["Distance", priced.summary.totalKm ? `${priced.summary.totalKm} km` : null],
               ["Agent", q.agentName],
@@ -123,13 +128,21 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           />
         </Card>
 
-        {q.can.edit ? <PricingPanel quotation={q} promotions={promotions} /> : null}
+        {q.can.edit && q.pricingBasis === "PLAN" ? <PricingPanel quotation={q} promotions={promotions} /> : null}
+        {q.pricingBasis === "SHEET" && q.can.seeSheet ? (
+          <Alert tone="info">
+            This quotation is priced on the costing sheet{priced.perPerson ? `: ${formatUsd(priced.perPerson.cents)} per person (${priced.perPerson.option}, twin share)` : ""}.{" "}
+            <Link href={`/quotations/${id}/sheet`} className="font-semibold underline">
+              Open the costing sheet
+            </Link>
+          </Alert>
+        ) : null}
 
         <section aria-labelledby="quote-heading" className="flex flex-col gap-3">
           <h2 id="quote-heading" className="text-lg font-extrabold">
             Quotation
           </h2>
-          <QuoteTable priced={priced} showMargin />
+          <QuoteTable priced={priced} showMargin={q.pricingBasis !== "SHEET" || q.can.seeSheet} />
           <div className="rounded-lg border border-line bg-surface p-4 text-sm">
             <KeyValue
               items={[

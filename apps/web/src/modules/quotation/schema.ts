@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, index, integer, jsonb, numeric, pgSchema, serial, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type { Plan } from "./plan";
+import type { Sheet } from "./sheet";
 import type { PricedQuotation } from "./engine/types";
 
 export const quotationSchema = pgSchema("quotation");
@@ -43,6 +44,10 @@ export const quotation = quotationSchema.table(
     /** Extra distance added by the Manager (or Head Office), on top of the drives and outside-meal kilometres: costed at the vehicle's per-km rate. */
     managerExtraKm: numeric("manager_extra_km", { precision: 7, scale: 1 }),
     managerExtraKmNote: text("manager_extra_km_note"),
+    /** What prices the quotation: the Agent's plan (the wizard steps) or the Manager's costing sheet (ADR 0007). */
+    pricingBasis: text("pricing_basis").notNull().default("PLAN"),
+    /** The costing sheet's inputs; kept even while the plan prices the quotation, so a Manager can switch back and forth. */
+    costing: jsonb("costing").$type<Sheet>(),
     /** The furthest wizard step reached, so a draft reopens where the Agent left it. */
     step: smallint("step").notNull().default(1),
     /** Set when a manager review is needed (low markup or team policy); fixed when the quotation is submitted or finalized. */
@@ -66,6 +71,7 @@ export const quotation = quotationSchema.table(
     index("quotation_status_idx").on(t.status, t.updatedAt),
     check("quotation_status", sql`${t.status} in ('DRAFT', 'SUBMITTED', 'FINALIZED', 'CONVERTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED')`),
     check("quotation_trip_type", sql`${t.tripType} in ('ROUND_TOUR', 'ACCOMMODATION_ONLY', 'TRANSPORT_ONLY')`),
+    check("quotation_pricing_basis", sql`${t.pricingBasis} in ('PLAN', 'SHEET')`),
   ],
 );
 

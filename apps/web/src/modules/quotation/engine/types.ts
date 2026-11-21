@@ -84,6 +84,8 @@ export type Issue = {
   step: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   severity: IssueSeverity;
   message: string;
+  /** Set when the fix is on the costing sheet rather than on a wizard step. */
+  where?: "sheet";
 };
 
 /** What the Agent and the client should know about one hotel stay: the child rule applied and why (FR-3.6), tax terms, cancellation. */
@@ -107,6 +109,10 @@ export type StayNote = {
 };
 
 export type PricedQuotation = Totals & {
+  /** What priced it: the Agent's plan (absent on older snapshots) or the Manager's costing sheet. */
+  basis?: "PLAN" | "SHEET";
+  /** For a costing-sheet price: the price per person (twin share) the Manager quoted, and the option it is for. */
+  perPerson?: { cents: Cents; option: string };
   computedAt: string;
   /** The exchange rate (LKR per USD) the rupee-priced items were converted at; kept so a Finalized quotation shows what it was built on. */
   usdToLkr: number;

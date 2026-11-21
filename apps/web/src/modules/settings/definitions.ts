@@ -66,6 +66,15 @@ export const SETTING_DEFINITIONS = [
   { key: "pricing.markup_review_threshold_percent", group: "pricing", label: "Manager review required below this markup", type: "percent", default: 8, required: true, min: 0, max: 100, unit: "%", help: "A quotation with less markup than this must be reviewed by the Manager (confirmed business rule, FRS 6.1 item 1)." },
   { key: "pricing.default_markup_percent", group: "pricing", label: "Default markup on a new quotation", type: "percent", default: 10, required: true, min: 0, max: 500, unit: "%", help: "Starting value; the Agent can change it per quotation. A starting figure to confirm with the business." },
 
+  // ---- The Managers' costing sheet (starting values for a new sheet; every one can be changed on the sheet itself)
+  { key: "costing.vat_transport_percent", group: "pricing", label: "Costing sheet: VAT on transport", type: "percent", default: 18, required: true, min: 0, max: 100, unit: "%", help: "Added to the transport cost per person (the sheet's 18%)." },
+  { key: "costing.vat_markup_percent", group: "pricing", label: "Costing sheet: VAT on markup", type: "percent", default: 18, required: true, min: 0, max: 100, unit: "%", help: "Added to the markup (the sheet's 18%)." },
+  { key: "costing.guide_rate_lkr", group: "pricing", label: "Costing sheet: chauffeur guide per day", type: "decimal", default: 2000, required: true, min: 0, max: 1000000, unit: "LKR per day", help: "Taken from the Excel sheet. To confirm with the business." },
+  { key: "costing.driver_bata_lkr", group: "pricing", label: "Costing sheet: driver bata per day", type: "decimal", default: 2000, required: true, min: 0, max: 1000000, unit: "LKR per day", help: "Taken from the Excel sheet. To confirm with the business." },
+  { key: "costing.assistant_bata_lkr", group: "pricing", label: "Costing sheet: assistant bata per day", type: "decimal", default: 2000, required: true, min: 0, max: 1000000, unit: "LKR per day", help: "Taken from the Excel sheet. To confirm with the business." },
+  { key: "costing.day_rate_lkr", group: "pricing", label: "Costing sheet: big-vehicle day rate", type: "decimal", default: 4500, required: true, min: 0, max: 1000000, unit: "LKR per day", help: "An unlabelled row of the Excel sheet that big coaches carry (the cost of the day, multiplied by the trip days). To confirm with the business." },
+  { key: "costing.vehicle_misc_lkr", group: "pricing", label: "Costing sheet: miscellaneous per vehicle", type: "decimal", default: 2500, required: true, min: 0, max: 1000000, unit: "LKR", help: "Taken from the Excel sheet. To confirm with the business." },
+
   // ---- Quotations
   { key: "quotation.validity_days", group: "quotation", label: "Quotation validity", type: "integer", default: 14, required: true, min: 1, max: 365, unit: "days", help: "Printed on the quotation (FR-9.4). A starting figure to confirm with the business." },
   { key: "quotation.payment_terms", group: "quotation", label: "Payment terms", type: "textarea", default: "", maxLength: 1000, help: "Printed on the quotation (FR-9.4). The system does not take payment." },

@@ -46,6 +46,18 @@ export function canAddMisc(actor: SessionUser, row: Row): boolean {
   return canReview(actor, row) || canEdit(actor, row);
 }
 
+/**
+ * The costing sheet (ADR 0007) is for Managers and Head Office: they work in it on their own Draft and on what they review.
+ * Seeing it needs the permission and sight of the quotation; changing it also needs the right to edit or review.
+ */
+export function canSeeSheet(actor: SessionUser, row: Row): boolean {
+  return hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && canView(actor, row);
+}
+
+export function canUseSheet(actor: SessionUser, row: Row): boolean {
+  return hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && (canEdit(actor, row) || canReview(actor, row));
+}
+
 export function canCancel(actor: SessionUser, row: Row): boolean {
   if (!["DRAFT", "SUBMITTED", "FINALIZED"].includes(row.status)) return false;
   return isOwner(actor, row) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL);

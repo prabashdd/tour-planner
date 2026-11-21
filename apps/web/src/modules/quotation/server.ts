@@ -34,6 +34,12 @@ export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, Transpo
 export { addGuideAccommodation, addMiscCost, removeMiscCost, setManagerExtraKm } from "./misc";
 export { activityChoices, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, DayChoices, StayOptions } from "./options";
+export { buildCostingWorkbook } from "./export-sheet";
+export type { ExportInput } from "./export-sheet";
+export { getCostingSheet, parseSheet, saveCostingSheet, setPricingBasis, startSheetQuotation } from "./costing-service";
+export type { SheetView } from "./costing-service";
+export { attractionFee, attractionList, distanceBetween, hotelChoices, hotelRates, sheetLookups, vehicleOption } from "./costing";
+export type { HotelChoice, SheetLookups } from "./costing";
 export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";
 export type { TeamPolicyView } from "./policy";
 export type { MiscRow } from "./pricing";

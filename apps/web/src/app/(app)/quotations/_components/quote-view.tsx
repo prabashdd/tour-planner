@@ -57,14 +57,15 @@ export function QuoteTable({ priced, showMargin = false }: { priced: PricedQuota
         })}
         <tfoot>
           <Total label="Subtotal" value={formatUsd(priced.subtotalCents)} />
-          <Total label={`Tax: ${priced.taxPercent}% on guest entry fees`} value={formatUsd(priced.taxCents)} />
-          {priced.discounts.length ? (
+          {priced.basis === "SHEET" ? null : <Total label={`Tax: ${priced.taxPercent}% on guest entry fees`} value={formatUsd(priced.taxCents)} />}
+          {priced.basis === "SHEET" ? null : priced.discounts.length ? (
             priced.discounts.map((d) => (
               <Total key={d.promotionId} label={`Discount: ${d.name}${d.type === "COMPLIMENTARY" && d.description ? ` (${d.description})` : ""}`} value={d.type === "COMPLIMENTARY" ? "Included" : `-${formatUsd(d.cents)}`} />
             ))
           ) : (
             <Total label="Discounts" value={formatUsd(0)} />
           )}
+          {priced.perPerson ? <Total label={`Per person (${priced.perPerson.option}, sharing a double room)`} value={formatUsd(priced.perPerson.cents)} /> : null}
           <tr>
             <td colSpan={3} className="bg-brand-tint px-3 py-3 text-right text-sm font-extrabold">
               Total ({priced.currency})

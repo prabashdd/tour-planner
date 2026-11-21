@@ -36,3 +36,8 @@ export type { AppliedDiscount, CostLine, Issue, PricedLine, PricedQuotation, Sec
 export type { ItineraryDay, TimelineEntry } from "./engine/itinerary";
 export { CHAUFFEUR_GUIDE_LIMIT, DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS, outsideMealKm, resolveTransport, reviewDecision, seatsNeeded } from "./engine/rules";
 export type { ReviewMode } from "./engine/rules";
+export { NO_TRANSPORT_ID, computeSheet, sheetIssues, sheetLines, splitCents, toCents } from "./engine/sheet-engine";
+export type { SheetColumn, SheetIssue, SheetOptions, SheetParty, SheetPricing, SheetResult } from "./engine/sheet-engine";
+export { BIG_VEHICLE_SEATS, OVERRIDABLE, OVERRIDE_LABEL, SHEET_LIMITS, dayRowSchema, emptyDay, emptySheet, entranceLineSchema, newVehicleId, sheetSchema, sheetVehicleSchema, usesFor } from "./sheet";
+export type { DayRow, EntranceLine, HotelChoice, Overridable, Sheet, SheetDefaults, SheetVehicle } from "./sheet";
+export { payingGuests } from "./sheet-pricing";

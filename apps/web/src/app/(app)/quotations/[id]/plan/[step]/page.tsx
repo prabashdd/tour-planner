@@ -21,6 +21,7 @@ import { ActivitiesStep } from "../../../_components/activities-step";
 import { DestinationsForm } from "../../../_components/destinations-form";
 import { MealsForm, type MealNight } from "../../../_components/meals-form";
 import { IssueList, StepFrame, Stepper } from "../../../_components/wizard-chrome";
+import { ViewSwitch } from "../../../_components/view-switch";
 import { StayStep } from "../../../_components/stay-step";
 import { TransportStep } from "../../../_components/transport-step";
 import { TripForm } from "../../../_components/trip-form";
@@ -56,6 +57,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
               nationalities={nationalities.map((x) => ({ code: x.code, name: x.name }))}
               tripTypes={TRIP_TYPES.map((t) => ({ value: t, label: TRIP_TYPE_LABEL[t] }))}
               season={season?.name ?? null}
+              returnTo={q.pricingBasis === "SHEET" ? "sheet" : undefined}
               values={{
                 clientName: plan.clientName,
                 tripType: plan.tripType,
@@ -174,7 +176,12 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
       <PageHeader
         title={`Plan Tour: ${meta.label}`}
         description={`${q.reference}${q.clientName ? ` · ${q.clientName}` : ""}`}
-        actions={<StatusBadge status={badgeFor(q.shownStatus)} label={STATUS_LABEL[q.shownStatus]} />}
+        actions={
+          <>
+            {q.can.seeSheet ? <ViewSwitch id={id} current="steps" /> : null}
+            <StatusBadge status={badgeFor(q.shownStatus)} label={STATUS_LABEL[q.shownStatus]} />
+          </>
+        }
       />
       <StepFrame id={id} priced={priced} stepper={<Stepper id={id} current={n} tripType={plan.tripType} reached={q.step} issues={priced.issues} editable />}>
         {one(sp.saved) ? <Alert tone="success">Draft saved. {plan.startDate ? `Dates: ${shortDate(plan.startDate)} onwards.` : ""}</Alert> : null}

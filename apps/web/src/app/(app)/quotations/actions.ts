@@ -99,6 +99,8 @@ export async function saveTripAction(_previous: FormState, formData: FormData): 
     return errorState(error, formData, ["kidAge"]);
   }
   revalidatePath(`/quotations/${id}`, "layout");
+  // A quotation priced on the costing sheet goes back to the sheet.
+  if (str(formData, "returnTo") === "sheet") redirect(`/quotations/${id}/sheet`);
   return afterStep(formData, id, 1);
 }
 
