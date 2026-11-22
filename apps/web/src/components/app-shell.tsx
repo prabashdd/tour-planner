@@ -91,10 +91,10 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
             <Icon name="menu" />
           </button>
           <div className="ml-auto flex items-center gap-3">
-            <div className="hidden text-right sm:block">
+            <Link href="/account" aria-label="My account" title="My account" className="hidden rounded-md px-2 py-1 text-right hover:bg-brand-tint sm:block">
               <p className="text-sm font-bold leading-tight">{userName}</p>
               <p className="text-xs text-muted">{roleLabel}</p>
-            </div>
+            </Link>
             {bell}
             <ThemeToggle />
             <form action={signOut}>
