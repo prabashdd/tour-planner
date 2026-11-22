@@ -8,6 +8,7 @@ const SECTIONS = [
   { href: "/admin/master-data/rate-sync", label: "Rate sync" },
   { href: "/admin/master-data/destinations", label: "Destinations" },
   { href: "/admin/master-data/attractions", label: "Attractions" },
+  { href: "/admin/master-data/city-tours", label: "City tours" },
   { href: "/admin/master-data/distances", label: "Distances" },
   { href: "/admin/master-data/fleet", label: "Vehicles and drivers" },
   { href: "/admin/master-data/guides", label: "Guides" },

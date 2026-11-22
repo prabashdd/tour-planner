@@ -12,7 +12,7 @@ export async function saveDestinationAction(_previous: FormState, formData: Form
   const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
   const id = idOrNull(formData);
   try {
-    const input = { name: str(formData, "name"), region: str(formData, "region"), active: bool(formData, "active") };
+    const input = { name: str(formData, "name"), region: str(formData, "region"), active: bool(formData, "active"), cityTourAvailable: bool(formData, "cityTourAvailable") };
     if (id === null) await createDestination(actor.id, input);
     else await updateDestination(actor.id, id, input);
   } catch (error) {

@@ -34,6 +34,8 @@ export const destination = masterdataSchema.table("destination", {
   region: text("region"),
   country: text("country").notNull().default("Sri Lanka"),
   active: boolean("active").notNull().default(true),
+  /** A city tour is on offer here (see city_tour): the planner suggests it for a day spent in this destination. */
+  cityTourAvailable: boolean("city_tour_available").notNull().default(false),
   legacyId: integer("legacy_id").unique(),
 });
 
@@ -522,6 +524,53 @@ export const siteTourPackageSite = masterdataSchema.table(
       .references(() => attraction.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.packageId, t.attractionId] })],
+);
+
+/**
+ * A city tour (ADR 0014): a half-day tour of a destination with a list of stops. Ticking it on a quotation adds the tour; each stop that costs
+ * something is charged as its own entry fee, the free ones are listed on the itinerary. Not an attraction: it has no fee of its own.
+ */
+export const cityTour = masterdataSchema.table(
+  "city_tour",
+  {
+    id: serial("id").primaryKey(),
+    destinationId: integer("destination_id")
+      .notNull()
+      .references(() => destination.id),
+    name: text("name").notNull(),
+    /** How long it takes: counts against the day's sightseeing time (FR-2.6). */
+    durationMinutes: smallint("duration_minutes").notNull().default(240),
+    description: text("description"),
+    active: boolean("active").notNull().default(true),
+    sort: smallint("sort").notNull().default(0),
+    source: source(),
+  },
+  (t) => [uniqueIndex("city_tour_name_idx").on(t.destinationId, t.name)],
+);
+
+/**
+ * A stop on a city tour. DEFAULT stops are on the tour whenever it is ticked; ON_REQUEST stops are added only when the Agent ticks them.
+ * Fees are in US cents per guest by nationality class (FR-18.3). A stop whose Foreign fee is 0 is free of charge for everyone. A class with no fee
+ * entered cannot be priced yet (the quotation says so). `taxIncluded`: the fee already includes VAT, so the guest entry tax is not added on top.
+ */
+export const cityTourStop = masterdataSchema.table(
+  "city_tour_stop",
+  {
+    id: serial("id").primaryKey(),
+    tourId: integer("tour_id")
+      .notNull()
+      .references(() => cityTour.id, { onDelete: "cascade" }),
+    sort: smallint("sort").notNull().default(0),
+    name: text("name").notNull(),
+    /** DEFAULT | ON_REQUEST */
+    kind: text("kind").notNull().default("DEFAULT"),
+    feeForeignCents: integer("fee_foreign_cents").notNull().default(0),
+    feeSaarcCents: integer("fee_saarc_cents"),
+    feeLocalCents: integer("fee_local_cents"),
+    taxIncluded: boolean("tax_included").notNull().default(false),
+    notes: text("notes"),
+  },
+  (t) => [index("city_tour_stop_tour_idx").on(t.tourId, t.sort), check("city_tour_stop_kind", sql`${t.kind} in ('DEFAULT', 'ON_REQUEST')`)],
 );
 
 export const miscCostType = masterdataSchema.table("misc_cost_type", {

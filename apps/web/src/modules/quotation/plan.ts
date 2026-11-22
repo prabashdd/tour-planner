@@ -96,6 +96,10 @@ export const planSchema = z.object({
         packageId: id.nullable().default(null),
         /** FR-7.12: required for attractions with a Tuk Tuk transfer. */
         tukTuk: z.enum(["TUK_TUK", "WALK"]).nullable().default(null),
+        /** A city tour (ADR 0014) instead of an attraction or a package; its default stops come with it. */
+        cityTourId: id.nullable().default(null),
+        /** The on-request stops of that city tour the Agent ticked. */
+        stopIds: z.array(id).max(60).default([]),
       }),
     )
     .max(300)

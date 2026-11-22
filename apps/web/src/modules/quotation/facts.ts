@@ -15,6 +15,8 @@ import {
   priceAttraction,
   priceRoomOption,
   propertyExtras,
+  cityTourCharges,
+  getCityTours,
   restaurantsOpen,
   seasonFor,
   tukTukFare,
@@ -77,6 +79,8 @@ export type ActivityFacts = {
   notes: string[];
   failure: string | null;
   coveredBy: string | null;
+  /** For a city tour: the stops on it, for the itinerary line. */
+  stopsNote?: string | null;
 };
 
 export type Facts = {
@@ -250,10 +254,44 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
   const coveredBy = new Map<number, string>();
   for (const p of chosenPackages) for (const s of p.sites) coveredBy.set(s.id, p.name);
   const withGuide = transport.guideType === "NATIONAL" || transport.guideType === "CHAUFFEUR";
+  const cityTours = plan.activities.some((a) => a.cityTourId) ? await getCityTours(plan.activities.flatMap((a) => (a.cityTourId ? [a.cityTourId] : [])), db) : new Map<number, Awaited<ReturnType<typeof getCityTours>> extends Map<number, infer T> ? T : never>();
   const activities: ActivityFacts[] = [];
   const attractionById = new Map(attractionRefs.map((a) => [a.id, a]));
   for (const entry of plan.activities) {
     const at = entry.date;
+    if (entry.cityTourId) {
+      // A city tour (ADR 0014): each stop that costs something is its own entry fee (FR-7.11); the free stops are only listed.
+      const tour = cityTours.get(entry.cityTourId);
+      const guestsPaying = plan.adults + plan.kidAges.length;
+      let lines: ActivityLine[] = [];
+      let failure: string | null = null;
+      let stopsNote: string | null = null;
+      if (!tour) failure = "That city tour no longer exists.";
+      else if (!feeClass) failure = "Choose the guest's nationality first: entry fees depend on it.";
+      else {
+        const result = cityTourCharges(tour, entry.stopIds, feeClass);
+        stopsNote = `stops: ${result.stops.map((s) => s.name).join(", ")}`;
+        if (result.missing.length) failure = `No ${feeClass === "SAARC" ? "SAARC" : feeClass === "LOCAL" ? "Local" : "Foreign"} fee is set for ${result.missing.join(", ")}. Ask Head Office to add it.`;
+        else lines = result.charges.map((c) => ({ label: `${tour.name}: ${c.name}`, kind: "GUEST" as const, quantity: guestsPaying, unitCents: c.unitCents, totalCents: c.unitCents * guestsPaying, taxable: c.taxable }));
+      }
+      activities.push({
+        entry,
+        name: tour?.name ?? "City tour",
+        destinationId: tour?.destinationId ?? null,
+        destinationName: tour?.destinationName ?? null,
+        minutes: tour?.durationMinutes ?? DEFAULT_PERSON_MIN,
+        isPackage: false,
+        needsTukTuk: false,
+        tukTukFareCents: null,
+        lines,
+        method: "City tour: each stop that costs something is charged as its own entry fee per guest (children pay, infants do not); free stops cost nothing",
+        notes: [],
+        failure,
+        coveredBy: null,
+        stopsNote,
+      });
+      continue;
+    }
     if (entry.packageId) {
       const pkg = packages.find((p) => p.id === entry.packageId);
       const rate = pkg ? await packageRate(pkg.id, at, db) : null;

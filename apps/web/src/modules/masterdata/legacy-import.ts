@@ -53,6 +53,7 @@ const DESTINATION_MERGES: Record<number, number> = {
   221: 220, // Nuwaraeliya into Nuwara Eliya
   355: 151, // Belihuloya into Belihulouya (kept, and renamed below)
   358: 227, // Pottuvil into Potuvil (kept, and renamed below)
+  312: 311, // Kaudulla into Kaudulla National Park (the entrance fee and the jeep safari are one place)
 };
 const DESTINATION_NAME_FIXES: Record<number, string> = { 151: "Belihuloya", 227: "Pottuvil", 265: "Colombo Bandaranaike International Airport" };
 

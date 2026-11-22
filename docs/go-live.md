@@ -1,0 +1,48 @@
+# Go-live checklist
+
+Kept up to date as the build goes on. The live view of the demo data is **Master data > Demo data** in the portal (`/admin/master-data/demo-data`).
+
+## 1. Demo data to replace, then remove
+
+Everything flagged `source = DEMO` is invented so quotations can be tried. It is hidden from quotations by Settings > System > "Show demo data", and must be **replaced with real data and then deleted** before go-live.
+Counts on 2026-11-22 (dev database):
+
+| What | Demo records | Real data comes from |
+|---|---|---|
+| Attraction entrance fees and jeep rates | 416 rates over 100 attractions (the same $25 / $8 / $2, guide $5 set on 82 of 98 active ones) | Head Office, per attraction (Master data > Attractions); the business's fee list |
+| Tuk Tuk fares | 2 | Head Office, per Tuk Tuk location |
+| Miscellaneous cost rates | 8 (6 cost types) | Head Office (Master data > Rates) |
+| Default per-km rate | 1 | Head Office, per vehicle type and season |
+| Site-tour packages and prices | 2 packages, 2 prices | The business's full package list (FRS 6.4) |
+| Promotions | 2 | The business's promotions catalogue |
+| Hotels, contracts, room rates | 10 hotels, 10 contracts, 540 room rates | The rate Google Sheet (rate sync) |
+| Restaurants | 12 | The business's restaurant list |
+| Nationalities and fee class | 12 | The full nationality list with fee classes |
+
+Rule: when a real rate is saved for an item, the demo rate for the same item must be ended or deleted, so a quotation never prices from both.
+The removal itself (a one-off script that deletes the DEMO rows once the real data is in, and refuses to run while an active quotation depends on one) is **not written yet**: write it at go-live.
+
+Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR 0014) with the business's stops and Foreign fees. Its old demo attraction "Colombo City Tour" is still active because one draft uses it; switch it off when nothing does.
+
+## 2. Real data still to collect
+
+- The **SAARC and Local fees** for the Colombo City Tour's paid stops (Gangaramaya Temple, Lotus Tower, Colombo Museum, Dehiwala Zoo). Until they are entered, a SAARC or Local guest's quotation shows an error naming the stop.
+- The other destinations' city tours (Master data > City tours; the destination's "city tour available" flag turns the suggestion on).
+- The business's sample vouchers, logo and letterhead files (Phase 6 is a first version without them).
+- Current insurance and licence dates for the fleet (the imported ones have expired, so every vehicle needs a Manager to accept a clash).
+- The Reports the business wants (Phase 7).
+
+## 3. Environment and accounts
+
+- Email: `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` per environment; verify the sending domain (SPF, DKIM, DMARC).
+- `SETTINGS_ENCRYPTION_KEY`, `CRON_SECRET`, `DATABASE_URL` per environment.
+- Google: the Places and Routes keys (Settings > Google services), the Sheet service account for the rate sync.
+- Vercel and GitHub set-up (see `docs/hosting-plan.md`); first admin user (`npm run admin:create`).
+- Crons in `apps/web/vercel.json`: rate sync, notifications (every five minutes), bookings (daily).
+
+## 4. Known gaps
+
+- Changing a confirmed booking and re-costing it (FR-12.6); invoice and document re-issue exist, the amendment screen does not.
+- Real hotel availability: only this system's own bookings are compared.
+- Activity and guide vouchers, a QR code to the client link, uploaded hotel photos.
+- The stored "review needed" flag is not refreshed after a Manager adds extra km (a label only).

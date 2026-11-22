@@ -16,6 +16,8 @@ export {
 export type { QuotationEvent, QuotationFilters, QuotationListItem, QuotationView } from "./service";
 export {
   addActivity,
+  addCityTour,
+  setCityTourStops,
   addTransportCost,
   chooseStay,
   removeActivity,
@@ -33,7 +35,7 @@ export {
 export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportCostInput, TransportInput, TripInput } from "./operations";
 export { addGuideAccommodation, addMiscCost, removeMiscCost, setManagerExtraKm } from "./misc";
 export { activityChoices, promotionOptions, stayOptions, transportFacts } from "./options";
-export type { ActivityChoice, ActivityChoices, DayChoices, StayOptions } from "./options";
+export type { ActivityChoice, ActivityChoices, CityTourChoice, CityTourStopChoice, DayChoices, StayOptions } from "./options";
 export { buildCostingWorkbook } from "./export-sheet";
 export type { ExportInput } from "./export-sheet";
 export { getCostingSheet, parseSheet, saveCostingSheet, setPricingBasis, startSheetQuotation } from "./costing-service";

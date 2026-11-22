@@ -4,7 +4,7 @@
  * running cost is always current (FR-8.3).
  */
 import { z } from "zod";
-import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
+import { getAttractionRefs, getCityTours, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
 import type { SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import type { Tx } from "@/modules/shared/server";
@@ -283,11 +283,49 @@ export async function addActivity(actor: SessionUser, id: number, input: Activit
       } else if (!(await listPackages()).some((p) => p.id === input.packageId)) fail("That site-tour package does not exist.");
       return {
         ...plan,
-        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null }],
+        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null, cityTourId: null, stopIds: [] }],
       };
     },
     { step: 7 },
   );
+}
+
+export type CityTourInputEntry = { date: string; cityTourId: number; stopIds: number[] };
+
+/**
+ * Tick a city tour on a day (ADR 0014). Its default stops come with it; `stopIds` are the on-request stops the Agent also wants. The tour must be one of the
+ * plan's destinations' tours, and once a day holds it, it cannot be added again.
+ */
+export async function addCityTour(actor: SessionUser, id: number, input: CityTourInputEntry): Promise<void> {
+  await savePlan(
+    actor,
+    id,
+    async (plan) => {
+      if (!tripDates(plan).includes(input.date)) fail("Choose a day of the trip.", "date");
+      const tour = (await getCityTours([input.cityTourId])).get(input.cityTourId);
+      if (!tour || !tour.active) return fail("That city tour is not on offer.");
+      const inPlan = new Set([...plan.destinations.map((d) => d.destinationId), ...(plan.arrival.pointId ? [plan.arrival.pointId] : []), ...(plan.departure.pointId ? [plan.departure.pointId] : [])]);
+      if (!inPlan.has(tour.destinationId)) fail(`${tour.name} is in ${tour.destinationName}, which is not one of this plan's destinations.`);
+      if (plan.activities.some((a) => a.date === input.date && a.cityTourId === input.cityTourId)) fail("That city tour is already on this day.");
+      const onRequest = new Set(tour.stops.filter((s) => s.kind === "ON_REQUEST").map((s) => s.id));
+      const stopIds = [...new Set(input.stopIds)].filter((s) => onRequest.has(s));
+      return { ...plan, activities: [...plan.activities, { id: newId(), date: input.date, attractionId: null, packageId: null, tukTuk: null, cityTourId: input.cityTourId, stopIds }] };
+    },
+    { step: 7 },
+  );
+}
+
+/** Change which on-request stops of a ticked city tour are on it. */
+export async function setCityTourStops(actor: SessionUser, id: number, activityId: string, stopIds: number[]): Promise<void> {
+  await savePlan(actor, id, async (plan) => {
+    const entry = plan.activities.find((a) => a.id === activityId && a.cityTourId !== null);
+    if (!entry) return fail("That city tour is no longer on the plan.");
+    const tour = (await getCityTours([entry.cityTourId!])).get(entry.cityTourId!);
+    if (!tour) return fail("That city tour no longer exists.");
+    const onRequest = new Set(tour.stops.filter((s) => s.kind === "ON_REQUEST").map((s) => s.id));
+    const chosen = [...new Set(stopIds)].filter((s) => onRequest.has(s));
+    return { ...plan, activities: plan.activities.map((a) => (a.id === activityId ? { ...a, stopIds: chosen } : a)) };
+  });
 }
 
 export async function removeActivity(actor: SessionUser, id: number, activityId: string): Promise<void> {

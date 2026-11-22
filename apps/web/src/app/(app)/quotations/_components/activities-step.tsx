@@ -5,6 +5,7 @@ import { LinkButton } from "@/components/ui/button";
 import { PlacePhotosButton } from "@/components/place-photos-button";
 import type { ActivityChoices, QuotationView } from "@/modules/quotation/server";
 import { addActivityAction, removeActivityAction, saveDayNoteAction, setTukTukAction } from "../actions";
+import { CityTourEntry, CityTourSuggestion } from "./city-tour-panel";
 import { weekdayDate } from "./quote-view";
 
 const hours = (min: number) => {
@@ -45,12 +46,15 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
               <ul className="mb-4 flex flex-col divide-y divide-divider rounded-lg border border-line">
                 {acts.map((a) => {
                   const ref = a.attractionId ? names[a.attractionId] : null;
-                  const label = a.packageId ? packageName(a.packageId) : ref?.name ?? "Attraction";
+                  const tour = a.cityTourId ? choices.cityTours[a.cityTourId] : undefined;
+                  const label = a.cityTourId ? (tour?.name ?? "City tour") : a.packageId ? packageName(a.packageId) : ref?.name ?? "Attraction";
                   return (
                     <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
                       <span>
                         <strong>{label}</strong>
                         {a.packageId ? <span className="ml-2 text-xs text-muted">combined ticket</span> : null}
+                        {a.cityTourId ? <span className="ml-2 text-xs text-muted">city tour</span> : null}
+                        {tour ? <CityTourEntry quotationId={quotation.id} activityId={a.id} tour={tour} chosen={a.stopIds} feeClass={choices.feeClass} taxPercent={priced.taxPercent} /> : null}
                         {a.attractionId ? (
                           <span className="ml-3 inline-block align-middle">
                             <PlacePhotosButton kind="attraction" id={a.attractionId} name={label} />
@@ -89,6 +93,11 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
                 {w.message}
               </p>
             ))}
+            {day.cityTours
+              .filter((t) => !t.alreadyAdded)
+              .map((t) => (
+                <CityTourSuggestion key={t.id} quotationId={quotation.id} date={day.date} tour={t} feeClass={choices.feeClass} taxPercent={priced.taxPercent} />
+              ))}
             <ActionForm action={addActivityAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_14rem_auto]">
               <input type="hidden" name="quotationId" value={quotation.id} />
               <input type="hidden" name="date" value={day.date} />

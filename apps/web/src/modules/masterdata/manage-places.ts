@@ -19,7 +19,7 @@ const optText = (max: number) =>
 // Destinations
 // ---------------------------------------------------------------------------------------------------------------------
 
-const destinationSchema = z.object({ name: text(120), region: optText(80), active: z.boolean() });
+const destinationSchema = z.object({ name: text(120), region: optText(80), active: z.boolean(), cityTourAvailable: z.boolean().default(false) });
 export type DestinationInput = z.input<typeof destinationSchema>;
 
 async function assertDestinationNameFree(tx: DbOrTx, name: string, exceptId?: number) {
@@ -35,7 +35,7 @@ export async function createDestination(actor: string, input: DestinationInput):
   const v = check(destinationSchema, input);
   return getDb().transaction(async (tx) => {
     await assertDestinationNameFree(tx, v.name);
-    const [row] = await tx.insert(t.destination).values({ name: v.name, region: v.region, active: v.active }).returning({ id: t.destination.id });
+    const [row] = await tx.insert(t.destination).values({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable }).returning({ id: t.destination.id });
     await logChange(tx, actor, "destination", "created", row!.id, { name: v.name });
     return { id: row!.id };
   });
@@ -47,8 +47,8 @@ export async function updateDestination(actor: string, id: number, input: Destin
     const [old] = await tx.select().from(t.destination).where(eq(t.destination.id, id)).limit(1);
     if (!old) throw notFound("destination");
     await assertDestinationNameFree(tx, v.name, id);
-    await tx.update(t.destination).set({ name: v.name, region: v.region, active: v.active }).where(eq(t.destination.id, id));
-    await logChange(tx, actor, "destination", "updated", id, { from: { name: old.name, region: old.region, active: old.active }, to: v });
+    await tx.update(t.destination).set({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable }).where(eq(t.destination.id, id));
+    await logChange(tx, actor, "destination", "updated", id, { from: { name: old.name, region: old.region, active: old.active, cityTourAvailable: old.cityTourAvailable }, to: v });
   });
 }
 

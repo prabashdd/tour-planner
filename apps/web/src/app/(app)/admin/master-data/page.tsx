@@ -66,6 +66,11 @@ export default async function MasterDataPage() {
             </Link>{" "}
             before go-live.
           </p>
+          <p className="mt-3 text-sm">
+            <Link href="/admin/master-data/demo-data" className="font-semibold text-link hover:text-link-hover">
+              See what is still demo data
+            </Link>
+          </p>
         </Card>
       </div>
     </>

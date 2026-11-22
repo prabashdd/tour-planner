@@ -7,6 +7,7 @@ import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission, requireUser } from "@/modules/identity/server";
 import {
   addActivity,
+  addCityTour,
   addGuideAccommodation,
   addMiscCost,
   addTransportCost,
@@ -26,6 +27,7 @@ import {
   saveMeals,
   savePricing,
   saveTransport,
+  setCityTourStops,
   setManagerExtraKm,
   saveTrip,
   setTukTuk,
@@ -255,6 +257,32 @@ export async function addActivityAction(_previous: FormState, formData: FormData
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Added.");
+}
+
+/** Tick a city tour on a day (ADR 0014): its default stops come with it, the Agent also ticks any on-request stops. */
+export async function addCityTourAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await addCityTour(actor, id, { date: str(formData, "date"), cityTourId: Number(str(formData, "cityTourId")), stopIds: formData.getAll("stopIds").map(Number).filter((n) => Number.isInteger(n) && n > 0) });
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("City tour added.");
+}
+
+/** Change which on-request stops of a ticked city tour are on it. */
+export async function setCityTourStopsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    await setCityTourStops(actor, id, str(formData, "activityId"), formData.getAll("stopIds").map(Number).filter((n) => Number.isInteger(n) && n > 0));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Stops saved.");
 }
 
 export async function removeActivityAction(_previous: FormState, formData: FormData): Promise<FormState> {

@@ -80,6 +80,12 @@ export {
   setContractStatus,
 } from "./admin";
 export type { ContractDetail, ExpiryState, Overview, PropertyDetail, PropertyListItem, RateGridRow, RateRowView, VehicleView } from "./admin";
+export { cityTourCharges, cityToursAt, getCityTours, listCityToursAdmin } from "./city-tours";
+export type { CityTourCharges, CityTourRef, CityTourStop, FeeClassKey, StopCharge, StopKind } from "./city-tours";
+export { deleteCityTour, saveCityTour } from "./manage-city-tours";
+export type { CityTourInput } from "./manage-city-tours";
+export { getDemoInventory } from "./demo-inventory";
+export type { DemoAttraction, DemoInventory, DemoItem } from "./demo-inventory";
 export { activityDirectory, destinationDirectory, guideDirectory, hotelDirectory, publishedInfoArticles, transportDirectory } from "./info-directory";
 export type { ActivityEntry, DestinationEntry, GuideEntry, HotelEntry, InfoArticleView, VehicleTypeEntry } from "./info-directory";
 export { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts, roomUnits, vehicleTypeByName } from "./booking-facts";

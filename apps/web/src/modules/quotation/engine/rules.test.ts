@@ -229,7 +229,7 @@ describe("FR-2: what a plan needs", () => {
     expect(codes({ ...p, tripType: "TRANSPORT_ONLY" })).not.toContain("stay_1");
   });
   it("FR-7.12: a Tuk Tuk attraction needs the Tuk Tuk or walk answer", () => {
-    const p = { ...good(), activities: [{ id: "a1", date: "2027-01-11", attractionId: 9, packageId: null, tukTuk: null }] };
+    const p = { ...good(), activities: [{ id: "a1", date: "2027-01-11", attractionId: 9, packageId: null, tukTuk: null, cityTourId: null, stopIds: [] }] };
     expect(checkPlan(p, { tukTukAttractionIds: new Set([9]) }).map((i) => i.code)).toContain("tuktuk_a1");
     const answered = { ...p, activities: [{ ...p.activities[0]!, tukTuk: "WALK" as const }] };
     expect(checkPlan(answered, { tukTukAttractionIds: new Set([9]) })).toEqual([]);

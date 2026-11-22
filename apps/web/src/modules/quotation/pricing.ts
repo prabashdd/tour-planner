@@ -381,7 +381,7 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
       mealPlanName: planCode ? facts.mealPlanNames[planCode] ?? planCode : null,
       outsideKm,
       extraKm,
-      activities: facts.activities.filter((a) => a.entry.date === date && !a.coveredBy).map((a) => ({ id: a.entry.id, name: a.name, minutes: a.minutes, note: a.needsTukTuk ? (a.entry.tukTuk === "TUK_TUK" ? "by Tuk Tuk" : a.entry.tukTuk === "WALK" ? "on foot" : undefined) : undefined })),
+      activities: facts.activities.filter((a) => a.entry.date === date && !a.coveredBy).map((a) => ({ id: a.entry.id, name: a.name, minutes: a.minutes, note: a.stopsNote ? a.stopsNote : a.needsTukTuk ? (a.entry.tukTuk === "TUK_TUK" ? "by Tuk Tuk" : a.entry.tukTuk === "WALK" ? "on foot" : undefined) : undefined })),
       guide,
       vehicle,
       agentNote: plan.dayNotes.find((n) => n.date === date)?.note,
