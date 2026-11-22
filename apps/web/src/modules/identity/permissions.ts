@@ -16,6 +16,8 @@ export const PERMISSIONS = {
   // Master data (internal back office: ADMIN and MANAGER; Agents never see it)
   MASTERDATA_READ: "masterdata_read_access",
   MASTERDATA_WRITE: "masterdata_write_access",
+  /** Add and change city tours, their stops and fees (Managers and Head Office). */
+  CITY_TOURS_MANAGE: "citytours_manage_access",
   // Quotations
   QUOTATION_CREATE: "quotation_create_access",
   QUOTATION_VIEW_TEAM: "quotation_view_team_access",
@@ -47,6 +49,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   MANAGER: [
     PERMISSIONS.MASTERDATA_READ,
     PERMISSIONS.MASTERDATA_WRITE,
+    PERMISSIONS.CITY_TOURS_MANAGE,
     PERMISSIONS.QUOTATION_CREATE,
     PERMISSIONS.QUOTATION_VIEW_TEAM,
     PERMISSIONS.QUOTATION_REVIEW,

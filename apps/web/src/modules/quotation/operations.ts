@@ -4,7 +4,8 @@
  * running cost is always current (FR-8.3).
  */
 import { z } from "zod";
-import { getAttractionRefs, getCityTours, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
+import { getCityTours } from "@/modules/citytour/server";
+import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
 import type { SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import type { Tx } from "@/modules/shared/server";
@@ -305,7 +306,7 @@ export async function addCityTour(actor: SessionUser, id: number, input: CityTou
       const tour = (await getCityTours([input.cityTourId])).get(input.cityTourId);
       if (!tour || !tour.active) return fail("That city tour is not on offer.");
       const inPlan = new Set([...plan.destinations.map((d) => d.destinationId), ...(plan.arrival.pointId ? [plan.arrival.pointId] : []), ...(plan.departure.pointId ? [plan.departure.pointId] : [])]);
-      if (!inPlan.has(tour.destinationId)) fail(`${tour.name} is in ${tour.destinationName}, which is not one of this plan's destinations.`);
+      if (!tour.destinationIds.some((d) => inPlan.has(d))) fail(`${tour.name} is in ${tour.destinationNames.join(" and ")}, which ${tour.destinationIds.length > 1 ? "are" : "is"} not among this plan's destinations.`);
       if (plan.activities.some((a) => a.date === input.date && a.cityTourId === input.cityTourId)) fail("That city tour is already on this day.");
       const onRequest = new Set(tour.stops.filter((s) => s.kind === "ON_REQUEST").map((s) => s.id));
       const stopIds = [...new Set(input.stopIds)].filter((s) => onRequest.has(s));

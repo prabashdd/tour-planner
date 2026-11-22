@@ -2,47 +2,62 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { deleteCityTour, saveCityTour, type CityTourInput } from "@/modules/citytour/server";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
-import { deleteCityTour, saveCityTour, type CityTourInput } from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
-import { bool, errorState, idOrNull, intOrNull, str } from "@/lib/form-data";
+import { bool, errorState, idOrNull, ids, intOrNull, str } from "@/lib/form-data";
 import type { FormState } from "@/lib/form-state";
 
-/** "FOC", "free" and "-" mean free of charge: stored as 0. */
-const money = (value: string) => (/^(foc|free|-)$/i.test(value.trim()) ? "0" : value.trim());
+const months = (fd: FormData, name: string) => ids(fd, name).filter((m) => m >= 1 && m <= 12);
 
 /** The stop rows of the form (s0name, s0kind, s0foreign...): a row with no name is an empty row and is left out. */
 function stopsFrom(fd: FormData): CityTourInput["stops"] {
-  const count = Math.min(Math.max(intOrNull(fd, "stopCount") ?? 0, 0), 60);
+  const count = Math.min(Math.max(intOrNull(fd, "stopCount") ?? 0, 0), 80);
   const stops: CityTourInput["stops"] = [];
   for (let i = 0; i < count; i++) {
     const name = str(fd, `s${i}name`);
     if (name === "") continue;
     const stopId = intOrNull(fd, `s${i}id`);
+    const kind = str(fd, `s${i}kind`) === "ON_REQUEST" ? "ON_REQUEST" : "DEFAULT";
+    const charge = str(fd, `s${i}charge`);
     stops.push({
       ...(stopId ? { id: stopId } : {}),
       name,
-      kind: str(fd, `s${i}kind`) === "ON_REQUEST" ? "ON_REQUEST" : "DEFAULT",
-      foreign: money(str(fd, `s${i}foreign`)),
-      saarc: money(str(fd, `s${i}saarc`)),
-      local: money(str(fd, `s${i}local`)),
+      kind,
+      foreign: str(fd, `s${i}foreign`),
+      foreignChild: str(fd, `s${i}foreignChild`),
+      saarc: str(fd, `s${i}saarc`),
+      saarcChild: str(fd, `s${i}saarcChild`),
+      local: str(fd, `s${i}local`),
+      localChild: str(fd, `s${i}localChild`),
+      group: str(fd, `s${i}group`),
+      groupSize: intOrNull(fd, `s${i}groupSize`),
       taxIncluded: bool(fd, `s${i}tax`),
+      chargeKind: charge === "TUK_TUK" || charge === "ACTIVITY" ? charge : "ENTRANCE",
+      paidOnSite: bool(fd, `s${i}onsite`),
+      preTicked: bool(fd, `s${i}pre`),
+      months: months(fd, `s${i}months`),
+      notes: str(fd, `s${i}note`),
     });
   }
   return stops;
 }
 
 export async function saveCityTourAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
+  const actor = await requirePermission(PERMISSIONS.CITY_TOURS_MANAGE);
   const id = idOrNull(formData);
   try {
     await saveCityTour(actor.id, id, {
       destinationId: intOrNull(formData, "destinationId") ?? 0,
+      alsoDestinationIds: ids(formData, "alsoDestinationIds"),
       name: str(formData, "name"),
       durationMinutes: intOrNull(formData, "durationMinutes") ?? 0,
       description: str(formData, "description"),
+      agentNote: str(formData, "agentNote"),
+      months: months(formData, "months"),
       active: bool(formData, "active"),
+      sort: intOrNull(formData, "sort") ?? 0,
       stops: stopsFrom(formData),
     });
   } catch (error) {
@@ -53,13 +68,13 @@ export async function saveCityTourAction(_previous: FormState, formData: FormDat
     }
     return errorState(error, formData);
   }
-  revalidatePath("/admin/master-data/city-tours");
+  revalidatePath("/admin/city-tours");
   revalidatePath("/admin/master-data/destinations");
-  redirect("/admin/master-data/city-tours?saved=1");
+  redirect("/admin/city-tours?saved=1");
 }
 
 export async function deleteCityTourAction(formData: FormData): Promise<void> {
-  const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
+  const actor = await requirePermission(PERMISSIONS.CITY_TOURS_MANAGE);
   const id = idOrNull(formData);
   if (id === null) return;
   try {
@@ -67,6 +82,6 @@ export async function deleteCityTourAction(formData: FormData): Promise<void> {
   } catch (error) {
     if (!isDomainError(error)) throw error;
   }
-  revalidatePath("/admin/master-data/city-tours");
-  redirect("/admin/master-data/city-tours?saved=1");
+  revalidatePath("/admin/city-tours");
+  redirect("/admin/city-tours?saved=1");
 }

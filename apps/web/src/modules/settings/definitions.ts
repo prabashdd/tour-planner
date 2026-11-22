@@ -23,7 +23,7 @@ export type SettingType =
   /** A write-only API key: stored encrypted, never shown again, never audited by value (see secrets.ts). */
   | "secret";
 
-export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "google" | "notifications" | "access" | "system";
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "citytours" | "google" | "notifications" | "access" | "system";
 
 export type SettingDefinition = {
   readonly key: string;
@@ -50,6 +50,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; descr
   { id: "pricing", label: "Pricing", description: "Rates and rules the quotation engine applies (FR-4.7, FR-5.5, FR-7.3, FR-9.1, FR-10)." },
   { id: "quotation", label: "Quotations", description: "What every quotation states (FR-9.4)." },
   { id: "invoice", label: "Invoices", description: "Invoice numbering (FR-12.4)." },
+  { id: "citytours", label: "City tours", description: "Rules for pricing a city tour's stops (ADR 0015). Each tour and stop has its own settings on the City tours screen." },
   { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
   { id: "google", label: "Google services", description: "Photos of hotels and attractions, and live road distances. Each has a switch and its own API key; the key is write-only and stored encrypted. Administrators only." , adminOnly: true },
   { id: "notifications", label: "Notifications", description: "Email sender details and switches (FR-13)." },
@@ -91,6 +92,16 @@ export const SETTING_DEFINITIONS = [
   { key: "invoice.number_prefix", group: "invoice", label: "Invoice number prefix", type: "text", default: "INV", required: true, maxLength: 10 },
   { key: "invoice.number_digits", group: "invoice", label: "Digits in the running number", type: "integer", default: 5, required: true, min: 3, max: 10 },
   { key: "invoice.number_includes_year", group: "invoice", label: "Include the year and restart each year", type: "boolean", default: true },
+
+  // ---- City tours
+  { key: "citytour.suggest_in_planner", group: "citytours", label: "Suggest city tours to Agents", type: "boolean", default: true, help: "Off hides every city tour from Step 6 at once; tours already on a quotation keep pricing." },
+  { key: "citytour.group_size", group: "citytours", label: "Guests per group charge", type: "integer", default: 6, required: true, min: 1, max: 60, unit: "guests", help: "A stop's group charge (a jeep, a boat) is billed once for each full or part group: 7 guests make 2 groups. A stop can set its own size." },
+  { key: "citytour.group_counts_children", group: "citytours", label: "Children count toward a group", type: "boolean", default: true, help: "Infants never count." },
+  { key: "citytour.saarc_blank_same_as_foreign", group: "citytours", label: "A blank SAARC fee means the Foreign fee", type: "boolean", default: true, help: "Off: a SAARC guest cannot be priced for a stop until its SAARC fee is entered." },
+  { key: "citytour.local_blank_is_free", group: "citytours", label: "A blank Local fee means free", type: "boolean", default: true, help: "Off: a Local guest cannot be priced for a stop until its Local fee is entered." },
+  { key: "citytour.child_blank_same_as_adult", group: "citytours", label: "A blank child fee means the adult fee", type: "boolean", default: true, help: "Off: a child cannot be priced for a stop until its child fee is entered." },
+  { key: "citytour.fees_include_vat", group: "citytours", label: "New stop fees include VAT", type: "boolean", default: true, help: "The starting value of the \"VAT included\" box on a new stop. A fee that includes VAT does not get the guest entry tax added." },
+  { key: "citytour.default_duration_minutes", group: "citytours", label: "Default tour length", type: "integer", default: 240, required: true, min: 30, max: 720, unit: "minutes", help: "The starting value for a new city tour." },
 
   // ---- Rate sync
   { key: "ratesync.enabled", group: "ratesync", label: "Read hotel rates from the Google Sheet every night", type: "boolean", default: false },

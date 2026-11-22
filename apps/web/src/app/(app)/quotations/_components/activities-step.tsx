@@ -54,7 +54,7 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
                         <strong>{label}</strong>
                         {a.packageId ? <span className="ml-2 text-xs text-muted">combined ticket</span> : null}
                         {a.cityTourId ? <span className="ml-2 text-xs text-muted">city tour</span> : null}
-                        {tour ? <CityTourEntry quotationId={quotation.id} activityId={a.id} tour={tour} chosen={a.stopIds} feeClass={choices.feeClass} taxPercent={priced.taxPercent} /> : null}
+                        {tour ? <CityTourEntry quotationId={quotation.id} activityId={a.id} date={a.date} tour={tour} chosen={a.stopIds} feeClass={choices.feeClass} taxPercent={priced.taxPercent} /> : null}
                         {a.attractionId ? (
                           <span className="ml-3 inline-block align-middle">
                             <PlacePhotosButton kind="attraction" id={a.attractionId} name={label} />

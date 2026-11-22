@@ -31,6 +31,7 @@ export const MAIN_NAV: readonly NavItem[] = [
 export const ADMIN_NAV: readonly NavItem[] = [
   { label: "Users", href: "/admin/users", icon: "users", anyOf: [PERMISSIONS.USERS_MANAGE] },
   { label: "Companies", href: "/admin/companies", icon: "building", anyOf: [PERMISSIONS.COMPANIES_MANAGE] },
+  { label: "City tours", href: "/admin/city-tours", icon: "map", anyOf: [PERMISSIONS.CITY_TOURS_MANAGE] },
   { label: "Master data", href: "/admin/master-data", icon: "database", anyOf: [PERMISSIONS.MASTERDATA_READ] },
   { label: "Settings", href: "/admin/settings", icon: "settings", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },
   { label: "Review policy", href: "/admin/review-policy", icon: "file", anyOf: [PERMISSIONS.SETTINGS_MANAGE] },

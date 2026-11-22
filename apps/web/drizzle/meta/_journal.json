@@ -99,6 +99,20 @@
       "when": 1795347416456,
       "tag": "0013_city_tours",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795347476456,
+      "tag": "0014_citytour_module_create",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1795347536456,
+      "tag": "0015_citytour_module_drop_old",
+      "breakpoints": true
     }
   ]
 }

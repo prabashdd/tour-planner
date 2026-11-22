@@ -14,7 +14,7 @@ export async function resetDatabase(): Promise<void> {
              masterdata.destination, masterdata.season, masterdata.nationality, masterdata.meal_plan, masterdata.dietary_category,
              masterdata.property_type, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
              masterdata.vehicle_type, masterdata.driver, masterdata.guide, masterdata.misc_cost_type, masterdata.rate,
-             masterdata.rate_sync_run, masterdata.site_tour_package,
+             masterdata.rate_sync_run, masterdata.site_tour_package, citytour.city_tour,
              quotation.quotation, quotation.team_policy, quotation.quotation_counter, quotation.package_template,
              booking.reservation, booking.invoice_counter, booking.client_link
     restart identity cascade

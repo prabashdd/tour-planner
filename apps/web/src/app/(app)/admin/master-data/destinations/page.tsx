@@ -53,7 +53,7 @@ export default async function DestinationsPage({ searchParams }: PageProps<"/adm
                 { kind: "text", name: "name", label: "Name", required: true },
                 { kind: "text", name: "region", label: "Province or region", hint: "Optional" },
                 { kind: "checkbox", name: "active", label: "Available when planning a tour" },
-                { kind: "checkbox", name: "cityTourAvailable", label: "A city tour is available here (the planner suggests it; set the tour up under City tours)" },
+                { kind: "checkbox", name: "cityTourAvailable", label: "A city tour is available here (the planner suggests it; set the tour up on the City tours screen)" },
               ]}
             />
           </Card>

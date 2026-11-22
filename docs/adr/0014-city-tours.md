@@ -1,6 +1,6 @@
 # ADR 0014: City tours: a tour of a destination with stops, each stop its own fee
 
-Status: accepted (2026-11-22). The product owner sent the Colombo City Tour (4 hours) as a list of stops with prices and said more destinations have city tours. A city tour is "not an attraction per se but a new module".
+Status: accepted (2026-11-22); the data now lives in its own module, see ADR 0015. The product owner sent the Colombo City Tour (4 hours) as a list of stops with prices and said more destinations have city tours. A city tour is "not an attraction per se but a new module".
 
 ## Context
 

@@ -26,8 +26,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 ## 2. Real data still to collect
 
-- The **SAARC and Local fees** for the Colombo City Tour's paid stops (Gangaramaya Temple, Lotus Tower, Colombo Museum, Dehiwala Zoo). Until they are entered, a SAARC or Local guest's quotation shows an error naming the stop.
-- The other destinations' city tours (Master data > City tours; the destination's "city tour available" flag turns the suggestion on).
+- **City tours** (ADR 0015, Administration > City tours): 18 tours are in the development database from the owner's sheets. A **seed script** for a fresh environment is to be written once the owner has sent all the data (the converted City Tour sheet is in `.scratch/city-tours.json`, git-ignored). Still to confirm with the owner: Koneswaram Temple's "$1" sits in the group-rate column of the sheet (entered as a group charge), SAARC fees where they differ from Foreign (the Colombo tour's stops), the months for Whale Watching and other seasonal stops, and the SAARC child fee where only an adult fee is given (it is the adult fee).
 - The business's sample vouchers, logo and letterhead files (Phase 6 is a first version without them).
 - Current insurance and licence dates for the fleet (the imported ones have expired, so every vehicle needs a Manager to accept a clash).
 - The Reports the business wants (Phase 7).
@@ -38,6 +37,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 - `SETTINGS_ENCRYPTION_KEY`, `CRON_SECRET`, `DATABASE_URL` per environment.
 - Google: the Places and Routes keys (Settings > Google services), the Sheet service account for the rate sync.
 - Vercel and GitHub set-up (see `docs/hosting-plan.md`); first admin user (`npm run admin:create`).
+- Settings > City tours: the rules for a blank SAARC, Local or child fee and the group size (starting values are the owner's answers).
 - Crons in `apps/web/vercel.json`: rate sync, notifications (every five minutes), bookings (daily).
 
 ## 4. Known gaps

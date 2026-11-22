@@ -15,8 +15,6 @@ import {
   priceAttraction,
   priceRoomOption,
   propertyExtras,
-  cityTourCharges,
-  getCityTours,
   restaurantsOpen,
   seasonFor,
   tukTukFare,
@@ -27,6 +25,8 @@ import {
   type PromotionRef,
   type RoomOption,
 } from "@/modules/masterdata/server";
+import { cityTourCharges, inSeason, MONTH_NAMES } from "@/modules/citytour";
+import { getCityTours, loadChargeRules } from "@/modules/citytour/server";
 import { getSetting } from "@/modules/settings/server";
 import { lkrToUsd, type Cents } from "@/modules/shared";
 import type { DbOrTx } from "@/modules/shared/server";
@@ -62,7 +62,7 @@ export type StayFacts = {
   mealPlans: string[];
 };
 
-export type ActivityLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE" | "PACKAGE"; quantity: number; unitCents: Cents; totalCents: Cents; taxable: boolean };
+export type ActivityLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE" | "PACKAGE" | "GROUP"; quantity: number; unitCents: Cents; totalCents: Cents; taxable: boolean };
 
 export type ActivityFacts = {
   entry: Plan["activities"][number];
@@ -254,25 +254,29 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
   const coveredBy = new Map<number, string>();
   for (const p of chosenPackages) for (const s of p.sites) coveredBy.set(s.id, p.name);
   const withGuide = transport.guideType === "NATIONAL" || transport.guideType === "CHAUFFEUR";
-  const cityTours = plan.activities.some((a) => a.cityTourId) ? await getCityTours(plan.activities.flatMap((a) => (a.cityTourId ? [a.cityTourId] : [])), db) : new Map<number, Awaited<ReturnType<typeof getCityTours>> extends Map<number, infer T> ? T : never>();
+  const cityTourIds = plan.activities.flatMap((a) => (a.cityTourId ? [a.cityTourId] : []));
+  const cityTours = cityTourIds.length ? await getCityTours(cityTourIds, db) : new Map<number, Awaited<ReturnType<typeof getCityTours>> extends Map<number, infer T> ? T : never>();
+  const tourRules = cityTourIds.length ? await loadChargeRules(db) : null;
   const activities: ActivityFacts[] = [];
   const attractionById = new Map(attractionRefs.map((a) => [a.id, a]));
   for (const entry of plan.activities) {
     const at = entry.date;
     if (entry.cityTourId) {
-      // A city tour (ADR 0014): each stop that costs something is its own entry fee (FR-7.11); the free stops are only listed.
+      // A city tour (ADR 0015): each stop the Agent ticked that costs something is its own line (FR-7.11); the free stops are only listed.
       const tour = cityTours.get(entry.cityTourId);
-      const guestsPaying = plan.adults + plan.kidAges.length;
       let lines: ActivityLine[] = [];
       let failure: string | null = null;
       let stopsNote: string | null = null;
       if (!tour) failure = "That city tour no longer exists.";
       else if (!feeClass) failure = "Choose the guest's nationality first: entry fees depend on it.";
+      else if (!inSeason(tour.seasonMonths, at)) failure = `${tour.name} does not run in ${MONTH_NAMES[Number(at.slice(5, 7)) - 1]}. Choose another day or tour.`;
       else {
-        const result = cityTourCharges(tour, entry.stopIds, feeClass);
-        stopsNote = `stops: ${result.stops.map((s) => s.name).join(", ")}`;
-        if (result.missing.length) failure = `No ${feeClass === "SAARC" ? "SAARC" : feeClass === "LOCAL" ? "Local" : "Foreign"} fee is set for ${result.missing.join(", ")}. Ask Head Office to add it.`;
-        else lines = result.charges.map((c) => ({ label: `${tour.name}: ${c.name}`, kind: "GUEST" as const, quantity: guestsPaying, unitCents: c.unitCents, totalCents: c.unitCents * guestsPaying, taxable: c.taxable }));
+        const result = cityTourCharges(tour, entry.stopIds, feeClass, { adults: plan.adults, kids: plan.kidAges.length }, tourRules!, at);
+        stopsNote = `stops: ${result.stops.map((s) => (result.paidOnSite.includes(s.name) ? `${s.name} (entrance paid at the site)` : s.name)).join(", ")}`;
+        const classLabel = feeClass === "SAARC" ? "SAARC" : feeClass === "LOCAL" ? "Local" : "Foreign";
+        if (result.outOfSeason.length) failure = `${result.outOfSeason.join(", ")} cannot be visited in ${MONTH_NAMES[Number(at.slice(5, 7)) - 1]}. Untick ${result.outOfSeason.length === 1 ? "it" : "them"} or choose another day.`;
+        else if (result.missing.length) failure = `No ${classLabel} fee is set for ${result.missing.join(", ")}. Ask Head Office to add it.`;
+        else lines = result.lines.map((c) => ({ label: `${tour.name}: ${c.label}`, kind: c.kind, quantity: c.quantity, unitCents: c.unitCents, totalCents: c.unitCents * c.quantity, taxable: c.taxable }));
       }
       activities.push({
         entry,
@@ -284,7 +288,7 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
         needsTukTuk: false,
         tukTukFareCents: null,
         lines,
-        method: "City tour: each stop that costs something is charged as its own entry fee per guest (children pay, infants do not); free stops cost nothing",
+        method: "City tour: each ticked stop that costs something is its own line (children pay their own fee, infants nothing; a group charge counts each group of guests); free stops cost nothing",
         notes: [],
         failure,
         coveredBy: null,

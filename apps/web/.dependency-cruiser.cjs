@@ -16,7 +16,8 @@ const ALLOWED = {
   identity: ["shared", "settings"],
   masterdata: ["shared", "settings"],
   notification: ["shared", "settings", "identity"],
-  quotation: ["shared", "settings", "identity", "masterdata"],
+  citytour: ["shared", "settings", "masterdata"],
+  quotation: ["shared", "settings", "identity", "masterdata", "citytour"],
   booking: ["shared", "settings", "identity", "masterdata", "quotation", "notification"],
 };
 

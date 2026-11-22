@@ -245,7 +245,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         key: `act-${a.entry.id}-${lines.length}`,
         section,
         label: l.label,
-        detail: l.kind === "GUEST" || l.kind === "PACKAGE" ? a.method : l.kind === "JEEP" ? "Jeep hire is not taxed" : "The guide's own local rate; the guest entry tax does not apply",
+        detail: l.kind === "GUEST" || l.kind === "PACKAGE" || l.kind === "GROUP" ? a.method : l.kind === "JEEP" ? "Jeep hire is not taxed" : "The guide's own local rate; the guest entry tax does not apply",
         quantity: l.quantity,
         unitCents: l.unitCents,
         costCents: l.totalCents,
