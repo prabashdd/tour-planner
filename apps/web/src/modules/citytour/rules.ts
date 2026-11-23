@@ -36,6 +36,10 @@ export type CityTourStop = {
   /** Calendar months (1-12) the stop can be visited; empty = all year. */
   seasonMonths: number[];
   notes: string | null;
+  /** What the guests read about this stop in the itinerary. */
+  itineraryText: string | null;
+  /** Minutes at the stop; null = an equal share of the tour's length. */
+  visitMinutes: number | null;
 };
 
 export type CityTourRef = {
@@ -50,6 +54,9 @@ export type CityTourRef = {
   durationMinutes: number;
   description: string | null;
   agentNote: string | null;
+  /** The opening and closing lines of the tour's mini itinerary. */
+  introText: string | null;
+  closingText: string | null;
   /** Calendar months (1-12) the tour runs; empty = all year. */
   seasonMonths: number[];
   active: boolean;

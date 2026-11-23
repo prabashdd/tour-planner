@@ -28,6 +28,7 @@ import {
   savePricing,
   saveTransport,
   setCityTourStops,
+  setCityTourTexts,
   setManagerExtraKm,
   saveTrip,
   setTukTuk,
@@ -283,6 +284,21 @@ export async function setCityTourStopsAction(_previous: FormState, formData: For
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Stops saved.");
+}
+
+/** The Agent's own wording of a city tour's mini itinerary for this quotation: fields text:intro, text:closing and text:<stop id>. */
+export async function setCityTourTextsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  const texts: Record<string, string> = {};
+  for (const [name, value] of formData.entries()) if (name.startsWith("text:") && typeof value === "string") texts[name.slice(5)] = value;
+  try {
+    await setCityTourTexts(actor, id, str(formData, "activityId"), texts);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Wording saved.");
 }
 
 export async function removeActivityAction(_previous: FormState, formData: FormData): Promise<FormState> {

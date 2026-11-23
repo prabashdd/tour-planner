@@ -56,6 +56,8 @@ const stopSchema = z.object({
   preTicked: z.boolean().default(false),
   months: monthList,
   notes: optionalText(300),
+  itineraryText: optionalText(600),
+  visitMinutes: z.number().int().min(5, "At least 5 minutes").max(480, "At most 8 hours").nullable().default(null),
 });
 
 const tourSchema = z.object({
@@ -65,6 +67,8 @@ const tourSchema = z.object({
   durationMinutes: z.number().int().min(30, "At least 30 minutes").max(720, "At most 12 hours"),
   description: optionalText(1000),
   agentNote: optionalText(600),
+  introText: optionalText(600),
+  closingText: optionalText(300),
   months: monthList,
   active: z.boolean().default(true),
   sort: z.number().int().min(0).max(9999).default(0),
@@ -102,6 +106,8 @@ export async function saveCityTour(actor: string, id: number | null, input: City
         durationMinutes: v.durationMinutes,
         description: v.description,
         agentNote: v.agentNote,
+        introText: v.introText,
+        closingText: v.closingText,
         seasonMonths: v.months,
         active: v.active,
         sort: v.sort,
@@ -146,6 +152,8 @@ export async function saveCityTour(actor: string, id: number | null, input: City
           preTicked: s.kind === "ON_REQUEST" && s.preTicked,
           seasonMonths: s.months,
           notes: s.notes,
+          itineraryText: s.itineraryText,
+          visitMinutes: s.visitMinutes,
         };
         if (s.id !== undefined && existing.has(s.id)) {
           await tx.update(t.cityTourStop).set(row).where(eq(t.cityTourStop.id, s.id));

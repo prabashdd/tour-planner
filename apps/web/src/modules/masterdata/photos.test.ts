@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchPlacePhoto, looksLikeSame, PHOTO_NAME, placesConfig, searchPlacePhotos } from "./photos";
+import { fetchPlacePhoto, findPlaceId, looksLikeSame, PHOTO_NAME, placeDetailsPhotos, placesConfig } from "./photos";
 
 const CONFIG = { apiKey: "test-key", baseUrl: "https://places.example" };
 
@@ -23,42 +23,57 @@ describe("is it the place we asked about", () => {
   });
 });
 
-describe("looking a place up", () => {
-  const place = (extra: object = {}) => ({
-    places: [
-      {
-        displayName: { text: "Heritance Kandalama" },
-        photos: [
-          { name: "places/ChIJabc_1/photos/AUc7-xyz", widthPx: 4000, heightPx: 3000, authorAttributions: [{ displayName: "A. Silva" }] },
-          { name: "places/ChIJabc_1/photos/second", widthPx: 1000, heightPx: 800 },
-          { name: "not a photo name; ../../etc", widthPx: 1, heightPx: 1 },
-        ],
-        ...extra,
-      },
-    ],
-  });
+describe("finding a place, once", () => {
+  const asked = { name: "Heritance Kandalama", area: "Dambulla" };
 
-  it("asks Google by name and area with the key in a header, and keeps only well-formed photo references", async () => {
-    const fetchMock = vi.fn(async () => reply(place()));
-    const found = await searchPlacePhotos({ name: "Heritance Kandalama", area: "Dambulla" }, CONFIG, fetchMock as unknown as typeof fetch);
-    expect(found).toEqual({
-      place: "Heritance Kandalama",
-      photos: [
-        { name: "places/ChIJabc_1/photos/AUc7-xyz", widthPx: 4000, heightPx: 3000, author: "A. Silva" },
-        { name: "places/ChIJabc_1/photos/second", widthPx: 1000, heightPx: 800, author: null },
-      ],
-    });
+  it("asks Google by name and area for the id and name only, and returns the id of a place that looks right", async () => {
+    const fetchMock = vi.fn(async () => reply({ places: [{ id: "ChIJabc_1-x", displayName: { text: "Heritance Kandalama" } }] }));
+    expect(await findPlaceId(asked, CONFIG, fetchMock as unknown as typeof fetch)).toBe("ChIJabc_1-x");
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://places.example/v1/places:searchText");
-    expect((init.headers as Record<string, string>)["X-Goog-Api-Key"]).toBe("test-key");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-Goog-Api-Key"]).toBe("test-key");
+    expect(headers["X-Goog-FieldMask"]).toBe("places.id,places.displayName"); // no photos here: the list of photos is a separate, free request
     expect(JSON.parse(init.body as string)).toMatchObject({ textQuery: "Heritance Kandalama, Dambulla, Sri Lanka", regionCode: "LK" });
   });
 
-  it("gives nothing for a place with no photos, a different place, or an error", async () => {
-    expect(await searchPlacePhotos({ name: "Heritance Kandalama", area: "Dambulla" }, CONFIG, (async () => reply({ places: [{ displayName: { text: "Heritance Kandalama" }, photos: [] }] })) as typeof fetch)).toBeNull();
-    expect(await searchPlacePhotos({ name: "Heritance Kandalama", area: "Dambulla" }, CONFIG, (async () => reply({ places: [{ displayName: { text: "Random Guest House" }, photos: [{ name: "places/x/photos/y" }] }] })) as typeof fetch)).toBeNull();
-    expect(await searchPlacePhotos({ name: "Heritance Kandalama", area: "Dambulla" }, CONFIG, (async () => new Response("quota", { status: 429 })) as typeof fetch)).toBeNull();
-    expect(await searchPlacePhotos({ name: "Heritance Kandalama", area: "Dambulla" }, CONFIG, (async () => reply({})) as typeof fetch)).toBeNull();
+  it("gives nothing for a different place, an odd id, an error or no result", async () => {
+    expect(await findPlaceId(asked, CONFIG, (async () => reply({ places: [{ id: "ChIJx", displayName: { text: "Random Guest House" } }] })) as typeof fetch)).toBeNull();
+    expect(await findPlaceId(asked, CONFIG, (async () => reply({ places: [{ id: "../etc", displayName: { text: "Heritance Kandalama" } }] })) as typeof fetch)).toBeNull();
+    expect(await findPlaceId(asked, CONFIG, (async () => new Response("quota", { status: 429 })) as typeof fetch)).toBeNull();
+    expect(await findPlaceId(asked, CONFIG, (async () => reply({})) as typeof fetch)).toBeNull();
+  });
+});
+
+describe("listing the photos of a place we know the id of", () => {
+  const details = {
+    id: "ChIJabc_1",
+    photos: [
+      { name: "places/ChIJabc_1/photos/AUc7-xyz", widthPx: 4000, heightPx: 3000, authorAttributions: [{ displayName: "A. Silva" }] },
+      { name: "places/ChIJabc_1/photos/second", widthPx: 1000, heightPx: 800 },
+      { name: "not a photo name; ../../etc", widthPx: 1, heightPx: 1 },
+    ],
+  };
+
+  it("asks for the id and photo fields only (Google's free request) and keeps only well-formed photo references", async () => {
+    const fetchMock = vi.fn(async () => reply(details));
+    const photos = await placeDetailsPhotos("ChIJabc_1", CONFIG, fetchMock as unknown as typeof fetch);
+    expect(photos).toEqual([
+      { name: "places/ChIJabc_1/photos/AUc7-xyz", widthPx: 4000, heightPx: 3000, author: "A. Silva" },
+      { name: "places/ChIJabc_1/photos/second", widthPx: 1000, heightPx: 800, author: null },
+    ]);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://places.example/v1/places/ChIJabc_1");
+    expect((init.headers as Record<string, string>)["X-Goog-FieldMask"]).toBe("id,photos");
+  });
+
+  it("says 'gone' when Google no longer knows the id, null on any other trouble, and refuses an odd id without asking", async () => {
+    expect(await placeDetailsPhotos("ChIJold", CONFIG, (async () => new Response("", { status: 404 })) as typeof fetch)).toBe("gone");
+    expect(await placeDetailsPhotos("ChIJabc", CONFIG, (async () => new Response("quota", { status: 429 })) as typeof fetch)).toBeNull();
+    expect(await placeDetailsPhotos("ChIJabc", CONFIG, (async () => reply({ id: "ChIJabc" })) as typeof fetch)).toEqual([]);
+    const never = vi.fn();
+    expect(await placeDetailsPhotos("../../x", CONFIG, never as unknown as typeof fetch)).toBe("gone");
+    expect(never).not.toHaveBeenCalled();
   });
 
   it("recognises a photo reference and nothing else", () => {

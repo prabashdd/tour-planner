@@ -14,6 +14,9 @@ const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
 
 type Segment = { position: number; destinationName: string; checkIn: string; checkOut: string; nights: number };
 
+/** The "other hotels" search of Step 3: what was asked for one stay, the destinations with rated hotels, and the hotels found. */
+export type OtherHotels = { position: number; text: string; areaId: number | null; options: StayOptions | null; areas: { id: number; name: string; hotels: number }[] };
+
 /** Step 3: a hotel and room for each destination, with the child rule applied and why shown before the Agent confirms (FR-3.6). */
 export function StayStep({
   quotation,
@@ -21,18 +24,20 @@ export function StayStep({
   options,
   changing,
   dietaryNames,
+  others,
 }: {
   quotation: QuotationView;
   segments: Segment[];
   options: Map<number, StayOptions | null>;
   changing: number | null;
   dietaryNames: Record<number, string>;
+  others: OtherHotels;
 }) {
   const { plan, priced } = quotation;
   return (
     <>
       <Alert tone="info">
-        Choose a hotel and room for every destination. Hotels are suggested for your dates, the guest&apos;s nationality, the group and its dietary needs; rooms are split for the party (pairs share a Double, a single adult takes a Single). Meal plans are set on the next step; until then prices use Bed &amp; Breakfast.
+        Choose a hotel and room for every destination. The hotels of the destination come first; any other hotel that has rates can be found with the search under them. Hotels are suggested for your dates, the guest&apos;s nationality, the group and its dietary needs; rooms are split for the party (pairs share a Double, a single adult takes a Single). Meal plans are set on the next step; until then prices use Bed &amp; Breakfast.
       </Alert>
       {segments.map((seg) => {
         const chosen = plan.stays.find((s) => s.position === seg.position);
@@ -50,6 +55,7 @@ export function StayStep({
                   <div>
                     <p className="text-base font-bold">{note.property}</p>
                     <p className="text-muted">
+                      {note.hotelDestination ? `In ${note.hotelDestination}, not ${seg.destinationName}. ` : ""}
                       {note.roomType}
                       {note.rooms.length > 1 ? `, ${note.rooms.length} rooms` : ""}. Tax {note.taxIncluded === null ? "not stated" : note.taxIncluded ? "included" : "not included"}; service charge {note.serviceChargeIncluded === null ? "not stated" : note.serviceChargeIncluded ? "included" : "not included"}.
                     </p>
@@ -97,6 +103,50 @@ export function StayStep({
                 <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} />
               )
             ) : null}
+
+            {showSuggestions && opts ? (
+              <div className="mt-8 flex flex-col gap-4 border-t border-line pt-6">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-muted">Another hotel, in any destination</h3>
+                <form method="get" action={`/quotations/${quotation.id}/plan/stay`} className="grid gap-3 sm:grid-cols-[1fr_14rem_auto] sm:items-end">
+                  <input type="hidden" name="for" value={seg.position} />
+                  {changing !== null ? <input type="hidden" name="change" value={changing} /> : null}
+                  <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
+                    Hotel name
+                    <input name="find" defaultValue={others.position === seg.position ? others.text : ""} maxLength={60} placeholder="For example Heritance" className="h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal" />
+                  </label>
+                  <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
+                    Destination
+                    <select name="area" defaultValue={others.position === seg.position && others.areaId ? String(others.areaId) : ""} className="h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
+                      <option value="">Any destination</option>
+                      {others.areas
+                        .filter((a) => a.name !== seg.destinationName)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} ({a.hotels})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button type="submit" className={buttonClass("secondary")}>
+                    Search hotels
+                  </button>
+                </form>
+                {others.position === seg.position && others.options ? (
+                  <Suggestions
+                    quotation={quotation}
+                    position={seg.position}
+                    options={others.options}
+                    dietaryNames={dietaryNames}
+                    chosenPropertyId={chosen?.propertyId ?? null}
+                    title="Hotels found"
+                    emptyMessage="No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."
+                    outside={seg.destinationName}
+                  />
+                ) : (
+                  <p className="text-sm text-muted">Type part of a hotel&apos;s name, or pick a destination, to see hotels outside {seg.destinationName}. They are priced for the same dates and party.</p>
+                )}
+              </div>
+            ) : null}
           </Card>
         );
       })}
@@ -104,15 +154,32 @@ export function StayStep({
   );
 }
 
-function Suggestions({ quotation, position, options, dietaryNames, chosenPropertyId }: { quotation: QuotationView; position: number; options: StayOptions; dietaryNames: Record<number, string>; chosenPropertyId: number | null }) {
+function Suggestions({
+  quotation,
+  position,
+  options,
+  dietaryNames,
+  chosenPropertyId,
+  title = "Hotels for this stay",
+  emptyMessage = "No hotel with an active contract can host this party on these dates. Check the dates, or ask Head Office to add rates.",
+  outside,
+}: {
+  quotation: QuotationView;
+  position: number;
+  options: StayOptions;
+  dietaryNames: Record<number, string>;
+  chosenPropertyId: number | null;
+  title?: string;
+  emptyMessage?: string;
+  /** The stay's destination, when these hotels are searched outside it: each hotel then says where it is. */
+  outside?: string;
+}) {
   const { suggestions, excluded } = options.result;
   const infants = quotation.plan.infants;
   return (
     <div className="flex flex-col gap-4">
-      <h3 className="text-sm font-bold uppercase tracking-wider text-muted">Hotels for this stay</h3>
-      {suggestions.length === 0 ? (
-        <Alert tone="error">No hotel with an active contract can host this party on these dates. Check the dates, or ask Head Office to add rates.</Alert>
-      ) : null}
+      <h3 className="text-sm font-bold uppercase tracking-wider text-muted">{title}</h3>
+      {suggestions.length === 0 ? <Alert tone={outside ? "info" : "error"}>{emptyMessage}</Alert> : null}
       {suggestions.map((s) => {
         const unsuitable = s.dietary.missing.length > 0;
         return (
@@ -123,7 +190,7 @@ function Suggestions({ quotation, position, options, dietaryNames, chosenPropert
                   {s.name} {s.demo ? <StatusBadge status="review" label="Demo" /> : null}
                 </h4>
                 <p className="text-sm text-muted">
-                  {[s.type, s.starRating ? `${s.starRating} star` : null, s.address].filter(Boolean).join(" · ")}
+                  {[outside ? `In ${s.destination}, not ${outside}` : null, s.type, s.starRating ? `${s.starRating} star` : null, s.address].filter(Boolean).join(" · ")}
                 </p>
                 {unsuitable ? (
                   <p className="mt-1 text-sm font-semibold text-brand-ink">Cannot serve: {s.dietary.missing.map((d) => dietaryNames[d] ?? d).join(", ")}</p>

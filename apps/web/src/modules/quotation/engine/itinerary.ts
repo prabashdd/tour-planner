@@ -53,14 +53,26 @@ export type DayFacts = {
   mealPlanName: string | null;
   outsideKm: number;
   extraKm: number;
-  activities: { id: string; name: string; minutes: number; note?: string }[];
+  activities: { id: string; name: string; minutes: number; note?: string; details?: { offsetMin: number | null; text: string }[] }[];
   /** The Agent's own note for the day. */
   agentNote?: string;
   guide: string | null;
   vehicle: string | null;
 };
 
-export type TimelineEntry = { time: string | null; text: string; flag?: "late" | "tight" };
+/**
+ * One line of a day. A city tour also carries its mini itinerary (ADR 0016): `details`, lines in this same shape, and `title`, the line without the list of
+ * stops, for pages that show the details instead of the list.
+ */
+export type TimelineEntry = {
+  time: string | null;
+  text: string;
+  flag?: "late" | "tight";
+  title?: string;
+  details?: { time: string | null; text: string }[];
+  /** For a planned activity: its id in the plan and its name, so the booking can make a service voucher for it (Phase 6). */
+  activity?: { id: string; name: string };
+};
 
 export type ItineraryDay = {
   date: string;
@@ -141,7 +153,14 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
       notFitting.push(a.id);
       warnings.push(`${a.name} (${toHours(a.minutes)}) does not fit: the day's sightseeing ends at ${toHhmm(w.endMin)}.`);
     }
-    timeline.push({ time: toHhmm(start), text: `${a.name} (about ${toHours(a.minutes)})${a.note ? `, ${a.note}` : ""}`, flag: over ? "late" : undefined });
+    const title = `${a.name} (about ${toHours(a.minutes)})`;
+    timeline.push({
+      time: toHhmm(start),
+      text: `${title}${a.note ? `, ${a.note}` : ""}`,
+      flag: over ? "late" : undefined,
+      activity: { id: a.id, name: a.name },
+      ...(a.details?.length ? { title, details: a.details.map((x) => ({ time: x.offsetMin === null ? null : toHhmm(start + x.offsetMin), text: x.text })) } : {}),
+    });
     cursor = end;
     used += a.minutes;
   }

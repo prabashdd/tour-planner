@@ -23,7 +23,7 @@ export type SettingType =
   /** A write-only API key: stored encrypted, never shown again, never audited by value (see secrets.ts). */
   | "secret";
 
-export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "citytours" | "google" | "notifications" | "access" | "system";
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "citytours" | "ai" | "google" | "notifications" | "access" | "system";
 
 export type SettingDefinition = {
   readonly key: string;
@@ -51,6 +51,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; descr
   { id: "quotation", label: "Quotations", description: "What every quotation states (FR-9.4)." },
   { id: "invoice", label: "Invoices", description: "Invoice numbering (FR-12.4)." },
   { id: "citytours", label: "City tours", description: "Rules for pricing a city tour's stops (ADR 0015). Each tour and stop has its own settings on the City tours screen." },
+  { id: "ai", label: "AI drafting", description: "Drafts the wording of city tour itineraries with OpenAI (ChatGPT). Head Office reads and approves every draft before it is saved. Only tour and stop names are sent, never guest or booking details. The key is write-only and stored encrypted. Administrators only.", adminOnly: true },
   { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
   { id: "google", label: "Google services", description: "Photos of hotels and attractions, and live road distances. Each has a switch and its own API key; the key is write-only and stored encrypted. Administrators only." , adminOnly: true },
   { id: "notifications", label: "Notifications", description: "Email sender details and switches (FR-13)." },
@@ -103,6 +104,11 @@ export const SETTING_DEFINITIONS = [
   { key: "citytour.fees_include_vat", group: "citytours", label: "New stop fees include VAT", type: "boolean", default: true, help: "The starting value of the \"VAT included\" box on a new stop. A fee that includes VAT does not get the guest entry tax added." },
   { key: "citytour.default_duration_minutes", group: "citytours", label: "Default tour length", type: "integer", default: 240, required: true, min: 30, max: 720, unit: "minutes", help: "The starting value for a new city tour." },
 
+  // ---- AI drafting
+  { key: "ai.drafting_enabled", group: "ai", label: "Draft itinerary wording with AI", type: "boolean", default: true, help: "Shows a Draft with AI button on the City tours screen. It also needs the OpenAI key below; turn this off to stop it at once, whatever the key. Each press is one billed request." },
+  { key: "ai.openai_api_key", group: "ai", label: "OpenAI API key", type: "secret", default: "", env: "OPENAI_API_KEY", maxLength: 256, help: "A restricted key from its own OpenAI project, with only Model capabilities set to Request. Write-only: once saved it is never shown again, only its last four characters." },
+  { key: "ai.model", group: "ai", label: "OpenAI model", type: "text", default: "gpt-4.1-mini", required: true, maxLength: 80, help: "The model name as OpenAI lists it. A small, cheap model is enough for short itinerary wording." },
+
   // ---- Rate sync
   { key: "ratesync.enabled", group: "ratesync", label: "Read hotel rates from the Google Sheet every night", type: "boolean", default: false },
   { key: "ratesync.sheet_id", group: "ratesync", label: "Google Sheet ID", type: "text", default: "", maxLength: 120, help: "The long id in the sheet's address. Share the sheet (read-only) with the service account's email." },
@@ -119,7 +125,7 @@ export const SETTING_DEFINITIONS = [
   { key: "auth.password_min_length", group: "access", label: "Minimum password length", type: "integer", default: 10, required: true, min: 8, max: 64, unit: "characters" },
 
   // ---- Google services
-  { key: "system.place_photos_enabled", group: "google", label: "Photos of hotels and attractions for Agents", type: "boolean", default: true, help: "Shows a Photos button beside a chosen hotel or attraction, with pictures looked up on Google and never stored (ADR 0008). It also needs the Places API key below; turn this off to stop it at once, whatever the key." },
+  { key: "system.place_photos_enabled", group: "google", label: "Photos of hotels and attractions from Google", type: "boolean", default: true, help: "Shows a Photos button beside a chosen hotel or attraction for Agents, and fills the client link with a hotel's Google photos when Head Office has not uploaded its own (ADR 0018); pictures are looked up on Google and never stored (ADR 0008). It also needs the Places API key below; turn this off to stop it at once, whatever the key." },
   { key: "google.places_api_key", group: "google", label: "Places API key (photos)", type: "secret", default: "", env: "GOOGLE_PLACES_API_KEY", maxLength: 256, help: "From Google Cloud, with the Places API (New) enabled. Restrict it to that API. Write-only: once saved it is never shown again, only its last four characters." },
   { key: "system.live_distances_enabled", group: "google", label: "Live distances from Google for planners", type: "boolean", default: true, help: "Shows a \"Find live\" button beside a distance, which asks Google for the road distance between two places as a suggestion (never saved by itself, never changes a price on its own). It also needs the Routes API key below; turn this off to stop it at once, whatever the key. Each press is one billed request." },
   { key: "google.routes_api_key", group: "google", label: "Routes API key (live distances)", type: "secret", default: "", env: "GOOGLE_ROUTES_API_KEY", maxLength: 256, help: "From Google Cloud, with the Routes API enabled. Use a separate key from the Places one so each can be restricted and limited alone, or paste the same key in both." },

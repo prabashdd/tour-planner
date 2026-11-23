@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -17,6 +18,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const masterdataSchema = pgSchema("masterdata");
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 /** Where a row came from. DEMO rows are hidden when Settings > "Show demo data" is off and are replaced by real data. */
 export const SOURCES = ["LEGACY", "SHEET", "MANUAL", "DEMO"] as const;
@@ -112,6 +115,8 @@ export const property = masterdataSchema.table(
   "property",
   {
     id: serial("id").primaryKey(),
+    /** Google's id for the hotel, found once and kept: the one thing of Google's that its terms let us store. It makes finding the hotel's photos free (ADR 0019). */
+    googlePlaceId: text("google_place_id"),
     code: text("code"),
     name: text("name").notNull(),
     legalName: text("legal_name"),
@@ -485,6 +490,8 @@ export const attraction = masterdataSchema.table(
   "attraction",
   {
     id: serial("id").primaryKey(),
+    /** Google's id for the place, found once and kept (see property.googlePlaceId). */
+    googlePlaceId: text("google_place_id"),
     destinationId: integer("destination_id")
       .notNull()
       .references(() => destination.id),
@@ -690,4 +697,27 @@ export const rateSyncRun = masterdataSchema.table(
     message: text("message"),
   },
   (t) => [index("rate_sync_run_started_idx").on(t.startedAt)],
+);
+
+/**
+ * Head Office's own photos of a hotel, kept so the Itinerary PDF can carry them (ADR 0018; Google's pictures are never stored, ADR 0008).
+ * Each is saved as a resized JPEG (`bytes`) with a small copy for the screen (`thumb`).
+ */
+export const propertyPhoto = masterdataSchema.table(
+  "property_photo",
+  {
+    id: serial("id").primaryKey(),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => property.id, { onDelete: "cascade" }),
+    sort: integer("sort").notNull().default(0),
+    caption: text("caption").notNull().default(""),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    bytes: bytea("bytes").notNull(),
+    thumb: bytea("thumb").notNull(),
+    createdAt: createdAt(),
+    createdBy: text("created_by"),
+  },
+  (t) => [index("property_photo_property_idx").on(t.propertyId)],
 );

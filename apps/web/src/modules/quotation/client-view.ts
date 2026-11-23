@@ -15,10 +15,13 @@ export type ClientItinerary = {
   nights: number | null;
   guests: string;
   days: ItineraryDay[];
-  hotels: { destination: string; property: string; roomType: string; checkIn: string; checkOut: string; nights: number }[];
+  hotels: { /** The hotel in master data, for its photos; absent on older snapshots. */ propertyId: number | null; destination: string; property: string; roomType: string; checkIn: string; checkOut: string; nights: number }[];
 };
 
 /** Quotations that have been Finalized and not cancelled: a Draft is still being changed and a cancelled one is no longer on offer. */
+/** The itinerary wording of city tours (ADR 0016) is for confirmed bookings only. */
+const CONFIRMED = new Set(["CONFIRMED", "IN_PROGRESS", "COMPLETED"]);
+
 const SHAREABLE = new Set(["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"]);
 
 export const isShareable = (status: string): boolean => SHAREABLE.has(status);
@@ -45,11 +48,11 @@ export async function getItineraryForClient(quotationId: number): Promise<Client
     days: priced.itinerary.map((d) => ({
       ...d,
       // what only the planner needs: timing warnings and the "may not fit" flags
-      timeline: d.timeline.map((t) => ({ time: t.time, text: t.text })),
+      timeline: d.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details && CONFIRMED.has(row.status) ? { title: t.title, details: t.details } : {}) })),
       notFitting: [],
       warnings: [],
       fits: true,
     })),
-    hotels: priced.stays.map((s) => ({ destination: s.destination, property: s.property, roomType: s.roomType, checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights })),
+    hotels: priced.stays.map((s) => ({ propertyId: plan.stays.find((x) => x.position === s.position)?.propertyId ?? null, destination: s.destination, property: s.property, roomType: s.roomType, checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights })),
   };
 }

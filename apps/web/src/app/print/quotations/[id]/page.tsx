@@ -78,7 +78,7 @@ export default async function PrintQuotationPage({ params }: PageProps<"/print/q
 
       <section className="mt-6">
         <h2 className="mb-2 text-lg font-extrabold">Itinerary</h2>
-        <ItineraryView days={q.itinerary} />
+        <ItineraryView days={q.itinerary} details={["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status)} />
       </section>
 
       <section className="mt-6 print:break-before-page">

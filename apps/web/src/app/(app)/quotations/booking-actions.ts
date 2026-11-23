@@ -11,6 +11,10 @@ import {
   confirmReservation,
   convertToReservation,
   createClientLink,
+  createWrittenDraft,
+  discardWrittenDraft,
+  issueWrittenItinerary,
+  saveWrittenDraft,
   reissueDocuments,
   reissueInvoice,
   revokeClientLink,
@@ -191,4 +195,52 @@ export async function reissueDocumentsAction(_previous: FormState, formData: For
     return failed(error, formData);
   }
   return done(id, "New versions of the documents were issued. The earlier versions are kept.");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The written itinerary (ADR 0017): a Manager or Head Office drafts it with ChatGPT or by hand, edits it, and issues it.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Start a draft: `how` is "ai" (OpenAI through the API), "paste" (ChatGPT's reply pasted in) or "plain" (write it by hand). */
+export async function startWrittenDraftAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  const how = text(formData, "how");
+  try {
+    if (how === "ai") await createWrittenDraft(actor, id, { kind: "AI" });
+    else if (how === "paste") await createWrittenDraft(actor, id, { kind: "PASTE", reply: text(formData, "reply") });
+    else await createWrittenDraft(actor, id, { kind: "PLAIN" });
+  } catch (error) {
+    return failed(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("The draft is ready below. Read it, change what you like, then issue it.");
+}
+
+/** Save the edits, or save them and issue the itinerary (the button's `intent`). */
+export async function saveWrittenDraftAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  const count = Math.min(Math.max(Number(text(formData, "dayCount")) || 0, 0), 400);
+  const days = Array.from({ length: count }, (_, i) => ({ dayNumber: Number(text(formData, `d${i}number`)), heading: text(formData, `d${i}heading`), summary: text(formData, `d${i}summary`) }));
+  try {
+    await saveWrittenDraft(actor, id, { intro: text(formData, "intro"), closing: text(formData, "closing"), days });
+    if (text(formData, "intent") === "issue") await issueWrittenItinerary(actor, id);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK(text(formData, "intent") === "issue" ? "Issued. A new version of the Itinerary was made and the client link shows it." : "Draft saved.");
+}
+
+export async function discardWrittenDraftAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  try {
+    await discardWrittenDraft(actor, id);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("The draft was discarded.");
 }

@@ -22,7 +22,7 @@ Status: accepted (2026-11-21). Phase 6. FR-12.1 (Reservation Voucher at confirma
 ## Trade-offs
 
 - Without photos the PDFs rely on layout and a good route strip; they look cleaner than a photo-less template usually does, but a client who wants pictures follows a link.
-- Activities have no voucher of their own yet (entrance tickets are bought by the Agent); a guide has none because a guide person is not assigned in a booking, only a guide type.
+- Activities and the guide got their own vouchers, hotel photos of our own and a QR code for the client link later (ADR 0018). A guide voucher names no person: a booking holds a guide type, not an assigned guide.
 - A Google Maps search link can land on a list rather than the exact place when a name is common. A stored Place ID (allowed indefinitely by Google's terms) would make it exact; not built.
 - No QR code to the client link: the link is the Agent's choice per quotation (Phase 5) and may not exist when the PDF is issued.
 - Documents are rebuilt only by a re-issue. If a hotel's phone number changes in master data afterwards, issued documents keep what they said (that is the point of keeping them).

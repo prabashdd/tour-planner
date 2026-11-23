@@ -20,6 +20,9 @@ export const cityTour = cityTourSchema.table(
     description: text("description"),
     /** A note for the Agent on Step 6 (what to tell the guests, what to bring). */
     agentNote: text("agent_note"),
+    /** The mini itinerary (ADR 0016): the opening and closing lines of the tour in the client's itinerary; each stop has its own text. */
+    introText: text("intro_text"),
+    closingText: text("closing_text"),
     /** The calendar months (1-12) the tour runs; null or empty = all year. */
     seasonMonths: smallint("season_months").array(),
     active: boolean("active").notNull().default(true),
@@ -79,6 +82,10 @@ export const cityTourStop = cityTourSchema.table(
     /** The calendar months the stop can be visited; null or empty = all year. */
     seasonMonths: smallint("season_months").array(),
     notes: text("notes"),
+    /** What the guests read about this stop in the itinerary (a sentence or two). */
+    itineraryText: text("itinerary_text"),
+    /** Minutes at the stop; null = an equal share of what is left of the tour's length. */
+    visitMinutes: smallint("visit_minutes"),
   },
   (t) => [
     index("city_tour_stop_tour_idx").on(t.tourId, t.sort),

@@ -1,6 +1,7 @@
 import type { ItineraryDay, PricedQuotation, StayNote } from "@/modules/quotation";
 import type { Plan } from "@/modules/quotation";
 import { mapsLink, websiteLink } from "./doc-links";
+import type { WrittenItinerary } from "./itinerary-prompt";
 
 /**
  * Everything the booking documents say, gathered once from the frozen quotation, the reservation and master data (ADR 0013). It holds no prices:
@@ -29,6 +30,24 @@ export type StayInfo = {
   checkInTime: string | null;
   checkOutTime: string | null;
   mapsLink: string;
+  /** Head Office's own photos of the hotel (ADR 0018), JPEG bytes, in order; empty when none were uploaded. */
+  photos: { data: Buffer; caption: string }[];
+};
+
+/** One planned activity of the trip: what a supplier of it needs to know (Phase 6). */
+export type ActivityInfo = {
+  id: string;
+  name: string;
+  kind: "ATTRACTION" | "PACKAGE" | "CITY_TOUR";
+  date: string;
+  dayNumber: number;
+  /** The planned start, when the day's plan has one. */
+  time: string | null;
+  location: string;
+  /** A city tour's own mini itinerary (ADR 0016), in order. */
+  details: { time: string | null; text: string }[];
+  tukTuk: boolean;
+  mapsLink: string;
 };
 
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
@@ -49,8 +68,11 @@ export type DocumentContext = {
   days: ItineraryDay[];
   stays: StayInfo[];
   places: PlaceLink[];
+  activities: ActivityInfo[];
   transport: { vehicleType: string | null; seats: number | null; registration: string | null; driverName: string | null; driverPhone: string | null; guide: string | null; totalKm: number } | null;
   confirmedOn: string;
+  /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
+  written: WrittenItinerary | null;
 };
 
 export type RawInputs = {
@@ -66,7 +88,11 @@ export type RawInputs = {
   driver: { name: string; phone: string | null } | null;
   hotels: ReadonlyMap<number, { address: string | null; phone: string | null; website: string | null; checkInTime: string | null; checkOutTime: string | null }>;
   attractions: ReadonlyMap<number, { name: string; destination: string }>;
+  /** Head Office's photos by hotel id (ADR 0018). */
+  photos?: ReadonlyMap<number, { data: Buffer; caption: string }[]>;
   confirmedOn: string;
+  /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
+  written: WrittenItinerary | null;
 };
 
 function partyText(plan: Plan): string {
@@ -76,7 +102,7 @@ function partyText(plan: Plan): string {
 
 /** What the planner needs and a client does not: timing warnings and the "may not fit" flags. */
 function clean(day: ItineraryDay): ItineraryDay {
-  return { ...day, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text })), notFitting: [], warnings: [], fits: true };
+  return { ...day, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
 }
 
 function mealPlanOver(days: readonly ItineraryDay[], stay: StayNote): string {
@@ -109,6 +135,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
       checkInTime: hotel?.checkInTime ?? null,
       checkOutTime: hotel?.checkOutTime ?? null,
       mapsLink: mapsLink(s.property, s.destination),
+      photos: (planned ? raw.photos?.get(planned.propertyId) : undefined) ?? [],
     };
   });
 
@@ -119,6 +146,26 @@ export function buildContext(raw: RawInputs): DocumentContext {
     if (a.attractionId && place && !seen.has(a.attractionId)) {
       seen.add(a.attractionId);
       places.push({ name: place.name, destination: place.destination, mapsLink: mapsLink(place.name, place.destination) });
+    }
+  }
+
+  const activities: ActivityInfo[] = [];
+  for (const day of priced.itinerary) {
+    for (const entry of day.timeline) {
+      const planned = entry.activity ? plan.activities.find((a) => a.id === entry.activity!.id) : undefined;
+      if (!entry.activity || !planned) continue;
+      activities.push({
+        id: planned.id,
+        name: entry.activity.name,
+        kind: planned.cityTourId ? "CITY_TOUR" : planned.packageId ? "PACKAGE" : "ATTRACTION",
+        date: day.date,
+        dayNumber: day.dayNumber,
+        time: entry.time,
+        location: day.location,
+        details: (entry.details ?? []).map((x) => ({ time: x.time, text: x.text })),
+        tukTuk: planned.tukTuk === "TUK_TUK",
+        mapsLink: mapsLink(entry.activity.name, day.location),
+      });
     }
   }
 
@@ -139,6 +186,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
     days,
     stays,
     places,
+    activities,
     transport: hasTransport
       ? {
           vehicleType: raw.vehicle?.typeName ?? priced.summary.vehicle,
@@ -151,19 +199,22 @@ export function buildContext(raw: RawInputs): DocumentContext {
         }
       : null,
     confirmedOn: raw.confirmedOn,
+    written: raw.written,
   };
 }
 
 export type DocumentKind = "ITINERARY" | "RESERVATION_VOUCHER" | "SERVICE_VOUCHER";
 export type DocumentSpec = { kind: DocumentKind; subject: string; title: string };
 
-/** The documents a confirmed booking gets: the Itinerary, the Reservation Voucher, the driver's voucher (when there is transport) and one voucher per hotel stay. */
+/** The documents a confirmed booking gets: the Itinerary, the Reservation Voucher, the driver's voucher (when there is transport), the guide's (when a guide is booked), one voucher per hotel stay and one per planned activity. */
 export function documentSpecs(ctx: DocumentContext): DocumentSpec[] {
   const specs: DocumentSpec[] = [
     { kind: "ITINERARY", subject: "", title: "Itinerary" },
     { kind: "RESERVATION_VOUCHER", subject: "", title: "Reservation voucher" },
   ];
   if (ctx.transport) specs.push({ kind: "SERVICE_VOUCHER", subject: "transport", title: "Service voucher: driver and vehicle" });
+  if (ctx.transport?.guide) specs.push({ kind: "SERVICE_VOUCHER", subject: "guide", title: "Service voucher: guide" });
   for (const s of ctx.stays) specs.push({ kind: "SERVICE_VOUCHER", subject: `stay:${s.position}`, title: `Service voucher: ${s.property}` });
+  for (const a of ctx.activities) specs.push({ kind: "SERVICE_VOUCHER", subject: `activity:${a.id}`, title: `Service voucher: ${a.name}` });
   return specs;
 }

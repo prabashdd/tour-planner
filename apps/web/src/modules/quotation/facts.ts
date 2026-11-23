@@ -25,7 +25,7 @@ import {
   type PromotionRef,
   type RoomOption,
 } from "@/modules/masterdata/server";
-import { cityTourCharges, inSeason, MONTH_NAMES } from "@/modules/citytour";
+import { cityTourCharges, inSeason, MONTH_NAMES, tourBody, type BodyLine } from "@/modules/citytour";
 import { getCityTours, loadChargeRules } from "@/modules/citytour/server";
 import { getSetting } from "@/modules/settings/server";
 import { lkrToUsd, type Cents } from "@/modules/shared";
@@ -53,6 +53,8 @@ export type StayFacts = {
   segment: Segment;
   destinationName: string;
   property: { id: number; name: string; checkInTime: string | null; checkOutTime: string | null } | null;
+  /** The hotel's own destination when it is not the stay's (an Agent may pick any hotel that has rates); null when it is the same. */
+  hotelDestination: string | null;
   option: RoomOption | null;
   /** Why the stay could not be priced. */
   failure: string | null;
@@ -81,6 +83,8 @@ export type ActivityFacts = {
   coveredBy: string | null;
   /** For a city tour: the stops on it, for the itinerary line. */
   stopsNote?: string | null;
+  /** For a city tour: the lines of its mini itinerary (ADR 0016), shown once the quotation is confirmed. */
+  details?: BodyLine[];
 };
 
 export type Facts = {
@@ -230,15 +234,17 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
         db,
       ).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : "The stay could not be priced." }));
       if (!priced.ok) {
-        stays.push({ position: seg.position, segment: seg, destinationName: name(seg.destinationId), property: null, option: null, failure: priced.reason, inclusions: [], dietary: { missing: [], onRequest: [] }, mealPlans: plansByNight });
+        stays.push({ position: seg.position, segment: seg, destinationName: name(seg.destinationId), property: null, hotelDestination: null, option: null, failure: priced.reason, inclusions: [], dietary: { missing: [], onRequest: [] }, mealPlans: plansByNight });
         continue;
       }
       const extras = await propertyExtras(priced.property.id, dietaryIds, db);
+      const hotelDestination = priced.property.destinationId !== seg.destinationId ? ((await getDestinationNames([priced.property.destinationId], db)).get(priced.property.destinationId) ?? null) : null;
       stays.push({
         position: seg.position,
         segment: seg,
         destinationName: name(seg.destinationId),
         property: { id: priced.property.id, name: priced.property.name, checkInTime: priced.property.checkInTime, checkOutTime: priced.property.checkOutTime },
+        hotelDestination,
         option: priced.option,
         failure: null,
         inclusions: extras.inclusions.map((i) => ({ ...i, chosen: chosen.inclusionIds.includes(i.id) })),
@@ -267,11 +273,13 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
       let lines: ActivityLine[] = [];
       let failure: string | null = null;
       let stopsNote: string | null = null;
+      let details: BodyLine[] = [];
       if (!tour) failure = "That city tour no longer exists.";
       else if (!feeClass) failure = "Choose the guest's nationality first: entry fees depend on it.";
       else if (!inSeason(tour.seasonMonths, at)) failure = `${tour.name} does not run in ${MONTH_NAMES[Number(at.slice(5, 7)) - 1]}. Choose another day or tour.`;
       else {
         const result = cityTourCharges(tour, entry.stopIds, feeClass, { adults: plan.adults, kids: plan.kidAges.length }, tourRules!, at);
+        details = tourBody(tour, result.stops, entry.textOverrides);
         stopsNote = `stops: ${result.stops.map((s) => (result.paidOnSite.includes(s.name) ? `${s.name} (entrance paid at the site)` : s.name)).join(", ")}`;
         const classLabel = feeClass === "SAARC" ? "SAARC" : feeClass === "LOCAL" ? "Local" : "Foreign";
         if (result.outOfSeason.length) failure = `${result.outOfSeason.join(", ")} cannot be visited in ${MONTH_NAMES[Number(at.slice(5, 7)) - 1]}. Untick ${result.outOfSeason.length === 1 ? "it" : "them"} or choose another day.`;
@@ -293,6 +301,7 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
         failure,
         coveredBy: null,
         stopsNote,
+        details,
       });
       continue;
     }

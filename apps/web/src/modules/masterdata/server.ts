@@ -6,6 +6,8 @@ export { activeRoutesConfig, liveDistance } from "./live-distance";
 export type { LiveDistance } from "./live-distance";
 export { activePlacesConfig, fetchPlacePhoto, placePhotos } from "./photos";
 export type { PhotoKind, PlacePhoto, PlacePhotos } from "./photos";
+export { addPropertyPhoto, documentPhotos, listPropertyPhotos, PHOTO_MAX_BYTES, PHOTOS_PER_HOTEL, propertyPhotoImage, removePropertyPhoto } from "./property-photos";
+export type { PhotoView } from "./property-photos";
 export { seedDemoData } from "./demo";
 export type { DemoReport } from "./demo";
 export { findRate, setRate, demoHidden } from "./rates";
@@ -52,8 +54,8 @@ export type {
   SeasonRef,
   VehicleChoice,
 } from "./reference";
-export { nightsOf, priceRoom, priceRoomOption, propertyExtras, suggestProperties } from "./hotels";
-export type { CancellationTerm, ContractRef, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
+export { nightsOf, priceRoom, priceRoomOption, propertyExtras, ratedDestinations, searchProperties, suggestProperties } from "./hotels";
+export type { CancellationTerm, ContractRef, HotelSearch, PricingQuery, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
 export { allocateAdults, occupancyFor, priceStay } from "./stay-pricing";
 export type { PriceLine } from "./stay-pricing";
 export { runRateSync, listSyncRuns, getSyncRun } from "./sheet/run";

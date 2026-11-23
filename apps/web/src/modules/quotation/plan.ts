@@ -100,6 +100,8 @@ export const planSchema = z.object({
         cityTourId: id.nullable().default(null),
         /** The on-request stops of that city tour the Agent ticked. */
         stopIds: z.array(id).max(60).default([]),
+        /** The Agent's own wording of the tour's mini itinerary for this quotation (ADR 0016), by "intro", "closing" or a stop id; no entry = the standard text. */
+        textOverrides: z.record(z.string().max(12), z.string().max(600)).default({}),
       }),
     )
     .max(300)

@@ -3,7 +3,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { inSeason, monthsLabel } from "@/modules/citytour";
 import { formatUsd } from "@/modules/shared";
 import type { CityTourChoice, CityTourStopChoice } from "@/modules/quotation/server";
-import { addCityTourAction, setCityTourStopsAction } from "../actions";
+import { addCityTourAction, setCityTourStopsAction, setCityTourTextsAction } from "../actions";
 
 const hours = (min: number) => {
   const h = Math.floor(min / 60);
@@ -136,7 +136,7 @@ export function CityTourSuggestion({ quotationId, date, tour, feeClass, taxPerce
 }
 
 /** A city tour already on the day: its stops, and the on-request ones can still be changed. */
-export function CityTourEntry({ quotationId, activityId, date, tour, chosen, feeClass, taxPercent }: { quotationId: number; activityId: string; date: string; tour: CityTourChoice; chosen: number[]; feeClass: FeeClass; taxPercent: number }) {
+export function CityTourEntry({ quotationId, activityId, date, tour, chosen, overrides, feeClass, taxPercent }: { quotationId: number; activityId: string; date: string; tour: CityTourChoice; chosen: number[]; overrides: Record<string, string>; feeClass: FeeClass; taxPercent: number }) {
   const classLabel = CLASS_LABEL[feeClass ?? "FOREIGN"];
   const hasOptions = tour.stops.some((s) => s.kind === "ON_REQUEST");
   return (
@@ -152,6 +152,40 @@ export function CityTourEntry({ quotationId, activityId, date, tour, chosen, fee
           </div>
         ) : null}
       </ActionForm>
+      <WordingForm quotationId={quotationId} activityId={activityId} date={date} tour={tour} chosen={chosen} overrides={overrides} />
     </details>
+  );
+}
+
+/** The mini itinerary's wording for this quotation: the standard words of each stop that is on the tour, which the Agent may change (ADR 0016). */
+function WordingForm({ quotationId, activityId, date, tour, chosen, overrides }: { quotationId: number; activityId: string; date: string; tour: CityTourChoice; chosen: number[]; overrides: Record<string, string> }) {
+  const onTour = tour.stops.filter((s) => (s.kind === "DEFAULT" || chosen.includes(s.id)) && inSeason(s.seasonMonths, date));
+  const box = "w-full rounded-md border border-line-input bg-surface px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25";
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <p className="text-xs font-bold uppercase tracking-wider text-muted">Itinerary wording for the client</p>
+      <p className="mb-2 mt-1 text-xs text-muted">Shown in the itinerary once the quotation is confirmed. Change a line for this quotation only; clear it to go back to the standard wording.</p>
+      <ActionForm key={JSON.stringify(overrides) + chosen.join(",")} action={setCityTourTextsAction} className="flex flex-col gap-3">
+        <input type="hidden" name="quotationId" value={quotationId} />
+        <input type="hidden" name="activityId" value={activityId} />
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+          Opening
+          <textarea name="text:intro" rows={2} maxLength={600} defaultValue={overrides.intro ?? tour.introText} className={box} />
+        </label>
+        {onTour.map((s) => (
+          <label key={s.id} className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+            {s.name}
+            <textarea name={`text:${s.id}`} rows={2} maxLength={600} defaultValue={overrides[String(s.id)] ?? s.itineraryText} className={box} />
+          </label>
+        ))}
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+          Closing
+          <textarea name="text:closing" rows={2} maxLength={600} defaultValue={overrides.closing ?? tour.closingText} className={box} />
+        </label>
+        <div>
+          <SubmitButton variant="secondary">Save the wording</SubmitButton>
+        </div>
+      </ActionForm>
+    </div>
   );
 }

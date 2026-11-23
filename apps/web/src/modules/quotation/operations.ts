@@ -4,6 +4,7 @@
  * running cost is always current (FR-8.3).
  */
 import { z } from "zod";
+import { standardStopText } from "@/modules/citytour";
 import { getCityTours } from "@/modules/citytour/server";
 import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
 import type { SessionUser } from "@/modules/identity";
@@ -140,7 +141,6 @@ export async function chooseStay(actor: SessionUser, id: number, position: numbe
       );
       if (!priced.ok) return fail(priced.reason);
       if (priced.property.id !== input.propertyId) fail("That room does not belong to that hotel.");
-      if (priced.property.destinationId !== seg.destinationId) fail("That hotel is not in this destination.");
       const extras = await propertyExtras(priced.property.id, [], tx);
       const allowed = new Set(extras.inclusions.map((i) => i.id));
       if (input.inclusionIds.some((i) => !allowed.has(i))) fail("One of the inclusions is not offered by this hotel.");
@@ -284,7 +284,7 @@ export async function addActivity(actor: SessionUser, id: number, input: Activit
       } else if (!(await listPackages()).some((p) => p.id === input.packageId)) fail("That site-tour package does not exist.");
       return {
         ...plan,
-        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null, cityTourId: null, stopIds: [] }],
+        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null, cityTourId: null, stopIds: [], textOverrides: {} }],
       };
     },
     { step: 7 },
@@ -310,7 +310,7 @@ export async function addCityTour(actor: SessionUser, id: number, input: CityTou
       if (plan.activities.some((a) => a.date === input.date && a.cityTourId === input.cityTourId)) fail("That city tour is already on this day.");
       const onRequest = new Set(tour.stops.filter((s) => s.kind === "ON_REQUEST").map((s) => s.id));
       const stopIds = [...new Set(input.stopIds)].filter((s) => onRequest.has(s));
-      return { ...plan, activities: [...plan.activities, { id: newId(), date: input.date, attractionId: null, packageId: null, tukTuk: null, cityTourId: input.cityTourId, stopIds }] };
+      return { ...plan, activities: [...plan.activities, { id: newId(), date: input.date, attractionId: null, packageId: null, tukTuk: null, cityTourId: input.cityTourId, stopIds, textOverrides: {} }] };
     },
     { step: 7 },
   );
@@ -326,6 +326,28 @@ export async function setCityTourStops(actor: SessionUser, id: number, activityI
     const onRequest = new Set(tour.stops.filter((s) => s.kind === "ON_REQUEST").map((s) => s.id));
     const chosen = [...new Set(stopIds)].filter((s) => onRequest.has(s));
     return { ...plan, activities: plan.activities.map((a) => (a.id === activityId ? { ...a, stopIds: chosen } : a)) };
+  });
+}
+
+/**
+ * The Agent's own wording of a city tour's mini itinerary for this quotation (ADR 0016). `texts` is by "intro", "closing" or a stop id of the tour; a blank
+ * text, or one equal to the tour's standard wording, is dropped so the standard wording follows later changes by Head Office.
+ */
+export async function setCityTourTexts(actor: SessionUser, id: number, activityId: string, texts: Record<string, string>): Promise<void> {
+  await savePlan(actor, id, async (plan) => {
+    const entry = plan.activities.find((a) => a.id === activityId && a.cityTourId !== null);
+    if (!entry) return fail("That city tour is no longer on the plan.");
+    const tour = (await getCityTours([entry.cityTourId!])).get(entry.cityTourId!);
+    if (!tour) return fail("That city tour no longer exists.");
+    const standard: Record<string, string> = { intro: tour.introText?.trim() ?? "", closing: tour.closingText?.trim() ?? "", ...Object.fromEntries(tour.stops.map((s) => [String(s.id), standardStopText(s)])) };
+    const kept: Record<string, string> = {};
+    for (const [key, raw] of Object.entries(texts)) {
+      if (!(key in standard)) continue;
+      const text = raw.replace(/\s+/g, " ").trim();
+      if (text.length > 600) fail("Keep each text to 600 characters.");
+      if (text !== "" && text !== standard[key]) kept[key] = text;
+    }
+    return { ...plan, activities: plan.activities.map((a) => (a.id === activityId ? { ...a, textOverrides: kept } : a)) };
   });
 }
 

@@ -26,8 +26,8 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 ## 2. Real data still to collect
 
-- **City tours** (ADR 0015, Administration > City tours): 18 tours are in the development database from the owner's sheets. A **seed script** for a fresh environment is to be written once the owner has sent all the data (the converted City Tour sheet is in `.scratch/city-tours.json`, git-ignored). Still to confirm with the owner: Koneswaram Temple's "$1" sits in the group-rate column of the sheet (entered as a group charge), SAARC fees where they differ from Foreign (the Colombo tour's stops), the months for Whale Watching and other seasonal stops, and the SAARC child fee where only an adult fee is given (it is the adult fee).
-- The business's sample vouchers, logo and letterhead files (Phase 6 is a first version without them).
+- **City tours** (ADR 0015, Administration > City tours): 18 tours are in the development database from the owner's sheets. The itinerary wording of the stops (what the guests read, minutes at each stop, each tour's opening and closing lines) is **empty**: Head Office drafts it with the Draft with AI button (or the ChatGPT prompt), reads it and saves. A **seed script** for a fresh environment is to be written once the owner has sent all the data (the converted City Tour sheet is in `.scratch/city-tours.json`, git-ignored). Still to confirm with the owner: Koneswaram Temple's "$1" sits in the group-rate column of the sheet (entered as a group charge), SAARC fees where they differ from Foreign (the Colombo tour's stops), the months for Whale Watching and other seasonal stops, and the SAARC child fee where only an adult fee is given (it is the adult fee).
+- The business's sample vouchers, logo and letterhead files (Phase 6 is built without them; the layouts will follow the samples), and Head Office's own photos of the hotels, uploaded on each hotel's page.
 - Current insurance and licence dates for the fleet (the imported ones have expired, so every vehicle needs a Manager to accept a clash).
 - The Reports the business wants (Phase 7).
 
@@ -35,6 +35,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 - Email: `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` per environment; verify the sending domain (SPF, DKIM, DMARC).
 - `SETTINGS_ENCRYPTION_KEY`, `CRON_SECRET`, `DATABASE_URL` per environment.
+- OpenAI (ADR 0016): `OPENAI_API_KEY` or Settings > AI drafting. A restricted key from its own OpenAI project, only Model capabilities set to Request, with a spending limit on the project. The model name is a setting.
 - Google: the Places and Routes keys (Settings > Google services), the Sheet service account for the rate sync.
 - Vercel and GitHub set-up (see `docs/hosting-plan.md`); first admin user (`npm run admin:create`).
 - Settings > City tours: the rules for a blank SAARC, Local or child fee and the group size (starting values are the owner's answers).
@@ -42,7 +43,8 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 ## 4. Known gaps
 
+- **Running cost:** `docs/Serene-Travels-Full-Cost-Breakdown.xlsx` (hosting, email, domain at LKR 5,000 a year, ChatGPT itineraries, Google Routes and Places). Expected case about $182 a month, of which Google Place Photos is about $116 (after ADR 0019: places are found once, the Photos button asks Google only when pressed). Before go-live: set a Places budget alert and daily quota in the Google Cloud console, and check which SKU the photo requests are billed under in the billing report. Enable the Places API (New) and Routes API on each environment's Google Cloud project: until the APIs were enabled the development key returned no photos at all.
 - Changing a confirmed booking and re-costing it (FR-12.6); invoice and document re-issue exist, the amendment screen does not.
 - Real hotel availability: only this system's own bookings are compared.
-- Activity and guide vouchers, a QR code to the client link, uploaded hotel photos.
+- Photos of attractions for the documents (hotel photos are uploaded by Head Office, ADR 0018), and a printed QR code on the Itinerary PDF (the QR code is on the client link card only, since a PDF is fixed and a link can be switched off).
 - The stored "review needed" flag is not refreshed after a Manager adds extra km (a label only).

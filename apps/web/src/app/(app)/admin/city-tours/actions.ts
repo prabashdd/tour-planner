@@ -2,7 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { deleteCityTour, saveCityTour, type CityTourInput } from "@/modules/citytour/server";
+import type { DraftRequest, TourDraft } from "@/modules/citytour";
+import { deleteCityTour, draftTourTexts, saveCityTour, type CityTourInput } from "@/modules/citytour/server";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
 import { isDomainError } from "@/modules/shared";
@@ -39,6 +40,8 @@ function stopsFrom(fd: FormData): CityTourInput["stops"] {
       preTicked: bool(fd, `s${i}pre`),
       months: months(fd, `s${i}months`),
       notes: str(fd, `s${i}note`),
+      itineraryText: str(fd, `s${i}text`),
+      visitMinutes: intOrNull(fd, `s${i}minutes`),
     });
   }
   return stops;
@@ -55,6 +58,8 @@ export async function saveCityTourAction(_previous: FormState, formData: FormDat
       durationMinutes: intOrNull(formData, "durationMinutes") ?? 0,
       description: str(formData, "description"),
       agentNote: str(formData, "agentNote"),
+      introText: str(formData, "intro"),
+      closingText: str(formData, "closing"),
       months: months(formData, "months"),
       active: bool(formData, "active"),
       sort: intOrNull(formData, "sort") ?? 0,
@@ -84,4 +89,19 @@ export async function deleteCityTourAction(formData: FormData): Promise<void> {
   }
   revalidatePath("/admin/city-tours");
   redirect("/admin/city-tours?saved=1");
+}
+
+/** "Draft with AI" (ADR 0016): the wording of a tour and its stops, as a draft for the form. Nothing is saved here; only names are sent to OpenAI. */
+export async function draftTourTextsAction(req: DraftRequest): Promise<{ ok: true; draft: TourDraft } | { ok: false; message: string }> {
+  await requirePermission(PERMISSIONS.CITY_TOURS_MANAGE);
+  const tourName = String(req?.tourName ?? "").trim().slice(0, 120);
+  const destinations = (Array.isArray(req?.destinations) ? req.destinations : []).map((d) => String(d).trim().slice(0, 120)).filter(Boolean).slice(0, 10);
+  const stops = (Array.isArray(req?.stops) ? req.stops : []).map((s) => String(s).trim().slice(0, 120)).filter(Boolean).slice(0, 80);
+  if (!tourName || !stops.length) return { ok: false, message: "Give the tour a name and at least one stop first." };
+  try {
+    return { ok: true, draft: await draftTourTexts({ tourName, destinations, stops }) };
+  } catch (error) {
+    if (isDomainError(error)) return { ok: false, message: error.message };
+    return { ok: false, message: error instanceof Error ? error.message : "The draft could not be made." };
+  }
 }

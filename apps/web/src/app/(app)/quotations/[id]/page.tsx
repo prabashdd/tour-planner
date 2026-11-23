@@ -177,7 +177,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
 
         {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
 
-        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} /> : null}
+        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} canWrite={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} /> : null}
 
         {mayShare ? <ClientLinkCard quotationId={id} links={links} appUrl={getEnv().APP_URL} canCreate /> : null}
 
@@ -192,7 +192,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-extrabold">Itinerary</h2>
-          <ItineraryView days={q.itinerary} />
+          <ItineraryView days={q.itinerary} details={["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status)} />
         </section>
 
         <Card title="History">

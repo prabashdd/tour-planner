@@ -113,6 +113,34 @@
       "when": 1795347536456,
       "tag": "0015_citytour_module_drop_old",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795347596456,
+      "tag": "0016_citytour_itinerary_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795347656456,
+      "tag": "0017_written_itinerary",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795347756456,
+      "tag": "0018_property_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795347856456,
+      "tag": "0019_google_place_ids",
+      "breakpoints": true
     }
   ]
 }

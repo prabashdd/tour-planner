@@ -1,14 +1,15 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
+import { attractionPlaces, documentPhotos, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
 import type { PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
-import { buildContext, documentSpecs, type DocumentContext, type DocumentKind } from "./doc-context";
+import { buildContext, documentSpecs, type DocumentContext, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
 import { document, reservation, reservationGuest } from "./schema";
+import { issuedWritten } from "./written-store";
 
 /** What the documents are built from: the frozen quotation (never recomputed) and the reservation. */
 export type DocumentSource = { reference: string; plan: Plan; priced: PricedQuotation; startDate: string; endDate: string };
@@ -19,11 +20,13 @@ const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [guestRows, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer] = await Promise.all([
+  const [written, guestRows, fleet, drivers, hotels, photos, attractions, name, address, phone, email, website, footer] = await Promise.all([
+    issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     fleetForBooking(db),
     driversForBooking(db),
     hotelContacts(source.plan.stays.map((s) => s.propertyId), db),
+    documentPhotos(source.plan.stays.map((s) => s.propertyId), 2, db),
     attractionPlaces(source.plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : [])), db),
     getSetting("company.name", db),
     getSetting("company.address", db),
@@ -47,7 +50,9 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     driver: driver ? { name: driver.name, phone: driver.phone } : null,
     hotels,
     attractions,
+    photos,
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
+    written,
   });
 }
 
@@ -55,11 +60,12 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
  * Make every document of a booking and keep it against the booking (FR-12.1, FR-12.3). Each (kind, subject) gets the next version number, so a
  * re-issue adds to the history and never overwrites (FR-12.6). Called inside the transaction that confirms the booking or re-issues the documents.
  */
-export async function issueDocuments(tx: Tx, args: { reservationId: number; source: DocumentSource; actorId: string; note: string | null; now?: Date }): Promise<{ issued: number }> {
+export async function issueDocuments(tx: Tx, args: { reservationId: number; source: DocumentSource; actorId: string; note: string | null; now?: Date; /** Only these documents (the written itinerary re-issues the Itinerary alone). */ only?: (spec: DocumentSpec) => boolean }): Promise<{ issued: number }> {
   const now = args.now ?? new Date();
   const ctx = await gatherContext(tx, args.reservationId, args.source, now);
   let issued = 0;
   for (const spec of documentSpecs(ctx)) {
+    if (args.only && !args.only(spec)) continue;
     const [latest] = await tx
       .select({ v: document.version })
       .from(document)

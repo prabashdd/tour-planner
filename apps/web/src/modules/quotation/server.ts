@@ -18,6 +18,7 @@ export {
   addActivity,
   addCityTour,
   setCityTourStops,
+  setCityTourTexts,
   addTransportCost,
   chooseStay,
   removeActivity,
@@ -34,7 +35,7 @@ export {
 } from "./operations";
 export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportCostInput, TransportInput, TripInput } from "./operations";
 export { addGuideAccommodation, addMiscCost, removeMiscCost, setManagerExtraKm } from "./misc";
-export { activityChoices, promotionOptions, stayOptions, transportFacts } from "./options";
+export { activityChoices, otherHotelOptions, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, CityTourChoice, CityTourStopChoice, DayChoices, StayOptions } from "./options";
 export { buildCostingWorkbook } from "./export-sheet";
 export type { ExportInput } from "./export-sheet";

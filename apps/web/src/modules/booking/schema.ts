@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, date, index, integer, pgSchema, serial, smallint, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, index, integer, jsonb, pgSchema, serial, smallint, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const bookingSchema = pgSchema("booking");
 
@@ -165,3 +165,22 @@ export const clientLink = bookingSchema.table(
   },
   (t) => [index("client_link_quotation_idx").on(t.quotationId)],
 );
+
+/**
+ * The written itinerary of a booking (ADR 0017): the intro, a heading and story for each day, and the closing, written by ChatGPT or by hand. The timed
+ * lines stay the system's own, so times and places are never invented. A draft is edited by a Manager or Head Office; issuing it makes it the one every
+ * later Itinerary (and the client link) carries.
+ */
+export const writtenItinerary = bookingSchema.table("written_itinerary", {
+  reservationId: integer("reservation_id")
+    .primaryKey()
+    .references(() => reservation.id, { onDelete: "cascade" }),
+  draft: jsonb("draft"),
+  /** AI | PASTED | PLAIN */
+  draftSource: text("draft_source"),
+  draftBy: text("draft_by"),
+  draftAt: stamp("draft_at"),
+  issued: jsonb("issued"),
+  issuedBy: text("issued_by"),
+  issuedAt: stamp("issued_at"),
+});

@@ -37,7 +37,7 @@ drizzle/                 committed SQL migrations
 docs/adr/                one short ADR per decision with a trade-off
 ```
 
-Modules: `identity`, `settings`, `masterdata`, `citytour`, `quotation`, `booking`, `notification`, `shared`.
+Modules: `identity`, `settings`, `masterdata`, `ai`, `citytour`, `quotation`, `booking`, `notification`, `shared`.
 
 - Other code reaches a module **only** through its `index.ts` / `server.ts`. Allowed dependencies are listed in
   `.dependency-cruiser.cjs`; `npm run check:modules` enforces them. If a rule is in the way, change the design or the rule

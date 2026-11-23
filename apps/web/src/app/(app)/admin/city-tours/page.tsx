@@ -6,13 +6,14 @@ import { Button, LinkButton } from "@/components/ui/button";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Alert, Card, EmptyState, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { CHARGE_KIND_LABELS, monthsLabel, MONTH_NAMES, type CityTourRef, type CityTourStop } from "@/modules/citytour";
-import { listCityToursAdmin } from "@/modules/citytour/server";
+import { draftingAvailable, listCityToursAdmin } from "@/modules/citytour/server";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { listDestinations } from "@/modules/masterdata/server";
 import { getSetting } from "@/modules/settings/server";
 import { numParam, one } from "../master-data/ui";
 import { deleteCityTourAction, saveCityTourAction } from "./actions";
+import { DraftTools } from "./draft-tools";
 
 export const metadata: Metadata = { title: "City tours" };
 const BASE = "/admin/city-tours";
@@ -41,9 +42,11 @@ type Row = {
   pre: boolean;
   months: number[];
   note: string;
+  text: string;
+  minutes: string;
 };
 
-const blankRow = (tax: boolean): Row => ({ id: null, name: "", kind: "ON_REQUEST", charge: "ENTRANCE", foreign: "", foreignChild: "", saarc: "", saarcChild: "", local: "", localChild: "", group: "", groupSize: "", tax, onsite: false, pre: false, months: [], note: "" });
+const blankRow = (tax: boolean): Row => ({ id: null, name: "", kind: "ON_REQUEST", charge: "ENTRANCE", foreign: "", foreignChild: "", saarc: "", saarcChild: "", local: "", localChild: "", group: "", groupSize: "", tax, onsite: false, pre: false, months: [], note: "", text: "", minutes: "" });
 
 const rowOf = (s: CityTourStop): Row => ({
   id: s.id,
@@ -63,6 +66,8 @@ const rowOf = (s: CityTourStop): Row => ({
   pre: s.preTicked,
   months: s.seasonMonths,
   note: s.notes ?? "",
+  text: s.itineraryText ?? "",
+  minutes: s.visitMinutes === null ? "" : String(s.visitMinutes),
 });
 
 function Months({ name, selected }: { name: string; selected: readonly number[] }) {
@@ -88,11 +93,12 @@ export default async function CityToursPage({ searchParams }: PageProps<"/admin/
   const sp = await searchParams;
   const editId = numParam(sp.edit);
   const creating = one(sp.new) === "1";
-  const [tours, destinations, vatDefault, durationDefault] = await Promise.all([
+  const [tours, destinations, vatDefault, durationDefault, aiAvailable] = await Promise.all([
     listCityToursAdmin(),
     creating || editId ? listDestinations() : Promise.resolve([]),
     getSetting("citytour.fees_include_vat"),
     getSetting("citytour.default_duration_minutes"),
+    draftingAvailable(),
   ]);
   const editing = editId ? tours.find((t) => t.id === editId) : undefined;
   const showForm = creating || editing;
@@ -185,6 +191,17 @@ export default async function CityToursPage({ searchParams }: PageProps<"/admin/
                 <Months name="months" selected={editing?.seasonMonths ?? []} />
               </div>
 
+              <DraftTools stopCount={rows.length} aiAvailable={aiAvailable} />
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className={label}>
+                  Opening line (the guests read it first)
+                  <textarea name="intro" defaultValue={editing?.introText ?? ""} rows={2} maxLength={600} className="rounded-md border border-line-input bg-surface px-3 py-2 text-sm font-normal focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25" />
+                </label>
+                <label className={label}>
+                  Closing line
+                  <textarea name="closing" defaultValue={editing?.closingText ?? ""} rows={2} maxLength={300} className="rounded-md border border-line-input bg-surface px-3 py-2 text-sm font-normal focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25" />
+                </label>
+              </div>
               <div className="flex flex-col gap-4">
                 <p className="text-sm font-bold text-ink">Stops</p>
                 {rows.map((r, i) => (
@@ -257,6 +274,16 @@ export default async function CityToursPage({ searchParams }: PageProps<"/admin/
                       </label>
                       <label className={tick}>
                         <input type="checkbox" name={`s${i}pre`} defaultChecked={r.pre} className="h-4 w-4 accent-brand" /> Ticked by default (on request only)
+                      </label>
+                    </div>
+                    <div className="mt-3 grid gap-3 md:grid-cols-[1fr_8rem]">
+                      <label className={label}>
+                        What the guests read about this stop
+                        <textarea name={`s${i}text`} defaultValue={r.text} rows={2} maxLength={600} className="rounded-md border border-line-input bg-surface px-3 py-2 text-sm font-normal focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25" />
+                      </label>
+                      <label className={label}>
+                        Minutes there
+                        <input name={`s${i}minutes`} defaultValue={r.minutes} inputMode="numeric" placeholder="share" aria-label={`Stop ${i + 1} minutes`} className={control} />
                       </label>
                     </div>
                     <div className="mt-3 grid gap-3 md:grid-cols-2">

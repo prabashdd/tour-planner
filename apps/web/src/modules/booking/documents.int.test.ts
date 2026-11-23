@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { makeUser, resetDatabase } from "@/test/db";
@@ -8,6 +9,8 @@ import * as md from "@/modules/masterdata/server";
 import { finalizeQuotation, getQuotation } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, listDocuments, reissueDocuments, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
+import { documentSpecs } from "./doc-context";
+import { renderDocument } from "./documents-pdf";
 import { reservation } from "./schema";
 
 async function fails(promise: Promise<unknown>) {
@@ -60,12 +63,14 @@ async function confirmed(): Promise<number> {
 }
 
 describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
-  it("confirming makes the Itinerary, the Reservation Voucher, the driver's voucher and one voucher per hotel", async () => {
+  it("confirming makes the Itinerary, the Reservation Voucher, the driver's voucher, the guide's, one voucher per hotel and one per activity", async () => {
     const id = await confirmed();
     const docs = await listDocuments(agent.user, id);
     expect(docs.map((d) => [d.kind, d.subject, d.title, d.latest.version])).toEqual([
       ["ITINERARY", "", "Itinerary", 1],
       ["RESERVATION_VOUCHER", "", "Reservation voucher", 1],
+      ["SERVICE_VOUCHER", expect.stringMatching(/^activity:/), "Service voucher: Temple of the Tooth", 1],
+      ["SERVICE_VOUCHER", "guide", "Service voucher: guide", 1],
       ["SERVICE_VOUCHER", "stay:0", "Service voucher: Hill Hotel", 1],
       ["SERVICE_VOUCHER", "stay:1", "Service voucher: Rock Hotel", 1],
       ["SERVICE_VOUCHER", "transport", "Service voucher: driver and vehicle", 1],
@@ -99,6 +104,44 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
     expect(ctx.days.length).toBe(5);
   });
 
+  it("an activity voucher says when and where, and a guide voucher appears only when a guide is booked", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
+    expect(ctx.activities).toHaveLength(1);
+    expect(ctx.activities[0]).toMatchObject({ name: "Temple of the Tooth", kind: "ATTRACTION", date: "2027-01-11", dayNumber: 2, tukTuk: false, details: [] });
+    expect(ctx.activities[0]!.mapsLink).toContain("google.com/maps/search");
+    expect(ctx.transport!.guide).toBeTruthy();
+    const specs = documentSpecs(ctx);
+    expect(specs.map((s) => s.subject)).toContain("guide");
+    const noGuide = { ...ctx, transport: { ...ctx.transport!, guide: null } };
+    expect(documentSpecs(noGuide).some((s) => s.subject === "guide")).toBe(false);
+    for (const spec of specs.filter((s) => s.subject === "guide" || s.subject.startsWith("activity:"))) {
+      const pdf = await renderDocument(spec, ctx);
+      expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(pdf.length).toBeGreaterThan(2500);
+    }
+  });
+
+  it("a hotel's own photos go on the Itinerary and nowhere else", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
+    const before = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(before.stays[0]!.photos).toEqual([]);
+    const png = await sharp({ create: { width: 1200, height: 800, channels: 3, background: "#aa3366" } }).png().toBuffer();
+    for (let i = 0; i < 3; i++) await md.addPropertyPhoto(manager.id, w.rooms["Hill Hotel"]!.propertyId, png, `View ${i + 1}`);
+    const after = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(after.stays[0]!.photos.map((p) => p.caption)).toEqual(["View 1", "View 2"]); // the first two
+    expect(after.stays[1]!.photos).toEqual([]);
+    const itinerarySpec = documentSpecs(after).find((s) => s.kind === "ITINERARY")!;
+    const [plain, withPhotos] = [await renderDocument(itinerarySpec, before), await renderDocument(itinerarySpec, after)];
+    expect(withPhotos.length).toBeGreaterThan(plain.length);
+    expect(withPhotos.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
   it("no price, cost or margin gets into what a document is built from", async () => {
     const id = await confirmed();
     const q = await getQuotation(agent.user, id);
@@ -113,7 +156,7 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
   it("only people who may see the quotation can list or download them", async () => {
     const id = await confirmed();
     const docs = await listDocuments(agent.user, id);
-    expect((await listDocuments(manager.user, id)).length).toBe(5); // the team's Manager
+    expect((await listDocuments(manager.user, id)).length).toBe(7); // the team's Manager
     expect((await fails(listDocuments(otherAgent.user, id))).code).toBe("not_found");
     expect((await fails(getDocumentPdf(otherAgent.user, id, docs[0]!.latest.id))).code).toBe("not_found");
     expect(await getDocumentPdf(agent.user, id, 999999)).toBeNull();
@@ -125,7 +168,7 @@ describe("issuing the documents again (FR-12.6)", () => {
     const id = await confirmed();
     expect((await fails(reissueDocuments(agent.user, id, "Hotel changed phone"))).code).toBe("forbidden");
     expect((await fails(reissueDocuments(manager.user, id, " "))).code).toBe("invalid");
-    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 5 });
+    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 7 });
     const docs = await listDocuments(agent.user, id);
     expect(docs.every((d) => d.latest.version === 2 && d.latest.note === "Driver changed" && d.earlier.map((e) => e.version).join() === "1")).toBe(true);
     const old = await getDocumentPdf(agent.user, id, docs[0]!.earlier[0]!.id);

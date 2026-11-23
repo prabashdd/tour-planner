@@ -14,7 +14,7 @@ const KIND_HELP: Record<string, string> = {
 const date = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 /** FR-12.1, FR-12.3: the Itinerary, the Reservation Voucher and the Service Vouchers of a confirmed booking, as PDFs, every version kept. Nothing is sent: download and forward. */
-export function DocumentsCard({ quotationId, groups, canReissue }: { quotationId: number; groups: DocumentGroup[]; canReissue: boolean }) {
+export function DocumentsCard({ quotationId, groups, canReissue, canWrite }: { quotationId: number; groups: DocumentGroup[]; canReissue: boolean; /** A Manager or Head Office may write the itinerary with ChatGPT (ADR 0017). */ canWrite: boolean }) {
   if (!groups.length) return null;
   const href = (id: number) => `/quotations/${quotationId}/documents/${id}`;
   return (
@@ -49,6 +49,14 @@ export function DocumentsCard({ quotationId, groups, canReissue }: { quotationId
           </li>
         ))}
       </ul>
+      {canWrite ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4 text-sm">
+          <a href={`/quotations/${quotationId}/itinerary`} className="font-semibold text-link hover:text-link-hover">
+            Write the itinerary with ChatGPT
+          </a>
+          <span className="text-muted">An intro, a heading and a story for each day. You read and edit it before it goes into the Itinerary.</span>
+        </div>
+      ) : null}
       {canReissue ? (
         <details className="mt-4">
           <summary className="cursor-pointer text-sm font-semibold text-link hover:text-link-hover">Issue the documents again</summary>

@@ -3,31 +3,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Photo = { name: string; widthPx: number; heightPx: number; author: string | null };
-type Found = { status: "loading" } | { status: "none" } | { status: "ready"; place: string; photos: Photo[] };
+type Found = { status: "idle" } | { status: "loading" } | { status: "none" } | { status: "ready"; place: string; photos: Photo[] };
 
 const imageUrl = (name: string, width: number) => `/place-photos/image?name=${encodeURIComponent(name)}&w=${width}`;
 
 const ICON = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
 /**
- * A "Photos" button for a chosen hotel or attraction. It looks the place up on Google when the page opens and shows the button
- * only if there are photos; the gallery opens in a modal. Nothing is saved. The server decides who may see it (Agents).
+ * A "Photos" button for a chosen hotel or attraction. Google is asked only when the button is pressed (each look costs money), and the gallery opens in a modal
+ * when there are photos; with none, the button says so. Nothing is saved. The server decides who may see it (Agents).
  */
 export function PlacePhotos({ kind, id, name }: { kind: "property" | "attraction"; id: number; name: string }) {
-  const [found, setFound] = useState<Found>({ status: "loading" });
+  const [found, setFound] = useState<Found>({ status: "idle" });
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`/place-photos?kind=${kind}&id=${id}`, { signal: controller.signal })
+  useEffect(() => () => controller.current?.abort(), []);
+
+  function press() {
+    if (found.status === "ready") return setOpen(true);
+    if (found.status !== "idle") return;
+    setFound({ status: "loading" });
+    controller.current = new AbortController();
+    fetch(`/place-photos?kind=${kind}&id=${id}`, { signal: controller.current.signal })
       .then((r) => (r.ok ? r.json() : { photos: [] }))
-      .then((d: { place?: string | null; photos?: Photo[] }) => setFound(d.photos?.length ? { status: "ready", place: d.place ?? name, photos: d.photos } : { status: "none" }))
+      .then((d: { place?: string | null; photos?: Photo[] }) => {
+        if (d.photos?.length) {
+          setFound({ status: "ready", place: d.place ?? name, photos: d.photos });
+          setOpen(true);
+        } else setFound({ status: "none" });
+      })
       .catch((error: unknown) => {
         if (!(error instanceof DOMException && error.name === "AbortError")) setFound({ status: "none" });
       });
-    return () => controller.abort();
-  }, [kind, id, name]);
+  }
 
   useEffect(() => {
     const d = dialog.current;
@@ -36,20 +46,21 @@ export function PlacePhotos({ kind, id, name }: { kind: "property" | "attraction
     if (!open && d.open) d.close();
   }, [open, found.status]);
 
-  if (found.status !== "ready") return null;
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-input bg-surface px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-brand-tint hover:text-brand-ink print:hidden"
+        onClick={press}
+        disabled={found.status === "loading" || found.status === "none"}
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-input bg-surface px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-brand-tint hover:text-brand-ink disabled:cursor-default disabled:opacity-60 disabled:hover:bg-surface disabled:hover:text-ink-2 print:hidden"
         aria-label={`See photos of ${name}`}
       >
         <svg {...ICON} width={15} height={15}>
           <path d="M4 8a2 2 0 0 1 2-2h1.5l1-1.5h7L17.5 6H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z" />
           <circle cx="12" cy="12.5" r="3.5" />
         </svg>
-        Photos <span className="text-muted">{found.photos.length}</span>
+        {found.status === "loading" ? "Looking…" : found.status === "none" ? "No photos" : "Photos"}
+        {found.status === "ready" ? <span className="text-muted">{found.photos.length}</span> : null}
       </button>
       <dialog
         ref={dialog}
@@ -60,7 +71,7 @@ export function PlacePhotos({ kind, id, name }: { kind: "property" | "attraction
         aria-label={`Photos of ${name}`}
         className="m-auto w-[min(96vw,60rem)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
       >
-        {open ? <Gallery name={name} photos={found.photos} onClose={() => setOpen(false)} /> : null}
+        {open && found.status === "ready" ? <Gallery name={name} photos={found.photos} onClose={() => setOpen(false)} /> : null}
       </dialog>
     </>
   );
@@ -69,7 +80,6 @@ export function PlacePhotos({ kind, id, name }: { kind: "property" | "attraction
 function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onClose: () => void }) {
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState<Record<string, "ok" | "failed">>({});
-  const strip = useRef<HTMLDivElement>(null);
   const touchStart = useRef<number | null>(null);
   const count = photos.length;
   const photo = photos[index]!;
@@ -84,10 +94,6 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [go]);
-
-  useEffect(() => {
-    strip.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-  }, [index]);
 
   const state = loaded[photo.name];
   const next = photos[(index + 1) % count]!;
@@ -152,7 +158,7 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
       </div>
 
       {count > 1 ? (
-        <div ref={strip} className="flex gap-2 overflow-x-auto px-5 py-3" role="list" aria-label="All photos">
+        <div className="flex flex-wrap gap-2 px-5 py-3" role="list" aria-label="All photos">
           {photos.map((p, i) => (
             <button
               key={p.name}
@@ -161,10 +167,9 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
               onClick={() => setIndex(i)}
               aria-label={`Show photo ${i + 1}`}
               aria-current={i === index}
-              className={`h-14 w-20 shrink-0 overflow-hidden rounded-md border-2 transition-all ${i === index ? "border-brand opacity-100" : "border-transparent opacity-60 hover:opacity-100"}`}
+              className={`h-8 min-w-8 rounded-md border-2 px-2 text-xs font-semibold transition-colors ${i === index ? "border-brand bg-brand-tint text-brand-ink" : "border-line-input text-ink-2 hover:bg-brand-tint"}`}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- see above */}
-              <img src={imageUrl(p.name, 240)} alt="" loading="lazy" className="h-full w-full object-cover" />
+              {i + 1}
             </button>
           ))}
         </div>

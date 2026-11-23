@@ -3,7 +3,7 @@ import { SETTING_DEFINITIONS, SETTING_GROUPS, groupIsAdminOnly } from "./definit
 
 describe("settings groups for the administrator role only", () => {
   it("are the Google services (the API keys), and nothing else", () => {
-    expect(SETTING_GROUPS.filter((g) => g.adminOnly).map((g) => g.id)).toEqual(["google"]);
+    expect(SETTING_GROUPS.filter((g) => g.adminOnly).map((g) => g.id)).toEqual(["ai", "google"]);
     expect(groupIsAdminOnly("google")).toBe(true);
     expect(groupIsAdminOnly("pricing")).toBe(false);
     expect(groupIsAdminOnly(undefined)).toBe(false);

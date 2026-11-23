@@ -12,6 +12,8 @@ const stop = (over: Partial<CityTourStop> & { id: number; name: string }): CityT
   preTicked: false,
   seasonMonths: [],
   notes: null,
+  itineraryText: null,
+  visitMinutes: null,
   ...over,
 });
 const fees = (foreign: [number, number | null], saarc: [number | null, number | null] = [null, null], local: [number | null, number | null] = [null, null]) => ({

@@ -3,7 +3,7 @@
  * stay (priceRoom). Rates come from the hotel's ACTIVE contracts; the market-specific contract (for example Russia/CIS)
  * is used for guests of that market, the general contract otherwise. The arithmetic lives in stay-pricing.ts.
  */
-import { and, asc, eq, inArray, isNull, lte, gte, ne, or } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, lte, gte, ne, or, sql } from "drizzle-orm";
 import { DomainError, parseUsd, type Cents } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { addDays, assertIsoDate, demoHidden } from "./rates";
@@ -256,11 +256,13 @@ export async function priceRoom(roomId: number, req: StayRequest, db: DbOrTx = g
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type SuggestionQuery = StayRequest & {
-  destinationId: number;
+/** What to price a hotel for: the stay and the party, the dietary needs, and how many hotels to return. */
+export type PricingQuery = StayRequest & {
   dietaryIds?: readonly number[];
   limit?: number;
 };
+
+export type SuggestionQuery = PricingQuery & { destinationId: number };
 
 export type RoomOption = {
   roomId: number;
@@ -273,6 +275,9 @@ export type RoomOption = {
 export type PropertySuggestion = {
   propertyId: number;
   name: string;
+  /** The destination the hotel is bound to (its own, which may differ from the stay's destination when it is picked from a search). */
+  destinationId: number;
+  destination: string;
   starRating: number | null;
   type: string | null;
   address: string | null;
@@ -372,22 +377,83 @@ export async function priceRoomOption(roomId: number, q: StayRequest, db: DbOrTx
   return { ok: true as const, option: result.option, property: { id: property!.id, name: property!.name, destinationId: property!.destinationId, checkInTime: property!.checkInTime, checkOutTime: property!.checkOutTime, babyCot: property!.babyCot } };
 }
 
+type Candidate = { p: PropertyRow; type: string | null; destination: string };
+
 /** Rated properties in a destination that can host the party for the dates, cheapest first, with the child rule explained per option. */
 export async function suggestProperties(q: SuggestionQuery, db: DbOrTx = getDb()): Promise<SuggestionResult> {
   nightsOf(q.checkIn, q.nights);
   if (q.adults < 1) throw new DomainError("invalid_party", "At least one adult is needed.");
   const hide = await demoHidden(db);
   const props = await db
-    .select({ p: t.property, type: t.propertyType.name })
+    .select({ p: t.property, type: t.propertyType.name, destination: t.destination.name })
     .from(t.property)
     .leftJoin(t.propertyType, eq(t.propertyType.id, t.property.typeId))
+    .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
     .where(and(eq(t.property.destinationId, q.destinationId), eq(t.property.active, true), eq(t.property.rated, true), hide ? ne(t.property.source, "DEMO") : undefined))
     .orderBy(asc(t.property.name));
+  return priceCandidates(props, q, db);
+}
 
+export type HotelSearch = {
+  /** Words of the hotel's name: every word must appear (in any order, any letter case). */
+  text?: string;
+  /** Only hotels bound to this destination. */
+  destinationId?: number | null;
+  /** Leave out this destination's hotels (the list above the search already shows them). */
+  exceptDestinationId?: number;
+};
+
+const HOTELS_PER_SEARCH = 12;
+
+/**
+ * Any rated hotel, in any destination, found by name and/or destination and priced for the stay, so an Agent can pick a hotel outside the stay's own destination.
+ * A search with neither a name (two letters or more) nor a destination returns nothing: pricing every hotel at once is not wanted.
+ */
+export async function searchProperties(q: PricingQuery, search: HotelSearch, db: DbOrTx = getDb()): Promise<SuggestionResult> {
+  nightsOf(q.checkIn, q.nights);
+  if (q.adults < 1) throw new DomainError("invalid_party", "At least one adult is needed.");
+  const words = (search.text ?? "").toLowerCase().split(/\s+/).map((w) => w.replace(/[%_\\]/g, "")).filter((w) => w.length >= 1);
+  const wanted = words.join("").length >= 2;
+  if (!wanted && !search.destinationId) return { suggestions: [], excluded: [] };
+  const hide = await demoHidden(db);
+  const props = await db
+    .select({ p: t.property, type: t.propertyType.name, destination: t.destination.name })
+    .from(t.property)
+    .leftJoin(t.propertyType, eq(t.propertyType.id, t.property.typeId))
+    .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
+    .where(
+      and(
+        eq(t.property.active, true),
+        eq(t.property.rated, true),
+        hide ? ne(t.property.source, "DEMO") : undefined,
+        search.destinationId ? eq(t.property.destinationId, search.destinationId) : undefined,
+        search.exceptDestinationId ? ne(t.property.destinationId, search.exceptDestinationId) : undefined,
+        ...(wanted ? words.map((w) => ilike(t.property.name, `%${w}%`)) : []),
+      ),
+    )
+    .orderBy(asc(t.property.name))
+    .limit(HOTELS_PER_SEARCH);
+  return priceCandidates(props, { ...q, limit: HOTELS_PER_SEARCH }, db);
+}
+
+/** The destinations that have at least one rated hotel (for the search's destination list), with how many. */
+export async function ratedDestinations(db: DbOrTx = getDb()): Promise<{ id: number; name: string; hotels: number }[]> {
+  const hide = await demoHidden(db);
+  const rows = await db
+    .select({ id: t.destination.id, name: t.destination.name, hotels: sql<number>`count(*)::int` })
+    .from(t.property)
+    .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
+    .where(and(eq(t.property.active, true), eq(t.property.rated, true), hide ? ne(t.property.source, "DEMO") : undefined))
+    .groupBy(t.destination.id, t.destination.name)
+    .orderBy(asc(t.destination.name));
+  return rows;
+}
+
+async function priceCandidates(props: Candidate[], q: PricingQuery, db: DbOrTx): Promise<SuggestionResult> {
   const suggestions: PropertySuggestion[] = [];
   const excluded: SuggestionResult["excluded"] = [];
 
-  for (const { p, type } of props) {
+  for (const { p, type, destination } of props) {
     const rooms = await db.select().from(t.propertyRoom).where(and(eq(t.propertyRoom.propertyId, p.id), eq(t.propertyRoom.active, true))).orderBy(asc(t.propertyRoom.id));
     const options: RoomOption[] = [];
     let firstReason = "No rooms are set up.";
@@ -419,6 +485,8 @@ export async function suggestProperties(q: SuggestionQuery, db: DbOrTx = getDb()
     suggestions.push({
       propertyId: p.id,
       name: p.name,
+      destinationId: p.destinationId,
+      destination,
       starRating: p.starRating,
       type,
       address: p.address,

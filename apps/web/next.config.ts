@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
+    // A hotel photo (up to 4 MB, ADR 0018) is sent through a server action; the default limit is 1 MB.
+    serverActions: { bodySizeLimit: "5mb" },
     // Nearly every signed-in page depends on the session, so "instant navigation" validation (a dev-only warning
     // for every page) is switched to opt-in. Pages still stream behind <Suspense> and loading.tsx; the production
     // build still fails if dynamic data is read outside a boundary.

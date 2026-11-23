@@ -46,6 +46,7 @@ next-env.d.ts
 # a Google key kept for local trials, never committed
 /demo-key.txt
 /resend-key.txt
+/openapi-key.txt
 
 # LibreOffice lock files
 .~lock.*#

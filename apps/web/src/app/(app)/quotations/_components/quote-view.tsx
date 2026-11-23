@@ -97,7 +97,8 @@ function Total({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-export function ItineraryView({ days }: { days: ItineraryDay[] }) {
+/** `details`: show each city tour's mini itinerary (ADR 0016) in place of its list of stops. Only for a confirmed quotation. */
+export function ItineraryView({ days, details = false, written }: { days: ItineraryDay[]; details?: boolean; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
   if (!days.length) return <p className="text-sm text-muted">The itinerary appears once the dates and destinations are set.</p>;
   return (
     <ol className="flex flex-col gap-4">
@@ -105,17 +106,28 @@ export function ItineraryView({ days }: { days: ItineraryDay[] }) {
         <li key={d.date} className="rounded-lg border border-line bg-surface p-4 print:break-inside-avoid">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-base font-bold">
-              Day {d.dayNumber}: {d.title}
+              Day {d.dayNumber}: {written?.days.find((x) => x.dayNumber === d.dayNumber)?.heading || d.title}
             </h3>
             <span className="text-xs font-semibold text-muted">{weekdayDate(d.date)}</span>
           </div>
+          {written?.days.find((x) => x.dayNumber === d.dayNumber)?.summary ? <p className="mt-2 text-sm leading-6 text-ink-2">{written.days.find((x) => x.dayNumber === d.dayNumber)!.summary}</p> : null}
           <ul className="mt-3 flex flex-col gap-1.5 text-sm">
             {d.timeline.map((t, i) => (
               <li key={i} className="flex gap-3">
                 <span className="w-12 shrink-0 font-semibold tabular-nums text-ink-2">{t.time ?? ""}</span>
                 <span>
-                  {t.text}
+                  {details && t.details?.length ? (t.title ?? t.text) : t.text}
                   {t.flag === "late" ? <span className="ml-2 text-xs font-bold text-brand-ink">may not fit</span> : null}
+                  {details && t.details?.length ? (
+                    <ul className="mt-1.5 flex flex-col gap-1 border-l-2 border-line pl-3 text-ink-2">
+                      {t.details.map((x, j) => (
+                        <li key={j} className="flex gap-3">
+                          <span className="w-10 shrink-0 tabular-nums text-muted">{x.time ?? ""}</span>
+                          <span>{x.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </span>
               </li>
             ))}

@@ -33,6 +33,8 @@ async function load(db: DbOrTx, where: ReturnType<typeof and> | undefined): Prom
         durationMinutes: tour.durationMinutes,
         description: tour.description,
         agentNote: tour.agentNote,
+        introText: tour.introText,
+        closingText: tour.closingText,
         seasonMonths: months(tour.seasonMonths),
         active: tour.active,
         sort: tour.sort,
@@ -55,6 +57,8 @@ async function load(db: DbOrTx, where: ReturnType<typeof and> | undefined): Prom
             preTicked: s.preTicked,
             seasonMonths: months(s.seasonMonths),
             notes: s.notes,
+            itineraryText: s.itineraryText,
+            visitMinutes: s.visitMinutes,
           })),
       };
     })

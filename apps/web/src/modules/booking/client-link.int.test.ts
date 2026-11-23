@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import { cancelQuotation, createQuotation, finalizeQuotation } from "@/modules/quotation/server";
-import { createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
+import * as md from "@/modules/masterdata/server";
+import { clientHotelPhoto, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
 import { clientLink } from "./schema";
 
 async function fails(promise: Promise<unknown>) {
@@ -104,5 +106,76 @@ describe("the client's itinerary link (FR-14.1)", () => {
     for (let i = 0; i < 60; i++) expect((await viewSharedItinerary(link.token, "9.9.9.9")).ok).toBe(true);
     expect(await viewSharedItinerary(link.token, "9.9.9.9")).toEqual({ ok: false, reason: "limited" });
     expect((await viewSharedItinerary(link.token, "8.8.8.8")).ok).toBe(true); // another address is not affected
+  });
+});
+
+describe("hotel photos on the client link (ADR 0018)", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  const searchHit = () => json({ places: [{ id: "ChIJhill", displayName: { text: "Hill Hotel Kandy" } }] });
+  const details = () => json({ id: "ChIJhill", photos: [0, 1].map((i) => ({ name: `places/ChIJhill/photos/n${i}`, widthPx: 100, heightPx: 80, authorAttributions: [{ displayName: "A. Photographer" }] })) });
+  const jpeg = () => sharp({ create: { width: 40, height: 30, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function google() {
+    vi.stubEnv("GOOGLE_PLACES_API_KEY", "k");
+    vi.stubEnv("GOOGLE_PLACES_BASE_URL", "https://places.example");
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith(":searchText")) return searchHit();
+      if (u.includes("/media")) return new Response(new Uint8Array(await jpeg()), { status: 200, headers: { "Content-Type": "image/jpeg" } });
+      return details();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("uses Google's photos, credited, when the hotel has none of its own, and never saves them", async () => {
+    const mock = google();
+    const hill = w.rooms["Hill Hotel"]!.propertyId;
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    const seen = await viewSharedItinerary(link.token, "1.2.3.4");
+    if (!seen.ok) throw new Error("not ok");
+    expect(seen.photos).toEqual([{ propertyId: hill, source: "GOOGLE", photos: [{ author: "A. Photographer" }, { author: "A. Photographer" }] }]);
+    const photo = await clientHotelPhoto(link.token, "1.2.3.4", hill, 0);
+    expect(photo?.contentType).toBe("image/jpeg");
+    expect(mock.mock.calls.some((c) => String(c[0]).includes("/media?"))).toBe(true);
+    expect(await clientHotelPhoto(link.token, "1.2.3.4", hill, 5)).toBeNull(); // only the pictures that were offered
+  });
+
+  it("prefers Head Office's own photos, which need no Google at all", async () => {
+    const mock = google();
+    const hill = w.rooms["Hill Hotel"]!.propertyId;
+    await md.addPropertyPhoto(admin.id, hill, await jpeg(), "Pool");
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    const seen = await viewSharedItinerary(link.token, "1.2.3.4");
+    if (!seen.ok) throw new Error("not ok");
+    expect(seen.photos).toEqual([{ propertyId: hill, source: "OWN", photos: [{ author: null }] }, ...seen.photos.filter((p) => p.propertyId !== hill)]);
+    expect((await clientHotelPhoto(link.token, "1.2.3.4", hill, 0))?.contentType).toBe("image/jpeg");
+    expect(mock.mock.calls.some((c) => String(c[0]).includes("/media?") && String(c[0]).includes("Hill"))).toBe(false);
+  });
+
+  it("answers only for a hotel on the booking, a live link and a real token", async () => {
+    google();
+    const hill = w.rooms["Hill Hotel"]!.propertyId;
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    expect(await clientHotelPhoto(link.token, "1.2.3.4", hill + 9999, 0)).toBeNull(); // not a hotel of this booking
+    expect(await clientHotelPhoto("not-a-token", "1.2.3.4", hill, 0)).toBeNull();
+    await revokeClientLink(agent.user, id, link.id);
+    expect(await clientHotelPhoto(link.token, "1.2.3.4", hill, 0)).toBeNull();
+  });
+
+  it("shows the itinerary with no photos when Google is not set up", async () => {
+    vi.stubEnv("GOOGLE_PLACES_API_KEY", "");
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    const seen = await viewSharedItinerary(link.token, "1.2.3.4");
+    expect(seen.ok && seen.photos).toEqual([]);
   });
 });

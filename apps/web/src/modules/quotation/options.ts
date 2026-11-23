@@ -1,9 +1,9 @@
 /** What the wizard offers the Agent: hotels that suit the party, activities with what fits, promotions that apply. Read-only. */
 import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "@/modules/identity";
-import { groupSizeOf, resolveFees, type ChargeKind, type CityTourRef } from "@/modules/citytour";
+import { groupSizeOf, resolveFees, standardStopText, type ChargeKind, type CityTourRef } from "@/modules/citytour";
 import { cityToursAt, getCityTours, loadChargeRules } from "@/modules/citytour/server";
-import { attractionsFor, listPackages, suggestProperties, type AttractionRef, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
+import { attractionsFor, listPackages, searchProperties, suggestProperties, type AttractionRef, type HotelSearch, type PricingQuery, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
 import { getDb } from "@/modules/shared/server";
 import { canView, notFound } from "./access";
 import { dayWindow, activityFits } from "./engine/itinerary";
@@ -21,18 +21,17 @@ async function loadPlan(actor: SessionUser, id: number): Promise<Plan> {
 
 export type StayOptions = { segment: Segment; result: SuggestionResult; dietaryIds: number[]; mealPlans: string[] };
 
-/** FR-3.2, FR-3.3: hotels for one destination of the plan that fit the dates, nationality, party and dietary needs, suitable ones first. */
-export async function stayOptions(actor: SessionUser, id: number, position: number): Promise<StayOptions | null> {
-  const plan = await loadPlan(actor, id);
-  const segment = segmentsOf(plan)[position];
-  if (!segment || !plan.nationality || plan.adults < 1) return null;
+/** What a hotel is priced for at one stay of the plan: its dates, the party, the meal plans, the dietary needs and any extras already chosen. */
+function stayRequest(plan: Plan, segment: Segment, position: number): { request: PricingQuery; dietaryIds: number[]; mealPlans: string[] } | null {
+  if (!plan.nationality || plan.adults < 1) return null;
   const nights = Array.from({ length: segment.nights }, (_, i) => addDaysIso(segment.checkIn, i));
   const mealPlans = nights.map((n) => plan.days.find((d) => d.date === n)?.mealPlan ?? DEFAULT_MEAL_PLAN);
   const dietaryIds = [...new Set(plan.days.flatMap((d) => d.dietary.map((x) => x.dietaryId)))];
   const chosen = plan.stays.find((s) => s.position === position);
-  const result = await suggestProperties(
-    {
-      destinationId: segment.destinationId,
+  return {
+    dietaryIds,
+    mealPlans,
+    request: {
       checkIn: segment.checkIn,
       nights: segment.nights,
       mealPlan: mealPlans[0]!,
@@ -46,9 +45,30 @@ export async function stayOptions(actor: SessionUser, id: number, position: numb
       dietaryIds,
       limit: 40,
     },
-    getDb(),
-  );
-  return { segment, result, dietaryIds, mealPlans };
+  };
+}
+
+/** FR-3.2, FR-3.3: hotels for one destination of the plan that fit the dates, nationality, party and dietary needs, suitable ones first. */
+export async function stayOptions(actor: SessionUser, id: number, position: number): Promise<StayOptions | null> {
+  const plan = await loadPlan(actor, id);
+  const segment = segmentsOf(plan)[position];
+  const wanted = segment ? stayRequest(plan, segment, position) : null;
+  if (!segment || !wanted) return null;
+  const result = await suggestProperties({ ...wanted.request, destinationId: segment.destinationId }, getDb());
+  return { segment, result, dietaryIds: wanted.dietaryIds, mealPlans: wanted.mealPlans };
+}
+
+/**
+ * Hotels outside the stay's own destination, found by name and/or destination and priced the same way (the Agent may pick any hotel that has rates).
+ * The destination's own hotels are left out: `stayOptions` already lists them.
+ */
+export async function otherHotelOptions(actor: SessionUser, id: number, position: number, search: Pick<HotelSearch, "text" | "destinationId">): Promise<StayOptions | null> {
+  const plan = await loadPlan(actor, id);
+  const segment = segmentsOf(plan)[position];
+  const wanted = segment ? stayRequest(plan, segment, position) : null;
+  if (!segment || !wanted) return null;
+  const result = await searchProperties(wanted.request, { ...search, exceptDestinationId: segment.destinationId }, getDb());
+  return { segment, result, dietaryIds: wanted.dietaryIds, mealPlans: wanted.mealPlans };
 }
 
 export type ActivityChoice = AttractionRef & { fits: boolean; alreadyAdded: boolean; coveredBy: string | null };
@@ -72,6 +92,8 @@ export type CityTourStopChoice = {
   preTicked: boolean;
   seasonMonths: number[];
   notes: string | null;
+  /** The standard itinerary wording of the stop (the Agent may reword it on one quotation). */
+  itineraryText: string;
 };
 
 export type CityTourChoice = {
@@ -81,6 +103,8 @@ export type CityTourChoice = {
   durationMinutes: number;
   description: string | null;
   agentNote: string | null;
+  introText: string;
+  closingText: string;
   seasonMonths: number[];
   active: boolean;
   stops: CityTourStopChoice[];
@@ -132,6 +156,8 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
     durationMinutes: tour.durationMinutes,
     description: tour.description,
     agentNote: tour.agentNote,
+    introText: tour.introText?.trim() ?? "",
+    closingText: tour.closingText?.trim() ?? "",
     seasonMonths: tour.seasonMonths,
     active: tour.active,
     stops: tour.stops.map((s) => {
@@ -155,6 +181,7 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
         preTicked: s.preTicked,
         seasonMonths: s.seasonMonths,
         notes: s.notes,
+        itineraryText: standardStopText(s),
       };
     }),
   });

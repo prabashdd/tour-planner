@@ -95,6 +95,8 @@ export type StayNote = {
   property: string;
   /** The hotel's id in master data (absent on older snapshots): lets the Agent's page offer its photos. */
   propertyId?: number;
+  /** Set when the hotel belongs to another destination than the stay's (the Agent chose it from a search). */
+  hotelDestination?: string;
   roomType: string;
   checkIn: string;
   checkOut: string;

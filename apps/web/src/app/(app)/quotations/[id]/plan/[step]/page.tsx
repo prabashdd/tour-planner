@@ -10,11 +10,12 @@ import {
   listDietaryCategories,
   listMealPlans,
   listNationalities,
+  ratedDestinations,
   restaurantsOpen,
   seasonFor,
 } from "@/modules/masterdata/server";
 import { badgeFor, segmentsOf, STATUS_LABEL, STEPS, stepApplies, stepFromSlug, TRIP_TYPE_LABEL, TRIP_TYPES, tripDates, tripNights, weekday, type StepNumber } from "@/modules/quotation";
-import { activityChoices, stayOptions, transportFacts, type StayOptions } from "@/modules/quotation/server";
+import { activityChoices, otherHotelOptions, stayOptions, transportFacts, type StayOptions } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { loadQuotation, one, parseId } from "../../../_lib/load";
 import { ActivitiesStep } from "../../../_components/activities-step";
@@ -22,7 +23,7 @@ import { DestinationsForm } from "../../../_components/destinations-form";
 import { MealsForm, type MealNight } from "../../../_components/meals-form";
 import { IssueList, StepFrame, Stepper } from "../../../_components/wizard-chrome";
 import { ViewSwitch } from "../../../_components/view-switch";
-import { StayStep } from "../../../_components/stay-step";
+import { StayStep, type OtherHotels } from "../../../_components/stay-step";
 import { TransportStep } from "../../../_components/transport-step";
 import { TripForm } from "../../../_components/trip-form";
 import { saveDestinationsAction, saveMealsAction, saveTripAction } from "../../../actions";
@@ -105,6 +106,18 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
           if (!chosen || changing === seg.position) options.set(seg.position, await stayOptions(actor, id, seg.position));
         }
         const diets = await listDietaryCategories();
+        // the search for a hotel in any destination (a GET form on the page): which stay it is for, the words and the destination asked for
+        const findFor = Number(one(sp.for));
+        const findText = (one(sp.find) ?? "").trim().slice(0, 60);
+        const findArea = Number(one(sp.area)) > 0 ? Number(one(sp.area)) : null;
+        const searching = Number.isInteger(findFor) && segments.some((s) => s.position === findFor) && (findText.length >= 2 || findArea !== null);
+        const others: OtherHotels = {
+          position: Number.isInteger(findFor) ? findFor : -1,
+          text: findText,
+          areaId: findArea,
+          options: searching ? await otherHotelOptions(actor, id, findFor, { text: findText, destinationId: findArea }) : null,
+          areas: await ratedDestinations(),
+        };
         if (!segments.length) {
           return (
             <Alert tone="info">
@@ -119,6 +132,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
             options={options}
             changing={changing}
             dietaryNames={Object.fromEntries(diets.map((d) => [d.id, d.name]))}
+            others={others}
           />
         );
       }

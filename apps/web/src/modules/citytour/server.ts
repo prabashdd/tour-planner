@@ -2,4 +2,5 @@
 export { cityToursAt, getCityTours, listCityToursAdmin, loadChargeRules } from "./catalog";
 export { deleteCityTour, saveCityTour } from "./manage";
 export type { CityTourInput } from "./manage";
+export { draftingAvailable, draftTourTexts } from "./draft-service";
 export * from "./schema";

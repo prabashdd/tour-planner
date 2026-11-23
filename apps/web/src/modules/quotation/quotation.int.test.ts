@@ -32,6 +32,7 @@ import {
   saveTransport,
   saveTrip,
   setTeamPolicy,
+  otherHotelOptions,
   stayOptions,
   activityChoices,
   submitForReview,
@@ -460,10 +461,37 @@ describe("FR-3: accommodation", () => {
     expect(q.priced.lines.some((l) => l.label.includes("Child aged 8"))).toBe(true);
   });
 
-  it("refuses a hotel in the wrong destination", async () => {
+  it("lists the destination's hotels first, and any other hotel with rates can be found and chosen (Step 3)", async () => {
     const id = await completeDraft(agent.user);
-    const e = await fails(chooseStay(agent.user, id, 0, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] }));
-    expect(e.message).toContain("not in this destination");
+    // the stay in Kandy: its own list has only the Kandy hotel; the Sigiriya hotel is found by name or by destination, priced for the same stay
+    expect((await stayOptions(agent.user, id, 0))?.result.suggestions.map((s) => s.name)).toEqual(["Hill Hotel"]);
+    const byName = await otherHotelOptions(agent.user, id, 0, { text: "rock" });
+    expect(byName?.result.suggestions.map((s) => [s.name, s.destination])).toEqual([["Rock Hotel", "Sigiriya"]]);
+    expect(byName?.result.suggestions[0]!.cheapest.totalUsdCents).toBeGreaterThan(0);
+    const sig = (await getDb().select().from(md.destination).where(eq(md.destination.name, "Sigiriya")))[0]!;
+    expect((await otherHotelOptions(agent.user, id, 0, { destinationId: sig.id }))?.result.suggestions.map((s) => s.name)).toEqual(["Rock Hotel"]);
+    // the stay's own destination is not repeated in the search, and a search with nothing to go on finds nothing
+    expect((await otherHotelOptions(agent.user, id, 0, { text: "hill" }))?.result.suggestions).toEqual([]);
+    expect((await otherHotelOptions(agent.user, id, 0, { text: "r" }))?.result.suggestions).toEqual([]);
+    expect((await otherHotelOptions(agent.user, id, 0, {}))?.result.suggestions).toEqual([]);
+
+    // choosing the Sigiriya hotel for the Kandy stay works, and the stay says where the hotel really is
+    await chooseStay(agent.user, id, 0, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.stays[0]).toMatchObject({ destination: "Kandy", property: "Rock Hotel", hotelDestination: "Sigiriya" });
+    expect(q.priced.stays[1]).not.toHaveProperty("hotelDestination"); // a hotel in its own destination says nothing
+    expect(q.priced.lines.some((l) => l.key.startsWith("stay-0-"))).toBe(true);
+  });
+
+  it("only hotels that have rates can be found, and a search is safe against odd input", async () => {
+    const id = await completeDraft(agent.user);
+    const db = getDb();
+    const [kandy] = await db.select().from(md.destination).where(eq(md.destination.name, "Kandy"));
+    await db.insert(md.property).values({ name: "Shell Hotel", destinationId: kandy!.id, rated: false });
+    expect((await otherHotelOptions(agent.user, id, 1, { text: "shell" }))?.result.suggestions).toEqual([]); // no rates, so nothing to price
+    expect((await otherHotelOptions(agent.user, id, 1, { text: "%_\\" }))?.result.suggestions).toEqual([]); // wildcards are not wildcards
+    expect((await otherHotelOptions(agent.user, id, 1, { text: "HILL" }))?.result.suggestions.map((s) => s.name)).toEqual(["Hill Hotel"]); // any letter case, from the other stay
+    expect((await fails(otherHotelOptions(otherAgent.user, id, 0, { text: "rock" }))).code).toBe("not_found"); // somebody else's quotation
   });
 
   it("FR-3.7: extra beds are an add-on within the room's limit", async () => {

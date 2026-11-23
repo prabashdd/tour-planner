@@ -1,5 +1,5 @@
-import { Document, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
-import type { DocumentContext, DocumentSpec, StayInfo } from "./doc-context";
+import { Document, Image, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
+import type { ActivityInfo, DocumentContext, DocumentSpec, StayInfo } from "./doc-context";
 import { Anchor, Band, BRAND, Field, Footer, INK, kit, LINE, longDate, MUTED, SOFT, weekdayDate } from "./pdf-kit";
 
 const KIND = { ADULT: "adult", KID: "child", INFANT: "infant" } as const;
@@ -97,21 +97,32 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
       <Page size="A4" style={kit.page} wrap>
         <Band title="ITINERARY" lines={[ctx.reference]} />
         <View style={kit.body}>
+          {ctx.written?.intro ? <Text style={{ marginBottom: 10 }}>{ctx.written.intro}</Text> : null}
           <Text style={kit.eyebrow}>Day by day</Text>
           {ctx.days.map((d) => {
             const stay = stayOn(ctx, d.date);
+            const story = ctx.written?.days.find((x) => x.dayNumber === d.dayNumber);
             return (
               <View key={d.date} style={{ marginBottom: 14 }} wrap={false}>
                 <View style={{ borderLeftWidth: 4, borderLeftColor: BRAND, paddingLeft: 9, marginBottom: 6 }}>
                   <Text style={[kit.eyebrow, { marginBottom: 1 }]}>
                     Day {d.dayNumber} · {weekdayDate(d.date)}
                   </Text>
-                  <Text style={kit.h2}>{d.title}</Text>
+                  <Text style={kit.h2}>{story?.heading || d.title}</Text>
                 </View>
+                {story?.summary ? <Text style={{ marginBottom: 5 }}>{story.summary}</Text> : null}
                 {d.timeline.map((t, i) => (
-                  <View key={i} style={[kit.row, { marginBottom: 3 }]}>
-                    <Text style={[kit.strong, { width: 38 }]}>{t.time ?? ""}</Text>
-                    <Text style={{ flex: 1 }}>{t.text}</Text>
+                  <View key={i} style={{ marginBottom: 3 }}>
+                    <View style={kit.row}>
+                      <Text style={[kit.strong, { width: 38 }]}>{t.time ?? ""}</Text>
+                      <Text style={{ flex: 1 }}>{t.details?.length ? (t.title ?? t.text) : t.text}</Text>
+                    </View>
+                    {t.details?.map((x, j) => (
+                      <View key={j} style={[kit.row, { marginTop: 2, marginLeft: 38, paddingLeft: 8, borderLeftWidth: 1, borderLeftColor: BRAND }]}>
+                        <Text style={[kit.small, { width: 32 }]}>{x.time ?? ""}</Text>
+                        <Text style={[kit.small, { flex: 1 }]}>{x.text}</Text>
+                      </View>
+                    ))}
                   </View>
                 ))}
                 {d.agentNote ? <Text style={[kit.small, { marginTop: 3 }]}>Note: {d.agentNote}</Text> : null}
@@ -140,6 +151,7 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
               </View>
             );
           })}
+          {ctx.written?.closing ? <Text style={{ marginTop: 4 }}>{ctx.written.closing}</Text> : null}
         </View>
         <Footer company={ctx.company.name} note={ctx.company.footer} />
       </Page>
@@ -158,6 +170,14 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                 {s.roomType} · {longDate(s.checkIn)} to {longDate(s.checkOut)} ({s.nights} night{s.nights === 1 ? "" : "s"}){s.mealPlan ? ` · ${s.mealPlan}` : ""}
               </Text>
               {s.address || s.phone ? <Text style={kit.small}>{[s.address, s.phone].filter(Boolean).join(" · ")}</Text> : null}
+              {s.photos.length ? (
+                <View style={{ flexDirection: "row", gap: 6, marginTop: 4, marginBottom: 3 }}>
+                  {s.photos.map((ph, i) => (
+                    // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute
+                    <Image key={i} src={{ data: ph.data, format: "jpg" }} style={{ width: 150, height: 100, objectFit: "cover" }} />
+                  ))}
+                </View>
+              ) : null}
               <Text style={kit.small}>
                 <Anchor href={s.mapsLink}>Photos and map</Anchor>
                 {s.website ? (
@@ -396,11 +416,124 @@ export function StayVoucherDocument({ ctx, stay }: { ctx: DocumentContext; stay:
   );
 }
 
+export function GuideVoucherDocument({ ctx }: { ctx: DocumentContext }) {
+  const t = ctx.transport;
+  return (
+    <Doc title="Service voucher: guide" ctx={ctx}>
+      <Page size="A4" style={kit.page}>
+        <Band title="SERVICE VOUCHER" lines={["Guide", `${ctx.reference}/G`]} />
+        <View style={kit.body}>
+          <Text style={kit.eyebrow}>Service to provide</Text>
+          <Text style={kit.h1}>{t?.guide ?? "Guide"}</Text>
+          <Text style={{ fontSize: 11, color: MUTED, marginTop: 3, marginBottom: 12 }}>
+            {longDate(ctx.startDate)} to {longDate(ctx.endDate)}
+          </Text>
+          <View style={[kit.row, { gap: 24 }]}>
+            <View style={{ flex: 1 }}>
+              <Field label="Lead guest">{ctx.lead.name}</Field>
+              <Field label="Party">{ctx.party}</Field>
+              <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="Driver and vehicle">{[t?.driverName ? `${t.driverName}${t.driverPhone ? ` (${t.driverPhone})` : ""}` : "To be assigned", t?.vehicleType, t?.registration].filter(Boolean).join(" · ")}</Field>
+              <Field label="Meet on arrival">{[ctx.arrival.flight ? `Flight ${ctx.arrival.flight}` : "", ctx.arrival.time ? `lands ${ctx.arrival.time}` : ""].filter(Boolean).join(", ")}</Field>
+            </View>
+          </View>
+
+          <Text style={[kit.h2, { marginTop: 8, marginBottom: 5 }]}>Day by day</Text>
+          {ctx.days.map((d) => (
+            <View key={d.date} style={{ marginBottom: 6 }} wrap={false}>
+              <Text style={kit.strong}>
+                {weekdayDate(d.date)} · Day {d.dayNumber}: {d.title}
+              </Text>
+              {d.timeline.map((e, i) => (
+                <Text key={`${e.time ?? ""}-${i}`} style={kit.small}>
+                  {e.time ? `${e.time}  ` : ""}
+                  {e.title ?? e.text}
+                </Text>
+              ))}
+            </View>
+          ))}
+          {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
+          <View style={[kit.rule, { marginTop: 16, paddingTop: 7 }]} wrap={false}>
+            <Text style={kit.small}>Questions about this service: {ctx.company.name}{ctx.company.phone ? ` on ${ctx.company.phone}` : ""}. This voucher shows no prices.</Text>
+          </View>
+        </View>
+        <Footer company={ctx.company.name} note={ctx.company.footer} />
+      </Page>
+    </Doc>
+  );
+}
+
+export function ActivityVoucherDocument({ ctx, activity }: { ctx: DocumentContext; activity: ActivityInfo }) {
+  const t = ctx.transport;
+  const kind = activity.kind === "CITY_TOUR" ? "City tour" : activity.kind === "PACKAGE" ? "Combined ticket" : "Visit";
+  return (
+    <Doc title={`Service voucher: ${activity.name}`} ctx={ctx}>
+      <Page size="A4" style={kit.page}>
+        <Band title="SERVICE VOUCHER" lines={[activity.name, `${ctx.reference}/A${activity.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase()}`]} />
+        <View style={kit.body}>
+          <Text style={kit.eyebrow}>Service to provide</Text>
+          <Text style={kit.h1}>{activity.name}</Text>
+          <Text style={{ fontSize: 11, color: MUTED, marginTop: 3, marginBottom: 12 }}>
+            {kind} · {activity.location} · {weekdayDate(activity.date)}
+            {activity.time ? `, planned for ${activity.time}` : ""}
+          </Text>
+          <View style={[kit.row, { gap: 24 }]}>
+            <View style={{ flex: 1 }}>
+              <Field label="Lead guest">{ctx.lead.name}</Field>
+              <Field label="Party">{ctx.party}</Field>
+              <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label="Arriving with">{[t?.driverName ? `${t.driverName}${t.driverPhone ? ` (${t.driverPhone})` : ""}` : "", t?.vehicleType, t?.registration].filter(Boolean).join(" · ") || "Own arrangements"}</Field>
+              <Field label="Day of the trip">{`Day ${activity.dayNumber}`}</Field>
+            </View>
+          </View>
+          <Text style={[kit.small, { marginBottom: 6 }]}>
+            <Anchor href={activity.mapsLink}>Place on Google Maps</Anchor>
+          </Text>
+          {activity.tukTuk ? <Field label="Getting around">A Tuk Tuk transfer at the site is part of this visit.</Field> : null}
+
+          {activity.details.length ? (
+            <>
+              <Text style={[kit.h2, { marginTop: 8, marginBottom: 5 }]}>What the visit includes</Text>
+              {activity.details.map((d, i) => (
+                <View key={`${d.time ?? ""}-${i}`} style={[kit.row, { marginBottom: 2 }]} wrap={false}>
+                  <Text style={{ width: 40 }}>{d.time ?? ""}</Text>
+                  <Text style={{ flex: 1 }}>{d.text}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
+
+          <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Guests</Text>
+          <Text>{ctx.guests.map((g) => `${g.name} (${KIND[g.kind]})`).join(", ")}</Text>
+          {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
+
+          <View style={[kit.rule, { marginTop: 18, paddingTop: 7 }]} wrap={false}>
+            <Text style={kit.small}>
+              Booked through {ctx.company.name}{ctx.company.phone ? ` (${ctx.company.phone})` : ""}. Reference {ctx.reference}. This voucher shows no prices.
+            </Text>
+          </View>
+        </View>
+        <Footer company={ctx.company.name} note={ctx.company.footer} />
+      </Page>
+    </Doc>
+  );
+}
+
 /** One document as PDF bytes. */
 export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext): Promise<Buffer> {
   if (spec.kind === "ITINERARY") return renderToBuffer(<ItineraryDocument ctx={ctx} />);
   if (spec.kind === "RESERVATION_VOUCHER") return renderToBuffer(<ReservationVoucherDocument ctx={ctx} />);
   if (spec.subject === "transport") return renderToBuffer(<TransportVoucherDocument ctx={ctx} />);
+  if (spec.subject === "guide") return renderToBuffer(<GuideVoucherDocument ctx={ctx} />);
+  if (spec.subject.startsWith("activity:")) {
+    const activity = ctx.activities.find((a) => a.id === spec.subject.slice("activity:".length));
+    if (!activity) throw new Error(`No activity for ${spec.subject}`);
+    return renderToBuffer(<ActivityVoucherDocument ctx={ctx} activity={activity} />);
+  }
   const position = Number(spec.subject.replace("stay:", ""));
   const stay = ctx.stays.find((s) => s.position === position);
   if (!stay) throw new Error(`No stay for ${spec.subject}`);

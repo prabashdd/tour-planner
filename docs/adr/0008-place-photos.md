@@ -1,5 +1,7 @@
 # ADR 0008: Photos of a hotel or attraction, from Google, never stored
 
+Amendment (ADR 0019): a place's Google id is now stored, so the lookup runs once per place and only when a button is pressed.
+
 Status: accepted as a prototype (2026-11-21)
 
 ## Context
@@ -35,6 +37,6 @@ later (Phase 6).
 - It costs money per lookup (a Text Search with photos, then one Photo request per picture shown) and needs a billing account
   and an API key; set a quota and an alert. Off until a Places API key is set, in Settings > Google services (stored encrypted, ADR 0010) or, as a fallback, in `GOOGLE_PLACES_API_KEY`. `GOOGLE_PLACES_BASE_URL` exists for tests.
 - Pictures are Google's, so we cannot put them on a printed itinerary or voucher without a licence for that use; Phase 6 should use
-  the hotels' own photos (Head Office uploads) for documents, and Google's only on screen.
+  the hotels' own photos (Head Office uploads) for documents, and Google's only on screen. Done in ADR 0018.
 - A small hotel or a site with an unusual name may match nothing; then there is no button, by design.
 - The wrong place can still match on a shared word; the Agent sees the place's name in the modal title, which is ours, not Google's.

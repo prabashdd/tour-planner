@@ -8,9 +8,9 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusBadge } from "@/components/status-badge";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getPropertyDetail, type ContractDetail } from "@/modules/masterdata/server";
+import { getPropertyDetail, listPropertyPhotos, PHOTOS_PER_HOTEL, type ContractDetail } from "@/modules/masterdata/server";
 import { KeyValue, money, yesNo } from "../../ui";
-import { setContractStatusAction } from "../actions";
+import { addHotelPhotoAction, removeHotelPhotoAction, setContractStatusAction } from "../actions";
 
 export const metadata: Metadata = { title: "Hotel" };
 
@@ -151,6 +151,7 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
   if (!d) notFound();
   const p = d.property;
   const canWrite = hasPermission(actor, PERMISSIONS.MASTERDATA_WRITE);
+  const photos = await listPropertyPhotos(propertyId);
 
   return (
     <>
@@ -188,6 +189,47 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
               ["Inclusions", d.inclusions.map((x) => x.name).join(", ")],
             ]}
           />
+        </Card>
+
+        <Card title={`Photos for the Itinerary (${photos.length})`} description={`Your own photos of the hotel. The first two go on the client's Itinerary PDF. Google's pictures are never saved, so they cannot be used there. Up to ${PHOTOS_PER_HOTEL} photos, JPEG, PNG or WebP, under 4 MB each.`}>
+          {photos.length === 0 ? <p className="text-sm text-muted">No photos yet. The Itinerary links to the hotel on Google Maps instead.</p> : null}
+          {photos.length ? (
+            <ul className="flex flex-wrap gap-4">
+              {photos.map((ph, i) => (
+                <li key={ph.id} className="flex w-44 flex-col gap-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- served by our own route from the database, already resized */}
+                  <img src={`/admin/master-data/hotels/${propertyId}/photo/${ph.id}`} alt={ph.caption || `${p.name}, photo ${i + 1}`} width={176} className="h-32 w-44 rounded-md border border-line object-cover" />
+                  <p className="text-xs text-muted">
+                    {i < 2 ? "On the Itinerary" : "Kept, not on the Itinerary"}
+                    {ph.caption ? ` · ${ph.caption}` : ""}
+                  </p>
+                  {canWrite ? (
+                    <ActionForm action={removeHotelPhotoAction} className="flex">
+                      <input type="hidden" name="propertyId" value={propertyId} />
+                      <input type="hidden" name="photoId" value={ph.id} />
+                      <SubmitButton variant="secondary">Remove</SubmitButton>
+                    </ActionForm>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {canWrite && photos.length < PHOTOS_PER_HOTEL ? (
+            <ActionForm action={addHotelPhotoAction} className="mt-4 flex flex-col gap-3">
+              <input type="hidden" name="propertyId" value={propertyId} />
+              <label className="flex flex-col gap-1 text-sm font-semibold">
+                Photo
+                <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" className="text-sm font-normal" required />
+              </label>
+              <label className="flex max-w-md flex-col gap-1 text-sm font-semibold">
+                Caption (optional)
+                <input name="caption" maxLength={120} className="h-11 rounded-md border border-line-input bg-page px-3 text-sm font-normal" />
+              </label>
+              <div>
+                <SubmitButton>Add photo</SubmitButton>
+              </div>
+            </ActionForm>
+          ) : null}
         </Card>
 
         <Card title={`Rooms (${d.rooms.length})`} description="Rooms come from the Rooms tab of the rate sheet or from Edit hotel.">
