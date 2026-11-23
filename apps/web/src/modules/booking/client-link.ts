@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { consumeRateLimit } from "@/modules/identity/server";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { activePlacesConfig, fetchPlacePhoto, listPropertyPhotos, placePhotos, propertyPhotoImage } from "@/modules/masterdata/server";
 import { getItineraryForClient, type ClientItinerary } from "@/modules/quotation/server";
 import type { WrittenItinerary } from "./itinerary-prompt";
 import { issuedWrittenForQuotation } from "./written-store";
@@ -58,30 +57,7 @@ export async function revokeClientLink(actor: SessionUser, quotationId: number, 
   await audit(getDb(), { actor: actor.id, action: "client_link.revoked", subjectType: "quotation", subjectId: String(quotationId), detail: { linkId } });
 }
 
-/** Photos of a hotel for the client link: Head Office's own when there are any, otherwise Google's, looked up live and never saved (ADR 0008, ADR 0018). */
-export type HotelPhotos = { propertyId: number; source: "OWN" | "GOOGLE"; /** Google asks that the photographer is credited. */ photos: { author: string | null }[] };
-
-export type SharedView = { ok: true; itinerary: ClientItinerary; /** The written itinerary issued for this booking (ADR 0017), shown only once the booking is confirmed. */ written: WrittenItinerary | null; photos: HotelPhotos[] } | { ok: false; reason: "invalid" | "limited" };
-
-const PHOTOS_SHOWN = 3;
-
-/** The photos to show for these hotels. A slow or missing Google just means no photos for that hotel. */
-async function photosFor(propertyIds: readonly number[]): Promise<HotelPhotos[]> {
-  const found = await Promise.all(
-    [...new Set(propertyIds)].map(async (propertyId): Promise<HotelPhotos | null> => {
-      try {
-        const own = await listPropertyPhotos(propertyId);
-        if (own.length) return { propertyId, source: "OWN", photos: own.slice(0, PHOTOS_SHOWN).map(() => ({ author: null })) };
-        const google = await placePhotos("property", propertyId);
-        if (google?.photos.length) return { propertyId, source: "GOOGLE", photos: google.photos.slice(0, PHOTOS_SHOWN).map((p) => ({ author: p.author })) };
-      } catch {
-        // photos are a nicety: never stop the itinerary showing
-      }
-      return null;
-    }),
-  );
-  return found.filter((f): f is HotelPhotos => f !== null);
-}
+export type SharedView = { ok: true; itinerary: ClientItinerary; /** The written itinerary issued for this booking (ADR 0017), shown only once the booking is confirmed. */ written: WrittenItinerary | null } | { ok: false; reason: "invalid" | "limited" };
 
 /**
  * What the client sees at their link. `who` is the caller's address, for a limit on guesses (60 a minute): a token is 192 random bits, so guessing one is
@@ -98,30 +74,6 @@ export async function viewSharedItinerary(token: string, who: string): Promise<S
   if (!itinerary) return { ok: false, reason: "invalid" };
   await db.update(clientLink).set({ views: sql`${clientLink.views} + 1`, lastViewedAt: new Date() }).where(eq(clientLink.id, link.id));
   const confirmed = !["FINALIZED", "CONVERTED"].includes(itinerary.status);
-  const [written, photos] = await Promise.all([confirmed ? issuedWrittenForQuotation(link.quotationId, db) : null, photosFor(itinerary.hotels.flatMap((h) => (h.propertyId ? [h.propertyId] : [])))]);
-  return { ok: true, itinerary, written, photos };
-}
-
-/**
- * One photo of one of the booking's hotels, for the client link: the hotel's own picture, or one passed straight through from Google (never saved).
- * Only a hotel that is on the booking can be asked for, and a switched-off link answers like an unknown one.
- */
-export async function clientHotelPhoto(token: string, who: string, propertyId: number, index: number): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-  if (!(await consumeRateLimit(`client-photo:${who}`, 240, 60))) return null;
-  if (!TOKEN.test(token) || !Number.isInteger(propertyId) || !Number.isInteger(index) || index < 0 || index >= PHOTOS_SHOWN) return null;
-  const [link] = await getDb().select().from(clientLink).where(and(eq(clientLink.token, token), isNull(clientLink.revokedAt))).limit(1);
-  if (!link) return null;
-  const itinerary = await getItineraryForClient(link.quotationId);
-  if (!itinerary?.hotels.some((h) => h.propertyId === propertyId)) return null;
-  const own = await listPropertyPhotos(propertyId);
-  if (own.length) {
-    const photo = own[index];
-    const bytes = photo ? await propertyPhotoImage(propertyId, photo.id, "full") : null;
-    return bytes ? { bytes: new Uint8Array(bytes), contentType: "image/jpeg" } : null;
-  }
-  const [google, config] = await Promise.all([placePhotos("property", propertyId), activePlacesConfig()]);
-  const ref = google?.photos[index];
-  if (!ref || !config) return null;
-  const photo = await fetchPlacePhoto(ref.name, 900, config);
-  return photo ? { bytes: new Uint8Array(photo.bytes), contentType: photo.contentType } : null;
+  const written = confirmed ? await issuedWrittenForQuotation(link.quotationId, db) : null;
+  return { ok: true, itinerary, written };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "masterdata"."destination" ADD COLUMN "google_place_id" text;

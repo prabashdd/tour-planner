@@ -32,7 +32,7 @@ export const PERMISSIONS = {
   BOOKING_OPERATIONS: "booking_operations_access",
   BOOKING_VIEW_TEAM: "booking_view_team_access",
   BOOKING_VIEW_ALL: "booking_view_all_access",
-  /** See photos of a chosen hotel or attraction while planning (looked up on Google, never stored): Agents. */
+  /** See photos of a chosen attraction while planning (looked up on Google, never stored): Agents. */
   PLACE_PHOTOS: "place_photos_view_access",
   // Other modules
   PACKAGES_MANAGE: "packages_manage_access",

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { canSeePlacePhotos } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { getNationality, listMiscCostTypes } from "@/modules/masterdata/server";
+import { getNationality, listDestinations, listMiscCostTypes } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
 import { getBooking, listClientLinks, listDocuments } from "@/modules/booking/server";
@@ -52,6 +53,13 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const { actor, quotation: q } = await loadQuotation(id);
   const { plan, priced } = q;
   const nationality = plan.nationality ? await getNationality(plan.nationality) : null;
+  // Photos of each day's destination and of the planned attractions, for the people who may see them (ADR 0023)
+  const photoLinks = (await canSeePlacePhotos())
+    ? {
+        destinations: Object.fromEntries((await listDestinations()).filter((d) => plan.destinations.some((x) => x.destinationId === d.id)).map((d) => [d.name, d.id])),
+        activities: Object.fromEntries(plan.activities.flatMap((a) => (a.attractionId ? [[a.id, a.attractionId] as const] : []))),
+      }
+    : undefined;
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
@@ -186,13 +194,13 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         {priced.stays.length ? (
           <section className="flex flex-col gap-3">
             <h2 className="text-lg font-extrabold">Hotels, terms and child rules</h2>
-            <StayNotes priced={priced} photos />
+            <StayNotes priced={priced} websites />
           </section>
         ) : null}
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-extrabold">Itinerary</h2>
-          <ItineraryView days={q.itinerary} details={["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status)} />
+          <ItineraryView days={q.itinerary} details={["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status)} photoLinks={photoLinks} />
         </section>
 
         <Card title="History">

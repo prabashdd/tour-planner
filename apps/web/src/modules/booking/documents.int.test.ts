@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { makeUser, resetDatabase } from "@/test/db";
@@ -122,24 +121,6 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
       expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
       expect(pdf.length).toBeGreaterThan(2500);
     }
-  });
-
-  it("a hotel's own photos go on the Itinerary and nowhere else", async () => {
-    const id = await confirmed();
-    const q = await getQuotation(agent.user, id);
-    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
-    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
-    const before = await gatherContext(getDb(), res!.id, source, new Date());
-    expect(before.stays[0]!.photos).toEqual([]);
-    const png = await sharp({ create: { width: 1200, height: 800, channels: 3, background: "#aa3366" } }).png().toBuffer();
-    for (let i = 0; i < 3; i++) await md.addPropertyPhoto(manager.id, w.rooms["Hill Hotel"]!.propertyId, png, `View ${i + 1}`);
-    const after = await gatherContext(getDb(), res!.id, source, new Date());
-    expect(after.stays[0]!.photos.map((p) => p.caption)).toEqual(["View 1", "View 2"]); // the first two
-    expect(after.stays[1]!.photos).toEqual([]);
-    const itinerarySpec = documentSpecs(after).find((s) => s.kind === "ITINERARY")!;
-    const [plain, withPhotos] = [await renderDocument(itinerarySpec, before), await renderDocument(itinerarySpec, after)];
-    expect(withPhotos.length).toBeGreaterThan(plain.length);
-    expect(withPhotos.subarray(0, 5).toString()).toBe("%PDF-");
   });
 
   it("no price, cost or margin gets into what a document is built from", async () => {

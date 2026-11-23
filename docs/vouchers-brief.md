@@ -8,7 +8,7 @@ With a confirmed quotation the Agent gets three documents, each a branded PDF:
 
 | Document | For | Contains | Prices |
 |---|---|---|---|
-| **Itinerary** | the client | the day-by-day plan: dates, places, hotels, meals, transport, guide, activities. Hotel and attraction photos may join it (see ADR 0008) | none |
+| **Itinerary** | the client | the day-by-day plan: dates, places, hotels, meals, transport, guide, activities. Hotels and attractions are linked to Google Maps; there are no photos (ADR 0013, 0022) | none |
 | **Reservation Voucher** | the client, the driver and the hotels (FRS FR-12.1) | what each of them has to follow: the day-by-day plan, hotel by hotel with room, guests, meal plan, check-in and check-out, the confirmation reference | none |
 | **Service Voucher** | the suppliers of a service (driver, guide, activity, transfer) | one voucher per service: who, when, where to meet, what is included, pick-up and drop-off, vehicle and guide details | none |
 

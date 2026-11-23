@@ -162,6 +162,20 @@
       "when": 1795410491957,
       "tag": "0022_drop_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795413827745,
+      "tag": "0023_drop_hotel_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795414536263,
+      "tag": "0024_destination_place_id",
+      "breakpoints": true
     }
   ]
 }

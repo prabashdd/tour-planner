@@ -1,6 +1,6 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { attractionPlaces, documentPhotos, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
+import { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
 import type { PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
@@ -20,13 +20,12 @@ const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [written, guestRows, fleet, drivers, hotels, photos, attractions, name, address, phone, email, website, footer] = await Promise.all([
+  const [written, guestRows, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer] = await Promise.all([
     issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     fleetForBooking(db),
     driversForBooking(db),
     hotelContacts(source.plan.stays.map((s) => s.propertyId), db),
-    documentPhotos(source.plan.stays.map((s) => s.propertyId), 2, db),
     attractionPlaces(source.plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : [])), db),
     getSetting("company.name", db),
     getSetting("company.address", db),
@@ -50,7 +49,6 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     driver: driver ? { name: driver.name, phone: driver.phone } : null,
     hotels,
     attractions,
-    photos,
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
     written,
   });

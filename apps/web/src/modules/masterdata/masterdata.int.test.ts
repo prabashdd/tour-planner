@@ -20,6 +20,7 @@ import {
   vehicleFor,
   vehicleRatePerKm,
 } from "./server";
+import { hotelWebsiteLink } from "./booking-facts";
 import * as t from "./schema";
 
 const ACTOR = "11111111-1111-1111-1111-111111111111";
@@ -202,6 +203,15 @@ describe("vehicles and distances", () => {
 });
 
 describe("hotels", () => {
+  it("gives the hotel's website as an absolute link for the Agent's button, or nothing", async () => {
+    expect(await hotelWebsiteLink(w.hotel.id)).toBeNull(); // none on file
+    await w.db.update(t.property).set({ website: " www.hill.example " }).where(eq(t.property.id, w.hotel.id));
+    expect(await hotelWebsiteLink(w.hotel.id)).toBe("https://www.hill.example/");
+    await w.db.update(t.property).set({ website: "javascript:alert(1)" }).where(eq(t.property.id, w.hotel.id));
+    expect(await hotelWebsiteLink(w.hotel.id)).toBeNull(); // only web links
+    expect(await hotelWebsiteLink(999999)).toBeNull();
+  });
+
   const stay = { checkIn: "2027-01-10", nights: 3, mealPlan: "BB", adults: 2 };
 
   it("uses the general periods, and reports the tax flags", async () => {

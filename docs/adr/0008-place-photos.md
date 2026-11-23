@@ -1,5 +1,7 @@
 # ADR 0008: Photos of a hotel or attraction, from Google, never stored
 
+Amendment (ADR 0022): hotels no longer have photos at all; this ADR now applies to attractions only.
+
 Amendment (ADR 0019): a place's Google id is now stored, so the lookup runs once per place and only when a button is pressed.
 
 Status: accepted as a prototype (2026-11-21)

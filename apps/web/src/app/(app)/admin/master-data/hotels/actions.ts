@@ -5,8 +5,6 @@ import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
 import {
-  addPropertyPhoto,
-  removePropertyPhoto,
   saveChildRules,
   saveDietary,
   saveInclusions,
@@ -154,36 +152,4 @@ export async function saveInclusionsAction(_previous: FormState, formData: FormD
   }
   revalidatePath(hotelPath(propertyId));
   redirect(`${hotelPath(propertyId)}?saved=1`);
-}
-
-// ---- photos of a hotel, kept for the Itinerary PDF (ADR 0018)
-
-/** Add a photo of a hotel. The browser sends the picture; it is checked, resized and kept as a JPEG. */
-export async function addHotelPhotoAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
-  const propertyId = idOrNull(formData, "propertyId");
-  const file = formData.get("photo");
-  if (propertyId === null) return { ok: false, message: "That request was not understood." };
-  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose a picture to add.", fieldErrors: { photo: "Choose a picture" } };
-  try {
-    await addPropertyPhoto(actor.id, propertyId, new Uint8Array(await file.arrayBuffer()), str(formData, "caption"));
-  } catch (error) {
-    return errorState(error, formData);
-  }
-  revalidatePath(`/admin/master-data/hotels/${propertyId}`);
-  return { ok: true, message: "Photo added." };
-}
-
-export async function removeHotelPhotoAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
-  const propertyId = idOrNull(formData, "propertyId");
-  const photoId = intOrNull(formData, "photoId");
-  if (propertyId === null || photoId === null || Number.isNaN(photoId)) return { ok: false, message: "That request was not understood." };
-  try {
-    await removePropertyPhoto(actor.id, propertyId, photoId);
-  } catch (error) {
-    return errorState(error, formData);
-  }
-  revalidatePath(`/admin/master-data/hotels/${propertyId}`);
-  return { ok: true, message: "Photo removed." };
 }

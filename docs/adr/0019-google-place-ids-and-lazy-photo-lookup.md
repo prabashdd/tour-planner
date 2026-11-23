@@ -1,6 +1,6 @@
 # ADR 0019: Keep Google's place id; ask Google for photos only when someone looks
 
-Status: accepted (2026-11-22). The first cost sheet (docs/Serene-Travels-Full-Cost-Breakdown.xlsx) showed that the Agents' Photos buttons made up most of the running cost.
+Status: accepted (2026-11-22). **Amended 2026-11-23 by ADR 0022: hotels no longer have photos, so the stored place id and the lookup apply to attractions only.** The first cost sheet (docs/Serene-Travels-Full-Cost-Breakdown.xlsx) showed that the Agents' Photos buttons made up most of the running cost.
 
 ## Context
 

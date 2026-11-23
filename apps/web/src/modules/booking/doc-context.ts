@@ -30,8 +30,6 @@ export type StayInfo = {
   checkInTime: string | null;
   checkOutTime: string | null;
   mapsLink: string;
-  /** Head Office's own photos of the hotel (ADR 0018), JPEG bytes, in order; empty when none were uploaded. */
-  photos: { data: Buffer; caption: string }[];
 };
 
 /** One planned activity of the trip: what a supplier of it needs to know (Phase 6). */
@@ -88,8 +86,6 @@ export type RawInputs = {
   driver: { name: string; phone: string | null } | null;
   hotels: ReadonlyMap<number, { address: string | null; phone: string | null; website: string | null; checkInTime: string | null; checkOutTime: string | null }>;
   attractions: ReadonlyMap<number, { name: string; destination: string }>;
-  /** Head Office's photos by hotel id (ADR 0018). */
-  photos?: ReadonlyMap<number, { data: Buffer; caption: string }[]>;
   confirmedOn: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
   written: WrittenItinerary | null;
@@ -135,7 +131,6 @@ export function buildContext(raw: RawInputs): DocumentContext {
       checkInTime: hotel?.checkInTime ?? null,
       checkOutTime: hotel?.checkOutTime ?? null,
       mapsLink: mapsLink(s.property, s.destination),
-      photos: (planned ? raw.photos?.get(planned.propertyId) : undefined) ?? [],
     };
   });
 

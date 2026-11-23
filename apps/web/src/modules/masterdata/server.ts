@@ -6,8 +6,6 @@ export { activeRoutesConfig, liveDistance } from "./live-distance";
 export type { LiveDistance } from "./live-distance";
 export { activePlacesConfig, fetchPlacePhoto, placePhotos } from "./photos";
 export type { PhotoKind, PlacePhoto, PlacePhotos } from "./photos";
-export { addPropertyPhoto, documentPhotos, listPropertyPhotos, PHOTO_MAX_BYTES, PHOTOS_PER_HOTEL, propertyPhotoImage, removePropertyPhoto } from "./property-photos";
-export type { PhotoView } from "./property-photos";
 export { seedDemoData } from "./demo";
 export type { DemoReport } from "./demo";
 export { findRate, setRate, demoHidden } from "./rates";
@@ -88,7 +86,7 @@ export { getDemoInventory } from "./demo-inventory";
 export type { DemoAttraction, DemoInventory, DemoItem } from "./demo-inventory";
 export { activityDirectory, destinationDirectory, guideDirectory, hotelDirectory, publishedInfoArticles, transportDirectory } from "./info-directory";
 export type { ActivityEntry, DestinationEntry, GuideEntry, HotelEntry, InfoArticleView, VehicleTypeEntry } from "./info-directory";
-export { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts, roomUnits, vehicleTypeByName } from "./booking-facts";
+export { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts, hotelWebsiteLink, roomUnits, vehicleTypeByName } from "./booking-facts";
 export type { DriverCandidate, FleetCandidate, HotelContact, PlaceName, RoomUnitInfo } from "./booking-facts";
 export { classifyDestination } from "./destination-rules";
 export {

@@ -5,6 +5,7 @@ import { EMPTY_FORM, type FormState } from "@/lib/form-state";
 import { FormMessage } from "@/components/ui/form-message";
 import { SelectField } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
+import { PlacePhotos } from "@/components/place-photos";
 import { StepButtons } from "./step-buttons";
 
 type Row = { destinationId: string; nights: string };
@@ -20,6 +21,7 @@ export function DestinationsForm({
   tripNights,
   needsPoints,
   tripType,
+  photos = false,
 }: {
   action: (previous: FormState, formData: FormData) => Promise<FormState>;
   quotationId: number;
@@ -30,6 +32,8 @@ export function DestinationsForm({
   tripNights: number | null;
   needsPoints: boolean;
   tripType: string;
+  /** Show the Photos button beside a chosen destination (Agents, when Google photos are set up; ADR 0023). */
+  photos?: boolean;
 }) {
   const [state, formAction] = useActionState(action, EMPTY_FORM);
   const errors = state.fieldErrors ?? {};
@@ -67,21 +71,37 @@ export function DestinationsForm({
               key={i}
               className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"
             >
-              <SelectField
-                label={`Destination ${i + 1}`}
-                name="destinationId"
-                value={row.destinationId}
-                onChange={(e) =>
-                  setRows((r) =>
-                    r.map((x, j) =>
-                      j === i ? { ...x, destinationId: e.target.value } : x,
-                    ),
-                  )
-                }
-              >
-                <option value="">Choose…</option>
-                {options}
-              </SelectField>
+              <div className="flex flex-col gap-2">
+                <SelectField
+                  label={`Destination ${i + 1}`}
+                  name="destinationId"
+                  value={row.destinationId}
+                  onChange={(e) =>
+                    setRows((r) =>
+                      r.map((x, j) =>
+                        j === i ? { ...x, destinationId: e.target.value } : x,
+                      ),
+                    )
+                  }
+                >
+                  <option value="">Choose…</option>
+                  {options}
+                </SelectField>
+                {photos && row.destinationId ? (
+                  <div>
+                    <PlacePhotos
+                      key={row.destinationId}
+                      kind="destination"
+                      id={Number(row.destinationId)}
+                      name={
+                        destinations.find(
+                          (d) => String(d.id) === row.destinationId,
+                        )?.name ?? "Destination"
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor={`nights-${i}`}

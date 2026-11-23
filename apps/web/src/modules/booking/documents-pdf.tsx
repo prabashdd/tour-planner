@@ -1,4 +1,4 @@
-import { Document, Image, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
+import { Document, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
 import type { ActivityInfo, DocumentContext, DocumentSpec, StayInfo } from "./doc-context";
 import { Anchor, Band, BRAND, Field, Footer, INK, kit, LINE, longDate, MUTED, SOFT, weekdayDate } from "./pdf-kit";
 
@@ -138,7 +138,7 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                       <Text style={kit.strong}>Tonight: {stay.property}</Text>, {stay.destination} · {stay.roomType}
                     </Text>
                     <Text style={kit.small}>
-                      Check-in {stay.checkInTime ?? "in the afternoon"} · check-out {stay.checkOutTime ?? "by noon"} on {weekdayDate(stay.checkOut)} · <Anchor href={stay.mapsLink}>Photos and map</Anchor>
+                      Check-in {stay.checkInTime ?? "in the afternoon"} · check-out {stay.checkOutTime ?? "by noon"} on {weekdayDate(stay.checkOut)} · <Anchor href={stay.mapsLink}>Map</Anchor>
                       {stay.website ? (
                         <Text>
                           {" · "}
@@ -170,16 +170,8 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                 {s.roomType} · {longDate(s.checkIn)} to {longDate(s.checkOut)} ({s.nights} night{s.nights === 1 ? "" : "s"}){s.mealPlan ? ` · ${s.mealPlan}` : ""}
               </Text>
               {s.address || s.phone ? <Text style={kit.small}>{[s.address, s.phone].filter(Boolean).join(" · ")}</Text> : null}
-              {s.photos.length ? (
-                <View style={{ flexDirection: "row", gap: 6, marginTop: 4, marginBottom: 3 }}>
-                  {s.photos.map((ph, i) => (
-                    // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute
-                    <Image key={i} src={{ data: ph.data, format: "jpg" }} style={{ width: 150, height: 100, objectFit: "cover" }} />
-                  ))}
-                </View>
-              ) : null}
               <Text style={kit.small}>
-                <Anchor href={s.mapsLink}>Photos and map</Anchor>
+                <Anchor href={s.mapsLink}>Map</Anchor>
                 {s.website ? (
                   <Text>
                     {" · "}

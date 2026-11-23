@@ -51,7 +51,7 @@ TABS = {
          ("Note", 30), ("Checked", 9), ("Comment", 30)],
         ["# Example: Riff Hikkaduwa Design Hotel", "1 Nov - 22 Dec 2026", "Deluxe Ocean View", "BB", "DBL", 180, "", "", ""],
         "One row per rate, per night, in the hotel's currency. Meal plan: RO (room only), BB (bed and breakfast), HB (half board), FB (full board), AI (all inclusive) or UAI (ultra all inclusive); EP, CP, MAP and AP are read as RO, BB, HB and FB. Leave blank for UNIT rooms. "
-        "Occupancy: SGL, DBL or TPL (UNIT for whole-unit rooms). Change an amount and the old rate is closed and the new one opened; "
+        "Occupancy: SGL, DBL or TPL. Change an amount and the old rate is closed and the new one opened; "
         "a row you delete is only flagged for Head Office, never ended automatically.",
     ),
     "Supplements": (
@@ -85,7 +85,7 @@ ENUMS = {
     ("Rooms", "Pricing unit"): "ROOM,UNIT",
     ("Rooms", "Category"): "Standard,Superior,Deluxe,Suite,Villa,Family room,Chalet,Cottage,Cabana,Tent,Bungalow,Studio",
     ("Rates", "Meal plan"): "RO,BB,HB,FB,AI,UAI",
-    ("Rates", "Occupancy"): "SGL,DBL,TPL,UNIT",
+    ("Rates", "Occupancy"): "SGL,DBL,TPL",
     ("Supplements", "Kind"): "EXTRA_BED,BABY_COT,BREAKFAST,LUNCH,DINNER,GALA_DINNER,OTHER",
     ("Supplements", "Unit"): "PER_NIGHT,PER_PERSON,PER_STAY",
     ("Supplements", "Compulsory"): "yes,no",
@@ -151,7 +151,7 @@ def main() -> None:
             letter = ws.cell(row=1, column=names.index(col_name) + 1).column_letter
             dv = DataValidation(type="list", formula1=f'"{options}"', allow_blank=True, showErrorMessage=True, errorTitle="Pick from the list", error="Choose one of the values in the drop-down list.")
             ws.add_data_validation(dv)
-            dv.add(f"{letter}3:{letter}2000")
+            dv.add(f"{letter}2:{letter}5000")  # from row 2, so the first row after the header has the list too
 
     notes = wb.create_sheet("Notes")
     notes["A1"] = "Anything typed here is ignored by the system."

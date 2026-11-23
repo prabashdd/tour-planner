@@ -1,6 +1,6 @@
 # ADR 0018: Activity and guide vouchers, hotel photos of our own, a QR code for the client link
 
-Status: accepted (2026-11-22). The rest of Phase 6: the items ADR 0013 left out ("not built") that do not wait for the business's own samples.
+Status: accepted (2026-11-22). **Amended 2026-11-23 by ADR 0022: the hotel photos (Head Office's own uploads, and Google's on the client link) were removed; the activity and guide vouchers and the QR code stand.** The rest of Phase 6: the items ADR 0013 left out ("not built") that do not wait for the business's own samples.
 
 ## Decision
 

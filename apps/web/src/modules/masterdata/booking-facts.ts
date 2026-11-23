@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import * as t from "./schema";
+import { websiteLink } from "./website";
 
 /**
  * What the booking module needs to know about rooms, vehicles and drivers when it re-checks availability at conversion (FR-11.2).
@@ -76,6 +77,12 @@ export async function hotelContacts(propertyIds: readonly number[], db: DbOrTx =
     .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
     .where(inArray(t.property.id, ids));
   return new Map(rows.map(({ p, destination }) => [p.id, { id: p.id, name: p.name, destination, address: p.address, phone: p.phone, website: p.website, checkInTime: p.checkInTime, checkOutTime: p.checkOutTime }]));
+}
+
+/** A hotel's website as an absolute link, or null when it has none (the Agent's "Hotel website" button). */
+export async function hotelWebsiteLink(propertyId: number, db: DbOrTx = getDb()): Promise<string | null> {
+  const [row] = await db.select({ website: t.property.website }).from(t.property).where(eq(t.property.id, propertyId)).limit(1);
+  return websiteLink(row?.website);
 }
 
 export type PlaceName = { id: number; name: string; destination: string };

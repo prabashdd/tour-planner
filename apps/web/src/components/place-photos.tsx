@@ -10,10 +10,10 @@ const imageUrl = (name: string, width: number) => `/place-photos/image?name=${en
 const ICON = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
 /**
- * A "Photos" button for a chosen hotel or attraction. Google is asked only when the button is pressed (each look costs money), and the gallery opens in a modal
+ * A "Photos" button for a chosen destination or attraction. Google is asked only when the button is pressed (each look costs money), and the gallery opens in a modal
  * when there are photos; with none, the button says so. Nothing is saved. The server decides who may see it (Agents).
  */
-export function PlacePhotos({ kind, id, name }: { kind: "property" | "attraction"; id: number; name: string }) {
+export function PlacePhotos({ kind, id, name }: { kind: "destination" | "attraction"; id: number; name: string }) {
   const [found, setFound] = useState<Found>({ status: "idle" });
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);

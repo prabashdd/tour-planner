@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { PlacePhotosButton } from "@/components/place-photos-button";
+import { HotelWebsiteButton } from "@/components/hotel-website-button";
+import { PlacePhotos } from "@/components/place-photos";
 import { formatUsd } from "@/modules/shared";
 import { SECTION_LABEL, type ItineraryDay, type PricedQuotation, type Section } from "@/modules/quotation";
 
@@ -98,7 +99,7 @@ function Total({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** `details`: show each city tour's mini itinerary (ADR 0016) in place of its list of stops. Only for a confirmed quotation. */
-export function ItineraryView({ days, details = false, written }: { days: ItineraryDay[]; details?: boolean; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
+export function ItineraryView({ days, details = false, written, photoLinks }: { days: ItineraryDay[]; details?: boolean; /** The Agent's page only (ADR 0023): which destination (by name) and which planned activity (by id) can show Google photos, by their ids in master data. */ photoLinks?: { destinations: Record<string, number>; activities: Record<string, number> }; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
   if (!days.length) return <p className="text-sm text-muted">The itinerary appears once the dates and destinations are set.</p>;
   return (
     <ol className="flex flex-col gap-4">
@@ -108,7 +109,10 @@ export function ItineraryView({ days, details = false, written }: { days: Itiner
             <h3 className="text-base font-bold">
               Day {d.dayNumber}: {written?.days.find((x) => x.dayNumber === d.dayNumber)?.heading || d.title}
             </h3>
-            <span className="text-xs font-semibold text-muted">{weekdayDate(d.date)}</span>
+            <span className="flex flex-wrap items-center gap-3">
+              {photoLinks?.destinations[d.location] ? <PlacePhotos key={`destination-${photoLinks.destinations[d.location]}`} kind="destination" id={photoLinks.destinations[d.location]!} name={d.location} /> : null}
+              <span className="text-xs font-semibold text-muted">{weekdayDate(d.date)}</span>
+            </span>
           </div>
           {written?.days.find((x) => x.dayNumber === d.dayNumber)?.summary ? <p className="mt-2 text-sm leading-6 text-ink-2">{written.days.find((x) => x.dayNumber === d.dayNumber)!.summary}</p> : null}
           <ul className="mt-3 flex flex-col gap-1.5 text-sm">
@@ -118,6 +122,11 @@ export function ItineraryView({ days, details = false, written }: { days: Itiner
                 <span>
                   {details && t.details?.length ? (t.title ?? t.text) : t.text}
                   {t.flag === "late" ? <span className="ml-2 text-xs font-bold text-brand-ink">may not fit</span> : null}
+                  {t.activity && photoLinks?.activities[t.activity.id] ? (
+                    <span className="ml-3 inline-block align-middle">
+                      <PlacePhotos key={`attraction-${photoLinks.activities[t.activity.id]}`} kind="attraction" id={photoLinks.activities[t.activity.id]!} name={t.activity.name} />
+                    </span>
+                  ) : null}
                   {details && t.details?.length ? (
                     <ul className="mt-1.5 flex flex-col gap-1 border-l-2 border-line pl-3 text-ink-2">
                       {t.details.map((x, j) => (
@@ -178,7 +187,7 @@ export function ItineraryView({ days, details = false, written }: { days: Itiner
 const flag = (v: boolean | null) => (v === null ? "not stated" : v ? "included" : "not included");
 
 /** Hotel terms the client should see: tax and service charge, the child rule applied and why, dietary notes, cancellation (FR-3.6). */
-export function StayNotes({ priced, photos = false }: { priced: PricedQuotation; /** Offer a hotel's photos (the Agent's page, not the printed copy). */ photos?: boolean }) {
+export function StayNotes({ priced, websites = false }: { priced: PricedQuotation; /** Offer a link to each hotel's own website (the Agent's page, not the printed copy). */ websites?: boolean }) {
   if (!priced.stays.length) return null;
   return (
     <div className="flex flex-col gap-4">
@@ -186,9 +195,9 @@ export function StayNotes({ priced, photos = false }: { priced: PricedQuotation;
         <div key={s.position} className="rounded-lg border border-line bg-surface p-4 text-sm print:break-inside-avoid">
           <h3 className="font-bold">
             {s.property} <span className="font-normal text-muted">({s.destination}, {s.roomType})</span>
-            {photos && s.propertyId ? (
+            {websites && s.propertyId ? (
               <span className="ml-3 inline-block align-middle">
-                <PlacePhotosButton kind="property" id={s.propertyId} name={s.property} />
+                <HotelWebsiteButton propertyId={s.propertyId} />
               </span>
             ) : null}
           </h3>

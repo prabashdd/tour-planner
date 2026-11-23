@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { canSeePlacePhotos } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import {
@@ -92,6 +93,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
               tripNights={tripNights(plan)}
               needsPoints={plan.tripType !== "ACCOMMODATION_ONLY"}
               tripType={plan.tripType}
+              photos={await canSeePlacePhotos()}
             />
           </Card>
         );

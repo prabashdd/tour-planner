@@ -1,5 +1,6 @@
 /**
- * Photos of a hotel or an attraction, looked up on Google Places (Places API, new) while an Agent plans a tour.
+ * Photos of a destination or an attraction, looked up on Google Places (Places API, new) while an Agent plans a tour (hotels have no photos: the Agent's
+ * button opens the hotel's own website instead, ADR 0022; destinations were added by ADR 0023).
  *
  * Google's content is never stored: the picture bytes are fetched one by one while someone looks (see the image routes). Google's terms allow keeping a
  * place's id, so that is kept (ADR 0019): the place is found by name once, and from then on its photos are listed with its id, which Google bills at no
@@ -11,9 +12,9 @@
 import { eq } from "drizzle-orm";
 import { getSecret, getSetting } from "@/modules/settings/server";
 import { getDb } from "@/modules/shared/server";
-import { attraction, destination, property } from "./schema";
+import { attraction, destination } from "./schema";
 
-export type PhotoKind = "property" | "attraction";
+export type PhotoKind = "destination" | "attraction";
 
 export type PlacePhoto = {
   /** Google's reference to the picture ("places/<id>/photos/<id>"): handed back to the image route to fetch it. */
@@ -76,7 +77,7 @@ export async function findPlaceId(asked: { name: string; area: string }, config:
   const response = await fetchImpl(`${config.baseUrl}/v1/places:searchText`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Goog-Api-Key": config.apiKey, "X-Goog-FieldMask": "places.id,places.displayName" },
-    body: JSON.stringify({ textQuery: `${asked.name}, ${asked.area}, Sri Lanka`, maxResultCount: 1, regionCode: "LK" }),
+    body: JSON.stringify({ textQuery: [asked.name, asked.area, "Sri Lanka"].filter((p) => p.trim() !== "").join(", "), maxResultCount: 1, regionCode: "LK" }),
     signal: AbortSignal.timeout(8000),
     cache: "no-store",
   });
@@ -117,15 +118,15 @@ export async function fetchPlacePhoto(name: string, widthPx: number, config: Pla
   return { bytes: await response.arrayBuffer(), contentType };
 }
 
-// ---- what to ask for, by the hotel's or attraction's id --------------------------------------------------------------
+// ---- what to ask for, by the destination's or attraction's id --------------------------------------------------------------
 
 type Subject = { name: string; area: string; placeId: string | null };
 
 async function subject(kind: PhotoKind, id: number): Promise<Subject | null> {
   const db = getDb();
-  if (kind === "property") {
-    const [row] = await db.select({ name: property.name, area: destination.name, placeId: property.googlePlaceId }).from(property).innerJoin(destination, eq(destination.id, property.destinationId)).where(eq(property.id, id)).limit(1);
-    return row ?? null;
+  if (kind === "destination") {
+    const [row] = await db.select({ name: destination.name, placeId: destination.googlePlaceId }).from(destination).where(eq(destination.id, id)).limit(1);
+    return row ? { name: row.name, area: "", placeId: row.placeId } : null; // a destination is the area itself
   }
   const [row] = await db.select({ name: attraction.name, area: destination.name, placeId: attraction.googlePlaceId }).from(attraction).innerJoin(destination, eq(destination.id, attraction.destinationId)).where(eq(attraction.id, id)).limit(1);
   return row ?? null;
@@ -134,7 +135,7 @@ async function subject(kind: PhotoKind, id: number): Promise<Subject | null> {
 /** Keep (or clear) the Google id of a place. It is the one piece of Google's data we are allowed to store. */
 async function rememberPlaceId(kind: PhotoKind, id: number, placeId: string | null): Promise<void> {
   const db = getDb();
-  if (kind === "property") await db.update(property).set({ googlePlaceId: placeId }).where(eq(property.id, id));
+  if (kind === "destination") await db.update(destination).set({ googlePlaceId: placeId }).where(eq(destination.id, id));
   else await db.update(attraction).set({ googlePlaceId: placeId }).where(eq(attraction.id, id));
 }
 
@@ -142,7 +143,7 @@ const REMEMBER_MS = 30 * 60 * 1000;
 const remembered = new Map<string, { at: number; value: PlacePhotos | null }>();
 
 /**
- * Photos for a hotel or attraction, or null (not set up, not found, nothing that matches). With the place's id on file the list of photos is a free request;
+ * Photos for a destination or an attraction, or null (not set up, not found, nothing that matches). With the place's id on file the list of photos is a free request;
  * without it the place is found by name first (once) and its id is kept. An id that Google no longer knows is dropped and the place is found again.
  */
 export async function placePhotos(kind: PhotoKind, id: number, env: Env = process.env, fetchImpl: Fetch = fetch): Promise<PlacePhotos | null> {
