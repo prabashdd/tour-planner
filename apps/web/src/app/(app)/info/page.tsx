@@ -35,9 +35,11 @@ const prettyType = (type: string) => type.toLowerCase().replace(/_/g, " ").repla
 
 /** FR-16.1: reference information for Agents: articles Head Office publishes, and directories of destinations, hotels, activities, transport and guides. */
 export default async function InfoPage({ searchParams }: PageProps<"/info">) {
-  await requirePagePermission(PERMISSIONS.INFO_VIEW);
+  const actor = await requirePagePermission(PERMISSIONS.INFO_VIEW);
+  // The guides directory is for Managers and Head Office: an Agent does not see the tab, and the address falls back to Articles.
+  const tabs = TABS.filter((x) => x.id !== "guides" || actor.role !== "AGENT");
   const sp = await searchParams;
-  const tab: Tab = TABS.some((x) => x.id === one(sp.tab)) ? (one(sp.tab) as Tab) : "articles";
+  const tab: Tab = tabs.some((x) => x.id === one(sp.tab)) ? (one(sp.tab) as Tab) : "articles";
   const q = one(sp.q);
   const destination = Number(one(sp.destination)) || undefined;
   const category = INFO_CATEGORIES.find((c) => c === one(sp.category));
@@ -46,9 +48,9 @@ export default async function InfoPage({ searchParams }: PageProps<"/info">) {
 
   return (
     <>
-      <PageHeader title="Info" description="Reference information for planning: destinations, hotels, activities, transport, guides, travel tips, visa and weather." />
+      <PageHeader title="Info" description={`Reference information for planning: destinations, hotels, activities, transport, ${actor.role === "AGENT" ? "" : "guides, "}travel tips, visa and weather.`} />
       <nav aria-label="Info sections" className="mb-4 flex flex-wrap gap-2">
-        {TABS.map((x) => (
+        {tabs.map((x) => (
           <Link
             key={x.id}
             href={`/info?tab=${x.id}`}
