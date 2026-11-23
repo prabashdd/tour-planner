@@ -185,6 +185,11 @@ export async function removeMiscCost(actor: SessionUser, quotationId: number, co
 
 export type TransportCostInput = { kind: (typeof TRANSPORT_COST_KINDS)[number]; label: string; amountCents: number };
 
+/** A quotation priced on the costing sheet takes the sheet's figures as they are: driver costs and a day's extra distance would be stored and never priced. */
+function refuseOnSheet(row: Row) {
+  if (row.pricingBasis === "SHEET") throw new DomainError("sheet_priced", "The costing sheet prices this quotation, so its own costs stand. Change them in the sheet, or add the distance under Extra distance.");
+}
+
 let counter = 0;
 const newCostId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -197,6 +202,7 @@ export async function addTransportCost(actor: SessionUser, quotationId: number, 
     const row = await load(tx, actor, quotationId);
     const plan = planSchema.parse(row.plan);
     if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport (FR-5.1).");
+    refuseOnSheet(row);
     const label = input.label.trim().slice(0, 80);
     const next: Plan = { ...plan, transport: { ...plan.transport, costs: [...plan.transport.costs, { id: newCostId(), kind: input.kind, label, amountCents: input.amountCents }] } };
     await recordEvent(tx, quotationId, actor.id, "TRANSPORT_COST_ADDED", label || input.kind, { kind: input.kind, amountCents: input.amountCents });
@@ -225,6 +231,7 @@ export async function setDayExtraKm(actor: SessionUser, quotationId: number, ent
     const row = await load(tx, actor, quotationId);
     const plan = planSchema.parse(row.plan);
     if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport (FR-5.1).");
+    refuseOnSheet(row);
     const days = new Set(tripDates(plan));
     const extraKm = entries.filter((e) => e.km > 0 && days.has(e.date)).map((e) => ({ date: e.date, km: Math.round(e.km * 10) / 10 }));
     await recordEvent(tx, quotationId, actor.id, "DAY_EXTRA_KM", extraKm.length ? `${extraKm.reduce((s, e) => s + e.km, 0)} km over ${extraKm.length} day${extraKm.length === 1 ? "" : "s"}` : "Removed", { extraKm });

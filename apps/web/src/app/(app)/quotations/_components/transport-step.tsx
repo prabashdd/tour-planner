@@ -78,7 +78,7 @@ export function TransportStep({ quotation, facts }: { quotation: QuotationView; 
               </label>
             ))}
             <p className="text-xs text-muted">
-              A National Guide&apos;s accommodation is not part of your price: the Manager may add it as a separate cost when reviewing, which would raise the total. A guide&apos;s entry fees are added automatically at the places you choose. The guide&apos;s own fee, if any, is entered below.
+              A National Guide&apos;s accommodation is not part of your price: the Manager may add it as a separate cost when reviewing, which would raise the total. A guide&apos;s entry fees are added automatically at the places you choose. The guide&apos;s own fee, driver costs and trip expenses are added by the Manager when reviewing.
             </p>
             {r.guideForced ? <Alert tone="info">The vehicle makes a National Guide compulsory, so the guide type was set to National Guide.</Alert> : null}
           </fieldset>

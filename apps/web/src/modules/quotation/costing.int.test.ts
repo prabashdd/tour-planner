@@ -6,6 +6,7 @@ import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import {
   addActivity,
+  addTransportCost,
   approveQuotation,
   attractionFee,
   attractionList,
@@ -26,6 +27,7 @@ import {
   saveDestinations,
   savePricing,
   saveTrip,
+  setDayExtraKm,
   setManagerExtraKm,
   setPricingBasis,
   sheetLookups,
@@ -151,6 +153,14 @@ describe("a Manager starts a quotation in the costing sheet", () => {
     expect(view.sheet.vehicles[0]).toMatchObject({ perKm: 100, capacity: 2 }); // Rs 100 a km from master data
     expect(view.sheet).toMatchObject({ usdToLkr: 333, vatTransportPercent: 18, vatMarkupPercent: 18, guideRateLkr: 2000, markupPercent: 10 });
     expect(view.canEdit).toBe(true);
+  });
+
+  it("driver costs and a day's extra distance are refused on it: the sheet's own costs stand (ADR 0026)", async () => {
+    const { id } = await startSheetQuotation(manager.user);
+    const q = await getQuotation(manager.user, id);
+    expect(q.can.transportExtras).toBe(false);
+    expect((await fails(addTransportCost(manager.user, id, { kind: "DRIVER_ALLOWANCE", label: "", amountCents: 5000 }))).code).toBe("sheet_priced");
+    expect((await fails(setDayExtraKm(manager.user, id, [{ date: "2027-01-11", km: 30 }]))).code).toBe("sheet_priced");
   });
 
   it("an Agent cannot start one, see it, or switch a quotation to it", async () => {

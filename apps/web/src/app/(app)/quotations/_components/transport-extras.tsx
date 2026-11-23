@@ -16,7 +16,7 @@ const field = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm 
  */
 export function TransportExtras({ quotation }: { quotation: QuotationView }) {
   const { plan } = quotation;
-  if (plan.tripType === "ACCOMMODATION_ONLY") return null;
+  if (plan.tripType === "ACCOMMODATION_ONLY" || quotation.pricingBasis === "SHEET") return null; // a costing-sheet price has its own costs and its own Extra distance
   const costs = plan.transport.costs;
   const extra = plan.transport.extraKm;
   const editable = quotation.can.transportExtras;

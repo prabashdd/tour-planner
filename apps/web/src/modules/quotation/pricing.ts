@@ -216,14 +216,14 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
       }
     }
 
-    // FR-5.4, FR-6.5: costs the Agent enters; the guide's fee is a separate line from guest charges
+    // FR-5.4, FR-6.5: driver costs and trip expenses, added by the reviewer (ADR 0026); the guide's fee is a separate line from guest charges
     for (const c of plan.transport.costs) {
       const isGuide = c.kind === "GUIDE_FEE";
       lines.push({
         key: `cost-${c.id}`,
         section: isGuide ? "GUIDE" : "DRIVER_COSTS",
         label: c.label ? `${TRANSPORT_COST_LABEL[c.kind]}: ${c.label}` : TRANSPORT_COST_LABEL[c.kind],
-        detail: "Entered by the Agent",
+        detail: "Added by the Manager",
         quantity: 1,
         unitCents: c.amountCents,
         costCents: c.amountCents,

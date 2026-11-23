@@ -265,7 +265,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       review: canReview(actor, row),
       addMisc: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
       setExtraKm: canAddMisc(actor, row), // on a sheet-priced quotation the sheet counts it in its kilometres
-      transportExtras: canAddMisc(actor, row),
+      transportExtras: canAddMisc(actor, row) && row.pricingBasis !== "SHEET", // a sheet-priced quotation ignores them: its Extra distance and the sheet's own costs apply
       cancel: canCancel(actor, row),
       withdraw: owner && row.status === "SUBMITTED",
       duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
