@@ -19,7 +19,7 @@ export const flightInputSchema = z.object({
 export type FlightInput = z.input<typeof flightInputSchema>;
 
 /** The flights a quotation has: what was entered at confirmation, else what the plan carries (a quotation made with the times in Step 1). */
-export function effectiveFlights(plan: Pick<Plan, "arrival" | "departure">, stored: FlightDetails | null | undefined): FlightDetails {
+export function effectiveFlights(plan: { arrival: { flight: string; time: string | null }; departure: { flight: string; time: string | null } }, stored: FlightDetails | null | undefined): FlightDetails {
   if (stored) return stored;
   return { arrivalFlight: plan.arrival.flight, arrivalTime: plan.arrival.time, departureFlight: plan.departure.flight, departureTime: plan.departure.time };
 }

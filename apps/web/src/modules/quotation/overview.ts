@@ -1,9 +1,11 @@
 /** What the Agent's dashboard shows: what needs them, the tiles, and the trips coming up. Their own quotations only. */
-import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { contactsFor } from "@/modules/identity/server";
 import { getDb } from "@/modules/shared/server";
 import { forbidden, visibilityFilter } from "./access";
-import { quotation, type QuotationStatus } from "./schema";
+import { effectiveFlights, flightProblems, type FlightDetails } from "./flights";
+import { quotation, quotationEvent, type QuotationStatus } from "./schema";
 import { STEPS } from "./status";
 
 export type NeedsItem = {
@@ -116,4 +118,129 @@ export async function visibleQuotationIds(actor: SessionUser, ids: number[]): Pr
   if (!ids.length) return [];
   const rows = await getDb().select({ id: quotation.id }).from(quotation).where(and(visibilityFilter(actor), inArray(quotation.id, ids)));
   return rows.map((r) => r.id);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The Manager's dashboard (ADR 0036): what waits on a Manager, and the trips they are putting together
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A submitted quotation waiting for any Manager (ADR 0029). Never the reader's own: nobody approves their own. */
+export type ReviewItem = { id: number; reference: string; clientName: string; agentName: string; company: string | null; markupPercent: number | null; waitingDays: number };
+/** An Agent-confirmed quotation the Manager converts to a reservation. */
+export type ConvertItem = { id: number; reference: string; clientName: string; agentName: string; company: string | null; waitingDays: number };
+/** A booking the Manager runs: Converted, Confirmed or In progress, that has not ended. */
+export type BookingItem = {
+  id: number;
+  reference: string;
+  clientName: string;
+  status: "CONVERTED" | "CONFIRMED" | "IN_PROGRESS";
+  startDate: string;
+  endDate: string;
+  guests: number;
+  /** How many hotel stays the quotation has. */
+  hotelsTotal: number;
+  /** A trip with transport needs a vehicle and a driver and the flights. */
+  needsTransport: boolean;
+  flightsComplete: boolean;
+  /** When a Manager last corrected the flights (documents issued before that are out of date). */
+  flightsChangedAt: Date | null;
+};
+export type OwnDraft = { id: number; reference: string; clientName: string; step: number };
+
+export type ManagerOverview = {
+  toReview: ReviewItem[];
+  toConvert: ConvertItem[];
+  bookings: BookingItem[];
+  /** The reader's own unfinished drafts. */
+  drafts: OwnDraft[];
+  /** Quotations that were billed or can be: Confirmed, In progress or Completed (the invoice card looks at their invoices). */
+  billedIds: number[];
+};
+
+/** The Manager's (or Head Office's) dashboard figures. `today` is passed in so the waiting days can be tested. */
+export async function managerOverview(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerOverview> {
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW)) throw forbidden();
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: quotation.id,
+      reference: quotation.reference,
+      clientName: quotation.clientName,
+      status: quotation.status,
+      agentId: quotation.agentId,
+      markupPercent: quotation.markupPercent,
+      submittedAt: quotation.submittedAt,
+      updatedAt: quotation.updatedAt,
+      step: quotation.step,
+      startDate: quotation.startDate,
+      endDate: quotation.endDate,
+      adults: quotation.adults,
+      kids: quotation.kids,
+      infants: quotation.infants,
+      tripType: sql<string>`${quotation.plan}->>'tripType'`,
+      arrival: sql<{ flight: string; time: string | null }>`${quotation.plan}->'arrival'`,
+      departure: sql<{ flight: string; time: string | null }>`${quotation.plan}->'departure'`,
+      flightDetails: quotation.flightDetails,
+      hotelsTotal: sql<number>`coalesce(jsonb_array_length(${quotation.priced}->'stays'), 0)::int`,
+    })
+    .from(quotation)
+    .where(and(visibilityFilter(actor), inArray(quotation.status, ["DRAFT", "SUBMITTED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS"])))
+    .orderBy(asc(quotation.updatedAt));
+  const billed = await db
+    .select({ id: quotation.id })
+    .from(quotation)
+    .where(and(visibilityFilter(actor), inArray(quotation.status, ["CONFIRMED", "IN_PROGRESS", "COMPLETED"])));
+
+  const who = await contactsFor([...new Set(rows.filter((r) => r.status === "SUBMITTED" || r.status === "AGENT_CONFIRMED").map((r) => r.agentId))]);
+  const agent = (id: string) => {
+    const c = who.get(id);
+    return { agentName: c ? `${c.firstName} ${c.lastName}`.trim() : "Agent", company: c?.companyName ?? null };
+  };
+  const name = (r: { clientName: string | null }) => r.clientName?.trim() || "No client name yet";
+  const waiting = (at: Date | null) => (at ? Math.max(daysBetween(at.toISOString().slice(0, 10), today), 0) : 0);
+
+  const bookingRows = rows.filter((r) => r.status === "CONVERTED" || r.status === "CONFIRMED" || r.status === "IN_PROGRESS");
+  const bookingIds = bookingRows.map((r) => r.id);
+  const changed = bookingIds.length
+    ? await db
+        .select({ id: quotationEvent.quotationId, at: sql<Date>`max(${quotationEvent.at})` })
+        .from(quotationEvent)
+        .where(and(inArray(quotationEvent.quotationId, bookingIds), eq(quotationEvent.kind, "FLIGHTS_CHANGED")))
+        .groupBy(quotationEvent.quotationId)
+    : [];
+  const changedAt = new Map(changed.map((c) => [c.id, new Date(c.at)]));
+
+  return {
+    // oldest first; a Manager's own submitted quotation is for someone else to review (Head Office may review any)
+    toReview: rows
+      .filter((r) => r.status === "SUBMITTED" && (r.agentId !== actor.id || actor.role === "ADMIN"))
+      .sort((a, b) => (a.submittedAt?.getTime() ?? 0) - (b.submittedAt?.getTime() ?? 0))
+      .map((r) => ({ id: r.id, reference: r.reference, clientName: name(r), ...agent(r.agentId), markupPercent: r.markupPercent === null ? null : Number(r.markupPercent), waitingDays: waiting(r.submittedAt ?? r.updatedAt) })),
+    toConvert: rows
+      .filter((r) => r.status === "AGENT_CONFIRMED")
+      .map((r) => ({ id: r.id, reference: r.reference, clientName: name(r), ...agent(r.agentId), waitingDays: waiting(r.updatedAt) })),
+    bookings: bookingRows
+      .filter((r) => r.startDate && r.endDate && r.endDate >= today)
+      .sort((a, b) => a.startDate!.localeCompare(b.startDate!))
+      .map((r): BookingItem => {
+        const plan = { arrival: { flight: r.arrival?.flight ?? "", time: r.arrival?.time ?? null }, departure: { flight: r.departure?.flight ?? "", time: r.departure?.time ?? null } };
+        const flights: FlightDetails = effectiveFlights(plan, r.flightDetails);
+        const needsTransport = r.tripType === "ROUND_TOUR" || r.tripType === "TRANSPORT_ONLY";
+        return {
+          id: r.id,
+          reference: r.reference,
+          clientName: name(r),
+          status: r.status as BookingItem["status"],
+          startDate: r.startDate!,
+          endDate: r.endDate!,
+          guests: r.adults + r.kids + r.infants,
+          hotelsTotal: r.hotelsTotal,
+          needsTransport,
+          flightsComplete: Object.keys(flightProblems(flights, r.tripType as "ROUND_TOUR")).length === 0,
+          flightsChangedAt: changedAt.get(r.id) ?? null,
+        };
+      }),
+    drafts: rows.filter((r) => r.status === "DRAFT" && r.agentId === actor.id && r.step < STEPS.length).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 2).map((r) => ({ id: r.id, reference: r.reference, clientName: name(r), step: r.step })),
+    billedIds: billed.map((b) => b.id),
+  };
 }

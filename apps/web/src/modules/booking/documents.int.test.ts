@@ -7,7 +7,7 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import { agentConfirm, approveQuotation, getQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
-import { assignResources, confirmReservation, convertToReservation, createCreditNote, getBooking, getCreditNotePdf, getDocumentPdf, listDocuments, reissueDocuments, saveHotelConfirmation, type GuestDetails } from "./server";
+import { assignResources, confirmReservation, convertToReservation, createCreditNote, getBooking, getCreditNotePdf, getDocumentPdf, listDocuments, managerDashboard, reissueDocuments, saveHotelConfirmation, setSettled, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
@@ -279,6 +279,64 @@ describe("credit notes (ADR 0034)", () => {
     expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
     expect(await getCreditNotePdf(agent.user, id, notes[1]!.id)).toBeNull(); // an Agent never sees one
     expect((await fails(getCreditNotePdf(otherAgent.user, id, notes[1]!.id))).code).toBe("not_found");
+  });
+});
+
+describe("the Manager's dashboard (ADR 0036)", () => {
+  const TODAY = "2027-01-05"; // the trip starts on the 10th: five days away
+
+  it("says what each trip still lacks, in order, and the lack goes away as it is put right", async () => {
+    const id = await confirmed();
+    let d = await managerDashboard(manager.user, TODAY);
+    expect(d.tiles).toMatchObject({ toReview: 0, toConvert: 0, toConfirm: 0, leavingSoon: 1, onTour: 0 });
+    expect(d.departures).toHaveLength(1);
+    expect(d.departures[0]).toMatchObject({ id, daysAway: 5, hotelsConfirmed: 0, hotelsTotal: 2, vehicle: true, driver: true, flights: true, documents: "current" });
+    expect(d.needs).toEqual([expect.objectContaining({ kind: "SOON", id, urgent: true, detail: "hotel confirmation missing (0 of 2)", when: "starts in 5 days" })]);
+    expect(d.fleet).toMatchObject({ vehiclesOnTour: 1, driversOnTour: 1 });
+
+    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
+    await saveHotelConfirmation(manager.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
+    d = await managerDashboard(manager.user, TODAY);
+    expect(d.departures[0]).toMatchObject({ hotelsConfirmed: 2, documents: "stale" }); // confirmed after the documents were issued
+    expect(d.needs[0]!.detail).toBe("documents need issuing again");
+
+    await reissueDocuments(manager.user, id, "Hotel confirmations recorded");
+    d = await managerDashboard(manager.user, TODAY);
+    expect(d.departures[0]).toMatchObject({ documents: "current" });
+    expect(d.needs).toEqual([]);
+
+    // a trip further off is on the list only when it is within the 14 days; nothing is flagged for it
+    expect((await managerDashboard(manager.user, "2026-12-20")).departures).toEqual([]);
+  });
+
+  it("puts what waits on a Manager in Needs you: a quotation to review and one to convert; never the reader's own", async () => {
+    const review = await completeDraft(w, agent.user, { markup: 8 });
+    await submitForReview(agent.user, review);
+    const convert = await completeDraft(w, agent.user, { markup: 8 });
+    await submitForReview(agent.user, convert);
+    await approveQuotation(manager.user, convert);
+    await agentConfirm(agent.user, convert);
+    const own = await completeDraft(w, manager.user, { markup: 8 });
+    await submitForReview(manager.user, own);
+
+    const d = await managerDashboard(manager.user, TODAY);
+    expect(d.tiles).toMatchObject({ toReview: 1, toConvert: 1 });
+    expect(d.needs.map((n) => [n.kind, n.id])).toEqual([["REVIEW", review], ["CONVERT", convert]]);
+    expect(d.needs[0]!.detail).toContain("markup 8%");
+  });
+
+  it("adds up the invoices not yet settled, net of credit notes", async () => {
+    const id = await confirmed();
+    const total = (await getBooking(manager.user, id)).booking!.invoice!.versions[0]!.totalCents;
+    expect((await managerDashboard(manager.user, TODAY)).invoices).toEqual({ count: 1, cents: total });
+    await createCreditNote(manager.user, id, { amount: "5", reason: "Entrance fee refunded" });
+    expect((await managerDashboard(manager.user, TODAY)).invoices).toEqual({ count: 1, cents: total - 500 });
+    await setSettled(manager.user, id, true);
+    expect((await managerDashboard(manager.user, TODAY)).invoices).toEqual({ count: 0, cents: 0 });
+  });
+
+  it("is for Managers and Head Office only", async () => {
+    expect((await fails(managerDashboard(agent.user, TODAY))).code).toBe("forbidden");
   });
 });
 

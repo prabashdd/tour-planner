@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AgentDashboard } from "./_dashboard/agent-dashboard";
+import { ManagerDashboard } from "./_dashboard/manager-dashboard";
 import { SystemStatus, SystemStatusSkeleton } from "@/components/system-status";
 import { StatusBadge } from "@/components/status-badge";
 import { Card, PageHeader } from "@/components/ui/layout";
@@ -17,6 +18,26 @@ export default async function DashboardPage() {
   const user = await requireUser();
   if (user.role === "AGENT") return <AgentDashboard user={user} />;
   const isAdmin = hasPermission(user, PERMISSIONS.USERS_MANAGE);
+  // ADR 0036: Managers and Head Office get the dashboard of what waits on a Manager; Head Office's own cards sit beside it.
+  if (hasPermission(user, PERMISSIONS.QUOTATION_REVIEW) && hasPermission(user, PERMISSIONS.BOOKING_OPERATIONS)) {
+    return (
+      <ManagerDashboard
+        user={user}
+        extra={
+          isAdmin ? (
+            <>
+              <PendingCard actor={user} />
+              <Card title="System status" description="The environment and the database.">
+                <Suspense fallback={<SystemStatusSkeleton />}>
+                  <SystemStatus />
+                </Suspense>
+              </Card>
+            </>
+          ) : undefined
+        }
+      />
+    );
+  }
   const hasQuotations = [PERMISSIONS.QUOTATION_CREATE, PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_VIEW_ALL].some((p) => hasPermission(user, p));
 
   return (
