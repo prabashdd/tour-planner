@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { AgentDashboard } from "./_dashboard/agent-dashboard";
 import { SystemStatus, SystemStatusSkeleton } from "@/components/system-status";
 import { StatusBadge } from "@/components/status-badge";
 import { Card, PageHeader } from "@/components/ui/layout";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
   const user = await requireUser();
+  if (user.role === "AGENT") return <AgentDashboard user={user} />;
   const isAdmin = hasPermission(user, PERMISSIONS.USERS_MANAGE);
   const hasQuotations = [PERMISSIONS.QUOTATION_CREATE, PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_VIEW_ALL].some((p) => hasPermission(user, p));
 

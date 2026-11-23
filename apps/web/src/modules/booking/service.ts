@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { namesFor } from "./names";
 import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
-import { getQuotation, moveQuotation, type QuotationView } from "@/modules/quotation/server";
+import { getQuotation, moveQuotation, visibleQuotationIds, type QuotationView } from "@/modules/quotation/server";
 import { DomainError, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
@@ -239,6 +239,24 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       },
     },
   };
+}
+
+/**
+ * The vehicle and driver of several trips, for a list or a dashboard. Only for quotations the user may see; an Agent sees them read-only (ADR 0027).
+ * Cheap: no availability check, unlike getBooking.
+ */
+export async function bookingResources(actor: SessionUser, quotationIds: number[]): Promise<Map<number, { vehicle: string | null; driver: string | null }>> {
+  const ids = await visibleQuotationIds(actor, quotationIds);
+  const out = new Map<number, { vehicle: string | null; driver: string | null }>();
+  if (!ids.length) return out;
+  const db = getDb();
+  const [rows, fleet, drivers] = await Promise.all([db.select().from(reservation).where(inArray(reservation.quotationId, ids)), fleetForBooking(db), driversForBooking(db)]);
+  for (const r of rows) {
+    const v = r.vehicleId ? fleet.find((x) => x.id === r.vehicleId) : undefined;
+    const d = r.driverId ? drivers.find((x) => x.id === r.driverId) : undefined;
+    out.set(r.quotationId, { vehicle: v ? `${v.typeName} · ${v.registrationNo}` : null, driver: d?.name ?? null });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

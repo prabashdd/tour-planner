@@ -3,7 +3,7 @@
  *
  *   npm run seed:dev
  *
- * Accounts: admin, manager, agent (verified, in Island Escapes, on the manager's team) and pending.agent (waiting for
+ * Accounts: admin, manager, agent (verified, in Island Escapes,) and pending.agent (waiting for
  * verification, in an unverified company). They share DEV_PASSWORD below, a development value that is not a secret.
  * Safe to run twice.
  */

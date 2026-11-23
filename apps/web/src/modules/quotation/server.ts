@@ -14,6 +14,8 @@ export {
   withdrawSubmission,
 } from "./service";
 export type { QuotationEvent, QuotationFilters, QuotationListItem, QuotationView } from "./service";
+export { agentOverview, visibleQuotationIds } from "./overview";
+export type { AgentOverview, NeedsItem, UpcomingTour } from "./overview";
 export {
   addActivity,
   addCityTour,

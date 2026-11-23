@@ -378,45 +378,56 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
 
       <section aria-labelledby="pricing">
         <SectionTitle title="Markup, tax and rooming" />
-        <div className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Others per person" unit="USD">
-            <NumInput label="Others per person" value={sheet.othersPp} disabled={!editable} onChange={(v) => update((s) => void (s.othersPp = v))} />
-          </Field>
-          <Field label="Markup" unit="% of the cost per person">
-            <NumInput label="Markup percent" value={sheet.markupPercent} max={500} disabled={!editable} onChange={(v) => update((s) => void (s.markupPercent = v))} />
-          </Field>
-          <Field label="Fixed markup" unit="USD per person">
-            <NumInput label="Fixed markup" value={sheet.markupFixed} disabled={!editable} onChange={(v) => update((s) => void (s.markupFixed = v))} />
-          </Field>
-          {children > 0 ? (
-            <>
-              <Field label="Child: share of meals" unit={`% of the meals typed above, for ${children} child${children === 1 ? "" : "ren"}`}>
-                <NumInput label="Child share of meals" value={sheet.childMealsPercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childMealsPercent = v))} />
-              </Field>
-              <Field label="Child: share of entrance fees" unit="% of the adult fee">
-                <NumInput label="Child share of entrance fees" value={sheet.childEntrancePercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childEntrancePercent = v))} />
-              </Field>
-            </>
-          ) : null}
-          <Field label="VAT on transport" unit="%">
-            <NumInput label="VAT on transport" value={sheet.vatTransportPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatTransportPercent = v))} />
-          </Field>
-          <Field label="VAT on markup" unit="%">
-            <NumInput label="VAT on markup" value={sheet.vatMarkupPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatMarkupPercent = v))} />
-          </Field>
-          <Field label="Guests in single rooms" unit={`of ${persons} paying`}>
-            <NumInput label="Guests in single rooms" value={sheet.singles} disabled={!editable} onChange={(v) => update((s) => void (s.singles = Math.round(v)))} />
-          </Field>
-          <Field label="Guests sharing a triple" unit={`of ${persons} paying`}>
-            <NumInput label="Guests in triple rooms" value={sheet.triples} disabled={!editable} onChange={(v) => update((s) => void (s.triples = Math.round(v)))} />
-          </Field>
-          <label className="flex items-start gap-2 self-end text-sm font-semibold">
-            <input type="checkbox" checked={sheet.includeTourLeader} disabled={!editable} onChange={(e) => update((s) => void (s.includeTourLeader = e.target.checked))} className="mt-1 h-4 w-4 accent-brand" />
-            <span>
-              Add the tour leader&apos;s share to the price
-              <span className="block text-xs font-normal text-muted">The leader&apos;s single room and entrance fees, shared across the group.</span>
-            </span>
-          </label>
+        <div className="grid gap-x-8 gap-y-6 rounded-lg border border-line bg-surface p-4 lg:grid-cols-3">
+          <fieldset className="flex flex-col gap-4">
+            <legend className="mb-3 text-sm font-extrabold">Cost and markup</legend>
+            <Field label="Others per person" unit="USD" hint="Any other cost per guest that is not listed above.">
+              <NumInput label="Others per person" value={sheet.othersPp} disabled={!editable} onChange={(v) => update((s) => void (s.othersPp = v))} />
+            </Field>
+            <Field label="Markup" unit="% of the cost per person">
+              <NumInput label="Markup percent" value={sheet.markupPercent} max={500} disabled={!editable} onChange={(v) => update((s) => void (s.markupPercent = v))} />
+            </Field>
+            <Field label="Fixed markup" unit="USD per person">
+              <NumInput label="Fixed markup" value={sheet.markupFixed} disabled={!editable} onChange={(v) => update((s) => void (s.markupFixed = v))} />
+            </Field>
+            {children > 0 ? (
+              <>
+                <Field label="Child: share of meals" unit="%" hint={`Of the meals typed above, for ${children} child${children === 1 ? "" : "ren"}.`}>
+                  <NumInput label="Child share of meals" value={sheet.childMealsPercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childMealsPercent = v))} />
+                </Field>
+                <Field label="Child: share of entrance fees" unit="%" hint="Of the adult fee.">
+                  <NumInput label="Child share of entrance fees" value={sheet.childEntrancePercent} max={100} placeholder="0" disabled={!editable} onChange={(v) => update((s) => void (s.childEntrancePercent = v))} />
+                </Field>
+              </>
+            ) : null}
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-4">
+            <legend className="mb-3 text-sm font-extrabold">Taxes</legend>
+            <Field label="VAT on transport" unit="%">
+              <NumInput label="VAT on transport" value={sheet.vatTransportPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatTransportPercent = v))} />
+            </Field>
+            <Field label="VAT on markup" unit="%">
+              <NumInput label="VAT on markup" value={sheet.vatMarkupPercent} max={100} disabled={!editable} onChange={(v) => update((s) => void (s.vatMarkupPercent = v))} />
+            </Field>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-4">
+            <legend className="mb-3 text-sm font-extrabold">Rooms and tour leader</legend>
+            <Field label="Guests in single rooms" unit={`of ${persons} paying`} hint="Each pays the single supplement.">
+              <NumInput label="Guests in single rooms" value={sheet.singles} disabled={!editable} onChange={(v) => update((s) => void (s.singles = Math.round(v)))} />
+            </Field>
+            <Field label="Guests sharing a triple" unit={`of ${persons} paying`} hint="Each gets the triple reduction.">
+              <NumInput label="Guests in triple rooms" value={sheet.triples} disabled={!editable} onChange={(v) => update((s) => void (s.triples = Math.round(v)))} />
+            </Field>
+            <label className="flex items-start gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={sheet.includeTourLeader} disabled={!editable} onChange={(e) => update((s) => void (s.includeTourLeader = e.target.checked))} className="mt-1 h-4 w-4 accent-brand" />
+              <span>
+                Add the tour leader&apos;s share to the price
+                <span className="block text-xs font-normal text-muted">The leader&apos;s single room and entrance fees, shared across the group.</span>
+              </span>
+            </label>
+          </fieldset>
         </div>
         <label className="mt-3 flex flex-col gap-1 text-xs font-semibold text-muted">
           Notes on this costing (not shown to the client)
@@ -480,12 +491,16 @@ export function CostingSheet({ id, initial, editable, basis, derived, frozen, ca
   );
 }
 
-function Field({ label, unit, children }: { label: string; unit: string; children: React.ReactNode }) {
+/** A label, the number with its unit beside it, and a line of help: the unit stays next to the figure it belongs to. */
+function Field({ label, unit, hint, children }: { label: string; unit: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
       {label}
-      {children}
-      <span className="font-normal">{unit}</span>
+      <span className="flex items-center gap-2">
+        <span className="w-28 shrink-0">{children}</span>
+        <span className="font-normal">{unit}</span>
+      </span>
+      {hint ? <span className="font-normal">{hint}</span> : null}
     </label>
   );
 }

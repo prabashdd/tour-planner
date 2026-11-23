@@ -27,7 +27,7 @@ export const quotation = quotationSchema.table(
     /** Human reference, QT-2027-0001. */
     reference: text("reference").notNull().unique(),
     agentId: uuid("agent_id").notNull(),
-    /** The Agent's manager when the plan was created or last submitted; decides whose review queue it lands in. */
+    /** The Manager who last returned or approved it (ADR 0029). Null while it waits in the pool. */
     managerId: uuid("manager_id"),
     status: text("status").notNull().default("DRAFT"),
     clientName: text("client_name"),

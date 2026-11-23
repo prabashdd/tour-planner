@@ -13,5 +13,5 @@ Until now a confirmed booking got one Reservation Voucher listing every hotel, t
 
 ## Trade-offs
 
-- Documents already issued for a booking keep their rows (history is never deleted). A booking confirmed before this change still shows its old combined voucher and old hotel Service Vouchers; issuing the documents again adds the new per-hotel Reservation Vouchers beside them.
+- Documents already issued for a booking keep their rows (history is never deleted), but the retired kinds (the combined voucher and the per-hotel Service Vouchers) are no longer listed. A booking confirmed before this change has no per-hotel Reservation Vouchers until its documents are issued again.
 - A trip with no hotel stay (none is planned today) gets no Reservation Voucher.

@@ -19,6 +19,7 @@ import {
   createQuotation,
   duplicateQuotation,
   agentConfirm,
+  agentOverview,
   finalizeQuotation,
   getQuotation,
   listQuotations,
@@ -934,6 +935,39 @@ describe("a Manager planning a tour of their own", () => {
     expect((await listQuotations(manager.user)).items).toHaveLength(0);
     await submitForReview(agent.user, id);
     expect((await listQuotations(manager.user)).items.map((i) => i.id)).toEqual([id]);
+  });
+});
+
+describe("the Agent's dashboard figures (ADR 0033)", () => {
+  it("says what needs the Agent, counts the tiles and leaves other Agents' quotations out", async () => {
+    const returned = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, returned);
+    await returnToAgent(manager.user, returned, "Raise the markup to 8%.");
+    const waiting = await completeDraft(agent.user, { markup: 10 });
+    await submitForReview(agent.user, waiting);
+    await approveQuotation(manager.user, waiting);
+    const underReview = await completeDraft(agent.user, { markup: 10 });
+    await submitForReview(agent.user, underReview);
+    const others = await completeDraft(otherAgent.user, { markup: 10 });
+    await submitForReview(otherAgent.user, others);
+    await approveQuotation(manager.user, others);
+
+    const o = await agentOverview(agent.user);
+    expect(o).toMatchObject({ drafts: 1, withManager: 1, awaitingClient: 1, active: 0, upcoming: [], nextDeparture: null });
+    expect(o.awaitingClientCents).toBe((await getQuotation(agent.user, waiting)).priced.totalCents);
+    expect(o.needs.map((n) => [n.kind, n.id])).toEqual([["RETURNED", returned], ["CLIENT", waiting]]);
+    expect(o.needs[0]!.detail).toContain("Raise the markup");
+    expect(o.needs[1]!.detail).toMatch(/H\/O confirmed · \d+ days? left/);
+
+    // a client answer due soon is flagged, and the days left count from the date given
+    const validUntil = (await getQuotation(agent.user, waiting)).validUntil!;
+    const tomorrow = new Date(Date.parse(`${validUntil}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const soon = await agentOverview(agent.user, tomorrow);
+    expect(soon.needs.find((n) => n.kind === "CLIENT")).toMatchObject({ urgent: true, detail: "H/O confirmed · 1 day left" });
+    const after = await agentOverview(agent.user, new Date(Date.parse(`${validUntil}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10));
+    expect(after.awaitingClient).toBe(0); // past its validity it is no longer waiting for the client
+
+    expect(await agentOverview(manager.user)).toMatchObject({ needs: [], drafts: 0, withManager: 0, awaitingClient: 0 }); // it is each person's own quotations only
   });
 });
 

@@ -122,6 +122,8 @@ export async function listDocuments(actor: SessionUser, quotationId: number): Pr
     .orderBy(asc(document.id));
   const groups = new Map<string, DocumentItem[]>();
   for (const r of rows) {
+    // ADR 0028: the combined Reservation Voucher and the per-hotel Service Voucher of bookings confirmed earlier are retired. They stay stored (history) but are not listed.
+    if ((r.kind === "RESERVATION_VOUCHER" && r.subject === "") || (r.kind === "SERVICE_VOUCHER" && r.subject.startsWith("stay:"))) continue;
     const key = `${r.kind}|${r.subject}`;
     groups.set(key, [...(groups.get(key) ?? []), { ...r, kind: r.kind as DocumentKind }]);
   }

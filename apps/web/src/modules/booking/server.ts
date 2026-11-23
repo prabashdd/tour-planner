@@ -3,6 +3,7 @@ export {
   acceptClash,
   advanceReservation,
   assignResources,
+  bookingResources,
   cancelReservation,
   confirmReservation,
   convertToReservation,
