@@ -26,7 +26,7 @@ describe.skipIf(!source)("legacy import", () => {
     const [via] = await db.select().from(t.destination).where(eq(t.destination.name, "Bentota Via Hiway"));
     expect(via!.active).toBe(false);
     expect((await db.select().from(t.property)).length).toBeGreaterThan(1000);
-    expect((await db.select().from(t.rateContract)).every((c) => c.status === "DRAFT")).toBe(true);
+    expect((await db.select().from(t.property).where(eq(t.property.source, "LEGACY"))).every((h) => !h.ratesConfirmed)).toBe(true); // read from PDFs: loaded, not yet quoted from
 
     // Head Office edits: switch an attraction's Tuk Tuk flag on, deactivate a hotel, rename a destination, add a road distance
     const [attraction] = await db.select().from(t.attraction).limit(1);

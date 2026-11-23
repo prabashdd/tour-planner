@@ -75,19 +75,15 @@ async function buildWorld() {
   ]);
   const rooms: Record<string, { propertyId: number; roomId: number }> = {};
   for (const [name, dest] of [["Hill Hotel", kandy!], ["Rock Hotel", sigiriya!]] as const) {
-    const [hotel] = await db.insert(md.property).values({ name, destinationId: dest.id, starRating: 4, rated: true, checkInTime: "14:00", checkOutTime: "11:00", source: "MANUAL" }).returning();
+    const [hotel] = await db.insert(md.property).values({ name, destinationId: dest.id, starRating: 4, rated: true, ratesConfirmed: true, rateCurrency: "USD", rateTaxIncluded: true, rateServiceChargeIncluded: false, checkInTime: "14:00", checkOutTime: "11:00", source: "MANUAL" }).returning();
     const [room] = await db.insert(md.propertyRoom).values({ propertyId: hotel!.id, name: "Deluxe", pricingUnit: "ROOM", maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 }).returning();
     await db.insert(md.propertyChildRule).values({ propertyId: hotel!.id, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE" });
-    const [contract] = await db
-      .insert(md.rateContract)
-      .values({ propertyId: hotel!.id, externalKey: `${name}|2027`, name: "2027", currency: "USD", status: "ACTIVE", validFrom: "2026-11-01", validTo: "2027-10-31", taxIncluded: true, serviceChargeIncluded: false })
-      .returning();
-    const [period] = await db.insert(md.ratePeriod).values({ contractId: contract!.id, label: "Season 2027", validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
+    const [period] = await db.insert(md.ratePeriod).values({ propertyId: hotel!.id, label: "Season 2027", validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
     await db.insert(md.roomRate).values([
       { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "DBL", amount: "100.00" },
       { periodId: period!.id, roomId: room!.id, mealPlan: "BB", occupancy: "SGL", amount: "70.00" },
     ]);
-    await db.insert(md.rateChildPolicy).values({ contractId: contract!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
+    await db.insert(md.rateChildPolicy).values({ propertyId: hotel!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
     rooms[name] = { propertyId: hotel!.id, roomId: room!.id };
   }
   const [temple] = await db.insert(md.attraction).values([{ destinationId: kandy!.id, name: "Temple of the Tooth", pricingMethod: "PER_PERSON", visitMinutes: 90 }]).returning();
@@ -422,7 +418,7 @@ describe("places from Step 6 on a sheet-priced quotation", () => {
 });
 
 describe("a child on the plan", () => {
-  it("gets the contract's child rate on every night, and the sheet quotes adults and the child apart", async () => {
+  it("gets the hotel's child rate on every night, and the sheet quotes adults and the child apart", async () => {
     const id = await agentPlan([8]);
     await submitForReview(agent.user, id);
     const view = await getCostingSheet(manager.user, id);

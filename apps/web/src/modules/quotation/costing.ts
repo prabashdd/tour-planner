@@ -121,7 +121,7 @@ export async function roomRates(db: DbOrTx, input: { roomId: number; date: strin
     else if (r.option.rooms.length !== 1) out.notes.push(`${key.toUpperCase()}: needs more than one room`);
     else out[key] = r.option.totalUsdCents / 100;
   }
-  // A child: what the contract's child rule adds to a double room for the party's children, per child (an extra room, if needed, is counted).
+  // A child: what the hotel's child rate adds to a double room for the party's children, per child (an extra room, if needed, is counted).
   const ages = input.childAges ?? [];
   if (ages.length > 0 && out.dbl > 0) {
     const r = await priceRoomOption(input.roomId, { checkIn: input.date, nights: 1, mealPlan: input.mealPlan, adults: 2, childAges: [...ages], nationality: input.nationality }, db);

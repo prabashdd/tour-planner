@@ -55,7 +55,7 @@ export type {
   VehicleChoice,
 } from "./reference";
 export { nightsOf, priceRoom, priceRoomOption, propertyExtras, ratedDestinations, searchProperties, suggestProperties } from "./hotels";
-export type { CancellationTerm, ContractRef, HotelSearch, PricingQuery, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
+export type { CancellationTerm, RateTerms, HotelSearch, PricingQuery, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
 export { allocateAdults, occupancyFor, priceStay } from "./stay-pricing";
 export type { PriceLine } from "./stay-pricing";
 export { runRateSync, listSyncRuns, getSyncRun } from "./sheet/run";
@@ -79,9 +79,9 @@ export {
   rateSubjects,
   RATE_FAMILY_INFO,
   searchGuides,
-  setContractStatus,
+  setRatesConfirmed,
 } from "./admin";
-export type { ContractDetail, ExpiryState, Overview, PropertyDetail, PropertyListItem, RateGridRow, RateRowView, VehicleView } from "./admin";
+export type { RatesDetail, ExpiryState, Overview, PropertyDetail, PropertyListItem, RateGridRow, RateRowView, VehicleView } from "./admin";
 export { cityTourDestinationIds, getDestinationInfo, markCityTourAvailable } from "./destination-flags";
 export type { DestinationInfo } from "./destination-flags";
 export { getDemoInventory } from "./demo-inventory";

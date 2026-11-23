@@ -18,9 +18,10 @@ export type Overview = {
   hotelsShells: number;
   hotelsDemo: number;
   rooms: number;
-  contractsActive: number;
-  contractsDraft: number;
-  contractsFlagged: number;
+  /** Hotels whose rates are loaded but not yet confirmed (not quoted from). */
+  ratesUnconfirmed: number;
+  /** Rate rows that disappeared from the Google Sheet and are only flagged. */
+  ratesFlagged: number;
   vehicles: number;
   drivers: number;
   guides: number;
@@ -45,9 +46,8 @@ export async function getOverview(db: DbOrTx = getDb()): Promise<Overview> {
     hotelsShells: await count(db, t.property, and(eq(t.property.rated, false), ne(t.property.source, "DEMO"))),
     hotelsDemo: await count(db, t.property, eq(t.property.source, "DEMO")),
     rooms: await count(db, t.propertyRoom),
-    contractsActive: await count(db, t.rateContract, eq(t.rateContract.status, "ACTIVE")),
-    contractsDraft: await count(db, t.rateContract, eq(t.rateContract.status, "DRAFT")),
-    contractsFlagged: await count(db, t.rateContract, sql`${t.rateContract.missingSince} is not null`),
+    ratesUnconfirmed: await count(db, t.property, and(eq(t.property.ratesConfirmed, false), sql`exists (select 1 from masterdata.rate_period p where p.property_id = ${t.property.id})`)),
+    ratesFlagged: await count(db, t.roomRate, and(sql`${t.roomRate.missingSince} is not null`, isNull(t.roomRate.supersededAt))),
     vehicles: await count(db, t.vehicle),
     drivers: await count(db, t.driver),
     guides: await count(db, t.guide),
@@ -77,12 +77,13 @@ export type PropertyListItem = {
   starRating: number | null;
   rated: boolean;
   source: string;
-  contracts: number;
-  activeContracts: number;
+  /** How many rate periods the hotel has, and whether Head Office has confirmed its rates (only then is it quoted from). */
+  periods: number;
+  ratesConfirmed: boolean;
 };
 
 export async function listProperties(
-  input: { q?: string; destinationId?: number; scope?: "rated" | "unrated" | "all"; page?: number; pageSize?: number },
+  input: { q?: string; destinationId?: number; scope?: "rated" | "unrated" | "unconfirmed" | "all"; page?: number; pageSize?: number },
   db: DbOrTx = getDb(),
 ): Promise<{ items: PropertyListItem[]; total: number; page: number; pageSize: number }> {
   const pageSize = input.pageSize ?? 20;
@@ -90,7 +91,13 @@ export async function listProperties(
   const where = and(
     input.q ? or(ilike(t.property.name, `%${input.q}%`), ilike(t.property.code, `%${input.q}%`)) : undefined,
     input.destinationId ? eq(t.property.destinationId, input.destinationId) : undefined,
-    input.scope === "rated" ? eq(t.property.rated, true) : input.scope === "unrated" ? eq(t.property.rated, false) : undefined,
+    input.scope === "rated"
+      ? eq(t.property.rated, true)
+      : input.scope === "unrated"
+        ? eq(t.property.rated, false)
+        : input.scope === "unconfirmed"
+          ? and(eq(t.property.ratesConfirmed, false), sql`exists (select 1 from masterdata.rate_period p where p.property_id = ${t.property.id})`)
+          : undefined,
   );
   const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(t.property).where(where);
   const rows = await db
@@ -102,8 +109,8 @@ export async function listProperties(
       starRating: t.property.starRating,
       rated: t.property.rated,
       source: t.property.source,
-      contracts: sql<number>`(select count(*)::int from masterdata.rate_contract c where c.property_id = ${t.property.id})`,
-      activeContracts: sql<number>`(select count(*)::int from masterdata.rate_contract c where c.property_id = ${t.property.id} and c.status = 'ACTIVE')`,
+      periods: sql<number>`(select count(*)::int from masterdata.rate_period p where p.property_id = ${t.property.id})`,
+      ratesConfirmed: t.property.ratesConfirmed,
     })
     .from(t.property)
     .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
@@ -117,20 +124,15 @@ export async function listProperties(
 
 export type RateGridRow = { period: string; room: string; mealPlan: string | null; occupancy: string; amount: string; missing: boolean };
 
-export type ContractDetail = {
-  id: number;
-  name: string;
-  market: string | null;
+/** A hotel's rates as Head Office sees them (ADR 0021): the terms, the periods and everything priced from them. */
+export type RatesDetail = {
   currency: string;
-  status: string;
-  source: string;
-  validFrom: string | null;
-  validTo: string | null;
   taxIncluded: boolean | null;
   serviceChargeIncluded: boolean | null;
   terms: string | null;
-  missing: boolean;
-  periods: { label: string; validFrom: string; validTo: string }[];
+  confirmed: boolean;
+  flagged: number;
+  periods: { label: string; market: string | null; validFrom: string; validTo: string }[];
   rates: RateGridRow[];
   supplements: (typeof t.rateSupplement.$inferSelect)[];
   childPolicy: (typeof t.rateChildPolicy.$inferSelect)[];
@@ -146,7 +148,8 @@ export type PropertyDetail = {
   childRules: (typeof t.propertyChildRule.$inferSelect)[];
   dietary: { name: string; onRequest: boolean }[];
   inclusions: { name: string; cost: string | null }[];
-  contracts: ContractDetail[];
+  /** null when the hotel has no rate periods yet. */
+  rates: RatesDetail | null;
 };
 
 export async function getPropertyDetail(id: number, db: DbOrTx = getDb()): Promise<PropertyDetail | null> {
@@ -160,40 +163,31 @@ export async function getPropertyDetail(id: number, db: DbOrTx = getDb()): Promi
   if (!row) return null;
   const rooms = await db.select().from(t.propertyRoom).where(eq(t.propertyRoom.propertyId, id)).orderBy(asc(t.propertyRoom.id));
   const roomName = new Map(rooms.map((r) => [r.id, r.name]));
-  const contractRows = await db.select().from(t.rateContract).where(eq(t.rateContract.propertyId, id)).orderBy(asc(t.rateContract.id));
-  const contracts: ContractDetail[] = [];
-  for (const c of contractRows) {
-    const periods = await db.select().from(t.ratePeriod).where(eq(t.ratePeriod.contractId, c.id)).orderBy(asc(t.ratePeriod.validFrom));
-    const rates = periods.length
-      ? await db
-          .select()
-          .from(t.roomRate)
-          .where(and(inArray(t.roomRate.periodId, periods.map((p) => p.id)), isNull(t.roomRate.supersededAt)))
-          .orderBy(asc(t.roomRate.roomId), asc(t.roomRate.mealPlan), asc(t.roomRate.occupancy))
-      : [];
+  const periods = await db.select().from(t.ratePeriod).where(eq(t.ratePeriod.propertyId, id)).orderBy(asc(t.ratePeriod.validFrom));
+  let ratesDetail: RatesDetail | null = null;
+  if (periods.length) {
+    const rates = await db
+      .select()
+      .from(t.roomRate)
+      .where(and(inArray(t.roomRate.periodId, periods.map((p) => p.id)), isNull(t.roomRate.supersededAt)))
+      .orderBy(asc(t.roomRate.roomId), asc(t.roomRate.mealPlan), asc(t.roomRate.occupancy));
     const periodLabel = new Map(periods.map((p) => [p.id, p.label]));
-    contracts.push({
-      id: c.id,
-      name: c.name,
-      market: c.market,
-      currency: c.currency,
-      status: c.status,
-      source: c.source,
-      validFrom: c.validFrom,
-      validTo: c.validTo,
-      taxIncluded: c.taxIncluded,
-      serviceChargeIncluded: c.serviceChargeIncluded,
-      terms: c.terms,
-      missing: c.missingSince !== null,
-      periods: periods.map((p) => ({ label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
+    ratesDetail = {
+      currency: row.p.rateCurrency,
+      taxIncluded: row.p.rateTaxIncluded,
+      serviceChargeIncluded: row.p.rateServiceChargeIncluded,
+      terms: row.p.rateTerms,
+      confirmed: row.p.ratesConfirmed,
+      flagged: rates.filter((r) => r.missingSince !== null).length,
+      periods: periods.map((p) => ({ label: p.label, market: p.market, validFrom: p.validFrom, validTo: p.validTo })),
       rates: rates
         .map((r) => ({ period: periodLabel.get(r.periodId) ?? "", room: roomName.get(r.roomId) ?? "", mealPlan: r.mealPlan, occupancy: r.occupancy, amount: r.amount, missing: r.missingSince !== null }))
         .sort((a, b) => a.room.localeCompare(b.room) || a.period.localeCompare(b.period)),
-      supplements: await db.select().from(t.rateSupplement).where(eq(t.rateSupplement.contractId, c.id)),
-      childPolicy: await db.select().from(t.rateChildPolicy).where(eq(t.rateChildPolicy.contractId, c.id)),
-      cancellation: await db.select().from(t.rateCancellationRule).where(eq(t.rateCancellationRule.contractId, c.id)),
-      stayRules: await db.select().from(t.rateStayRule).where(eq(t.rateStayRule.contractId, c.id)),
-    });
+      supplements: await db.select().from(t.rateSupplement).where(eq(t.rateSupplement.propertyId, id)),
+      childPolicy: await db.select().from(t.rateChildPolicy).where(eq(t.rateChildPolicy.propertyId, id)),
+      cancellation: await db.select().from(t.rateCancellationRule).where(eq(t.rateCancellationRule.propertyId, id)),
+      stayRules: await db.select().from(t.rateStayRule).where(eq(t.rateStayRule.propertyId, id)),
+    };
   }
   const dietary = await db
     .select({ name: t.dietaryCategory.name, onRequest: t.propertyDietary.onRequest })
@@ -213,19 +207,18 @@ export async function getPropertyDetail(id: number, db: DbOrTx = getDb()): Promi
     childRules: await db.select().from(t.propertyChildRule).where(eq(t.propertyChildRule.propertyId, id)).orderBy(asc(t.propertyChildRule.ageFrom)),
     dietary,
     inclusions,
-    contracts,
+    rates: ratesDetail,
   };
 }
 
-/** Activate a DRAFT contract (it can then be quoted from), or end an ACTIVE one. Audited. */
-export async function setContractStatus(actor: string, contractId: number, status: "ACTIVE" | "ENDED"): Promise<void> {
+/** Confirm a hotel's rates (it can then be quoted from) or take them back (it is not quoted until confirmed again). Audited. */
+export async function setRatesConfirmed(actor: string, propertyId: number, confirmed: boolean): Promise<void> {
   await getDb().transaction(async (tx) => {
-    const [c] = await tx.select().from(t.rateContract).where(eq(t.rateContract.id, contractId)).limit(1);
-    if (!c) throw new DomainError("not_found", "That contract no longer exists.");
-    if (c.status === status) return;
-    if (status === "ACTIVE" && c.status === "ENDED") throw new DomainError("bad_status", "An ended contract cannot be reactivated; load it again from the sheet.");
-    await tx.update(t.rateContract).set({ status, updatedAt: new Date() }).where(eq(t.rateContract.id, contractId));
-    await audit(tx, { actor, action: status === "ACTIVE" ? "masterdata.contract_activated" : "masterdata.contract_ended", subjectType: "rate_contract", subjectId: String(contractId), detail: { from: c.status, name: c.name } });
+    const [p] = await tx.select().from(t.property).where(eq(t.property.id, propertyId)).limit(1);
+    if (!p) throw new DomainError("not_found", "That hotel no longer exists.");
+    if (p.ratesConfirmed === confirmed) return;
+    await tx.update(t.property).set({ ratesConfirmed: confirmed }).where(eq(t.property.id, propertyId));
+    await audit(tx, { actor, action: confirmed ? "masterdata.rates_confirmed" : "masterdata.rates_unconfirmed", subjectType: "property", subjectId: String(propertyId), detail: { name: p.name } });
     await markRated(tx);
   });
 }

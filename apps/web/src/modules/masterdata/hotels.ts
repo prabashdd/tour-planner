@@ -1,9 +1,10 @@
 /**
  * Hotels as the quotation sees them: which properties suit a party (suggestProperties) and what one room costs for a
- * stay (priceRoom). Rates come from the hotel's ACTIVE contracts; the market-specific contract (for example Russia/CIS)
- * is used for guests of that market, the general contract otherwise. The arithmetic lives in stay-pricing.ts.
+ * stay (priceRoom). Rates come from the hotel's rate periods, and only once Head Office has confirmed the hotel's rates; a
+ * period marked for a market (for example Russia/CIS) is used for guests of that market, the general periods otherwise.
+ * The arithmetic lives in stay-pricing.ts.
  */
-import { and, asc, eq, ilike, inArray, isNull, lte, gte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, ne, sql } from "drizzle-orm";
 import { DomainError, parseUsd, type Cents } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { addDays, assertIsoDate, demoHidden } from "./rates";
@@ -11,7 +12,7 @@ import { getNationality, toUsdCents, type Money } from "./reference";
 import {
   allocateAdults,
   priceStay,
-  type ContractChildPolicy,
+  type HotelChildPolicy,
   type PeriodRate,
   type PriceLine,
   type PropertyChildRule,
@@ -34,21 +35,18 @@ export type StayRequest = {
   mealPlansByNight?: readonly string[];
   /** Optional extra beds added on top of the child rule (FR-3.7); Single and Double rooms only. */
   extraBeds?: number;
-  /** Nationality code; selects the market-specific contract where the hotel has one. */
+  /** Nationality code; selects the market-specific rate periods where the hotel has them. */
   nationality?: string | null;
 };
 
-export type ContractRef = {
-  id: number;
-  name: string;
+/** The terms the hotel's rates came with: their currency and what is already in them. */
+export type RateTerms = {
   market: string | null;
   currency: "USD" | "LKR";
   /** Shown on the quotation (decision 5): are tax and service charge already in the rate? null = not stated. */
   taxIncluded: boolean | null;
   serviceChargeIncluded: boolean | null;
   source: string;
-  validFrom: string | null;
-  validTo: string | null;
 };
 
 export type CancellationTerm = { periodLabel: string | null; withinDays: number; penaltyPercent: number; penaltyBasis: string; note: string | null };
@@ -56,7 +54,7 @@ export type CancellationTerm = { periodLabel: string | null; withinDays: number;
 export type RoomPrice =
   | {
       ok: true;
-      contract: ContractRef;
+      terms: RateTerms;
       occupancy: string;
       lines: PriceLine[];
       total: Money;
@@ -76,26 +74,15 @@ export function nightsOf(checkIn: string, nights: number): string[] {
 
 const cents = (v: string | null): Cents => (v === null ? 0 : parseUsd(v));
 
-async function contractsFor(propertyId: number, nights: readonly string[], market: string | null, db: DbOrTx) {
-  const hide = await demoHidden(db);
-  const first = nights[0]!;
-  const last = nights[nights.length - 1]!;
-  const rows = await db
-    .select()
-    .from(t.rateContract)
-    .where(
-      and(
-        eq(t.rateContract.propertyId, propertyId),
-        eq(t.rateContract.status, "ACTIVE"),
-        or(isNull(t.rateContract.validFrom), lte(t.rateContract.validFrom, first)),
-        or(isNull(t.rateContract.validTo), gte(t.rateContract.validTo, last)),
-        hide ? ne(t.rateContract.source, "DEMO") : undefined,
-      ),
-    )
-    .orderBy(asc(t.rateContract.id));
-  // Guests of a market use that market's contract when the hotel has one; everyone else uses the general contract.
-  const specific = market ? rows.filter((c) => c.market === market) : [];
-  return specific.length ? specific : rows.filter((c) => c.market === null);
+/** The rate periods that price this stay: the guest's market's when they cover every night, otherwise the general ones. Null when the hotel is not quoted from. */
+async function periodsFor(property: PropertyRow, nights: readonly string[], market: string | null, db: DbOrTx) {
+  if (!property.ratesConfirmed) return null;
+  if (property.source === "DEMO" && (await demoHidden(db))) return null;
+  const all = await db.select().from(t.ratePeriod).where(eq(t.ratePeriod.propertyId, property.id)).orderBy(asc(t.ratePeriod.validFrom));
+  const covers = (periods: typeof all) => nights.every((n) => periods.some((p) => p.validFrom <= n && n <= p.validTo));
+  const specific = market ? all.filter((p) => p.market === market) : [];
+  if (specific.length && covers(specific)) return { periods: specific, market };
+  return { periods: all.filter((p) => p.market === null), market: null };
 }
 
 type RoomRow = typeof t.propertyRoom.$inferSelect;
@@ -104,8 +91,9 @@ type PropertyRow = typeof t.property.$inferSelect;
 async function priceRoomRow(room: RoomRow, property: PropertyRow, req: StayRequest, db: DbOrTx): Promise<RoomPrice> {
   const nights = nightsOf(req.checkIn, req.nights);
   const nationality = req.nationality ? await getNationality(req.nationality, db) : null;
-  const contracts = await contractsFor(property.id, nights, nationality?.market ?? null, db);
-  if (!contracts.length) return { ok: false, reason: `${property.name} has no active contract covering ${nights[0]} to ${nights[nights.length - 1]}.` };
+  const found = await periodsFor(property, nights, nationality?.market ?? null, db);
+  if (!found || !found.periods.length) return { ok: false, reason: `${property.name} has no rates covering ${nights[0]} to ${nights[nights.length - 1]}.` };
+  const { periods } = found;
 
   const facts: RoomFacts = {
     name: room.name,
@@ -123,130 +111,104 @@ async function priceRoomRow(room: RoomRow, property: PropertyRow, req: StayReque
     notes: r.notes,
   }));
 
-  let lastReason = "";
-  for (const c of contracts) {
-    const periods = await db.select().from(t.ratePeriod).where(eq(t.ratePeriod.contractId, c.id));
-    const rates = periods.length
-      ? await db
-          .select()
-          .from(t.roomRate)
-          .where(and(inArray(t.roomRate.periodId, periods.map((p) => p.id)), eq(t.roomRate.roomId, room.id), isNull(t.roomRate.supersededAt)))
-      : [];
-    const periodRates: PeriodRate[] = rates.map((r) => ({ periodId: r.periodId, mealPlan: r.mealPlan, occupancy: r.occupancy as PeriodRate["occupancy"], cents: cents(r.amount) }));
-    const supplements: SupplementFacts[] = (await db.select().from(t.rateSupplement).where(eq(t.rateSupplement.contractId, c.id))).map((s) => ({
-      kind: s.kind,
-      label: s.label,
-      cents: cents(s.amount),
-      unit: s.unit,
-      compulsory: s.compulsory,
-      appliesOn: s.appliesOn,
-    }));
-    const policy: ContractChildPolicy[] = (await db.select().from(t.rateChildPolicy).where(eq(t.rateChildPolicy.contractId, c.id))).map((p) => ({
-      appliesTo: p.appliesTo as ContractChildPolicy["appliesTo"],
-      ageFrom: Number(p.ageFrom),
-      ageTo: Number(p.ageTo),
-      bedArrangement: p.bedArrangement,
-      mealPlan: p.mealPlan,
-      charge: p.charge as ContractChildPolicy["charge"],
-      percent: p.percent === null ? null : Number(p.percent),
-      cents: p.amount === null ? null : cents(p.amount),
-      note: p.note,
-    }));
-    const stayRules: StayRule[] = (await db.select().from(t.rateStayRule).where(eq(t.rateStayRule.contractId, c.id))).map((s) => ({
-      validFrom: s.validFrom,
-      validTo: s.validTo,
-      minNights: s.minNights,
-      note: s.note,
-    }));
+  const rates = await db
+    .select()
+    .from(t.roomRate)
+    .where(and(inArray(t.roomRate.periodId, periods.map((p) => p.id)), eq(t.roomRate.roomId, room.id), isNull(t.roomRate.supersededAt)));
+  const periodRates: PeriodRate[] = rates.map((r) => ({ periodId: r.periodId, mealPlan: r.mealPlan, occupancy: r.occupancy as PeriodRate["occupancy"], cents: cents(r.amount) }));
+  const supplements: SupplementFacts[] = (await db.select().from(t.rateSupplement).where(eq(t.rateSupplement.propertyId, property.id))).map((s) => ({
+    kind: s.kind,
+    label: s.label,
+    cents: cents(s.amount),
+    unit: s.unit,
+    compulsory: s.compulsory,
+    appliesOn: s.appliesOn,
+  }));
+  const policy: HotelChildPolicy[] = (await db.select().from(t.rateChildPolicy).where(eq(t.rateChildPolicy.propertyId, property.id))).map((p) => ({
+    appliesTo: p.appliesTo as HotelChildPolicy["appliesTo"],
+    ageFrom: Number(p.ageFrom),
+    ageTo: Number(p.ageTo),
+    bedArrangement: p.bedArrangement,
+    mealPlan: p.mealPlan,
+    charge: p.charge as HotelChildPolicy["charge"],
+    percent: p.percent === null ? null : Number(p.percent),
+    cents: p.amount === null ? null : cents(p.amount),
+    note: p.note,
+  }));
+  const stayRules: StayRule[] = (await db.select().from(t.rateStayRule).where(eq(t.rateStayRule.propertyId, property.id))).map((s) => ({
+    validFrom: s.validFrom,
+    validTo: s.validTo,
+    minNights: s.minNights,
+    note: s.note,
+  }));
 
-    // Nights are priced in runs of the same meal plan (FR-4.2), each with its own rate; stay-wide rules still see the whole stay.
-    const planOf = (i: number) => (req.mealPlansByNight && req.mealPlansByNight.length === nights.length ? req.mealPlansByNight[i]! : req.mealPlan);
-    const runs: { nights: string[]; mealPlan: string }[] = [];
-    nights.forEach((night, i) => {
-      const last = runs[runs.length - 1];
-      if (last && last.mealPlan === planOf(i)) last.nights.push(night);
-      else runs.push({ nights: [night], mealPlan: planOf(i) });
+  // Nights are priced in runs of the same meal plan (FR-4.2), each with its own rate; stay-wide rules still see the whole stay.
+  const planOf = (i: number) => (req.mealPlansByNight && req.mealPlansByNight.length === nights.length ? req.mealPlansByNight[i]! : req.mealPlan);
+  const runs: { nights: string[]; mealPlan: string }[] = [];
+  nights.forEach((night, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.mealPlan === planOf(i)) last.nights.push(night);
+    else runs.push({ nights: [night], mealPlan: planOf(i) });
+  });
+  const merged = { lines: [] as PriceLine[], explain: new Set<string>(), warnings: new Set<string>(), restrictions: new Set<string>(), totalCents: 0, occupancy: "" };
+  for (const [index, run] of runs.entries()) {
+    const one = priceStay({
+      nights: run.nights,
+      mealPlan: run.mealPlan,
+      adults: req.adults,
+      childAges: req.childAges ?? [],
+      infants: req.infants ?? 0,
+      wantsBabyCot: req.wantsBabyCot ?? false,
+      room: facts,
+      periods: periods.map((p) => ({ id: p.id, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
+      rates: periodRates,
+      supplements,
+      hotelChildPolicy: policy,
+      propertyChildRules: childRules,
+      stayRules,
+      babyCot: property.babyCot,
+      stayLength: nights.length,
+      extraBedsRequested: req.extraBeds ?? 0,
+      chargeStayLevel: index === 0,
     });
-    const merged = { lines: [] as PriceLine[], explain: new Set<string>(), warnings: new Set<string>(), restrictions: new Set<string>(), totalCents: 0, occupancy: "" };
-    let failedReason: string | null = null;
-    for (const [index, run] of runs.entries()) {
-      const one = priceStay({
-        nights: run.nights,
-        mealPlan: run.mealPlan,
-        adults: req.adults,
-        childAges: req.childAges ?? [],
-        infants: req.infants ?? 0,
-        wantsBabyCot: req.wantsBabyCot ?? false,
-        room: facts,
-        periods: periods.map((p) => ({ id: p.id, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
-        rates: periodRates,
-        supplements,
-        contractChildPolicy: policy,
-        propertyChildRules: childRules,
-        stayRules,
-        babyCot: property.babyCot,
-        stayLength: nights.length,
-        extraBedsRequested: req.extraBeds ?? 0,
-        chargeStayLevel: index === 0,
-      });
-      if (!one.ok) {
-        failedReason = one.reason;
-        break;
-      }
-      merged.lines.push(...one.lines);
-      one.explain.forEach((x) => merged.explain.add(x));
-      one.warnings.forEach((x) => merged.warnings.add(x));
-      one.restrictions.forEach((x) => merged.restrictions.add(x));
-      merged.totalCents += one.totalCents;
-      merged.occupancy = one.occupancy;
-    }
-    if (failedReason !== null) {
-      lastReason = failedReason;
-      continue;
-    }
-    const result = {
-      occupancy: merged.occupancy,
-      lines: merged.lines,
-      totalCents: merged.totalCents,
-      explain: [...merged.explain],
-      warnings: [...merged.warnings],
-      restrictions: [...merged.restrictions],
-    };
-    const total: Money = { cents: result.totalCents, currency: c.currency as "USD" | "LKR" };
-    const cancellation = (await db.select().from(t.rateCancellationRule).where(eq(t.rateCancellationRule.contractId, c.id))).map((r) => ({
-      periodLabel: r.periodLabel,
-      withinDays: r.withinDays,
-      penaltyPercent: Number(r.penaltyPercent),
-      penaltyBasis: r.penaltyBasis,
-      note: r.note,
-    }));
-    return {
-      ok: true,
-      contract: {
-        id: c.id,
-        name: c.name,
-        market: c.market,
-        currency: c.currency as "USD" | "LKR",
-        taxIncluded: c.taxIncluded,
-        serviceChargeIncluded: c.serviceChargeIncluded,
-        source: c.source,
-        validFrom: c.validFrom,
-        validTo: c.validTo,
-      },
-      occupancy: result.occupancy,
-      lines: result.lines,
-      total,
-      totalUsdCents: await toUsdCents(total, db),
-      explain: result.explain,
-      warnings: result.warnings,
-      restrictions: result.restrictions,
-      cancellation,
-    };
+    if (!one.ok) return { ok: false, reason: one.reason };
+    merged.lines.push(...one.lines);
+    one.explain.forEach((x) => merged.explain.add(x));
+    one.warnings.forEach((x) => merged.warnings.add(x));
+    one.restrictions.forEach((x) => merged.restrictions.add(x));
+    merged.totalCents += one.totalCents;
+    merged.occupancy = one.occupancy;
   }
-  return { ok: false, reason: lastReason || "No contract could price this stay." };
+  const currency = property.rateCurrency as "USD" | "LKR";
+  const total: Money = { cents: merged.totalCents, currency };
+  const cancellation = (await db.select().from(t.rateCancellationRule).where(eq(t.rateCancellationRule.propertyId, property.id))).map((r) => ({
+    periodLabel: r.periodLabel,
+    withinDays: r.withinDays,
+    penaltyPercent: Number(r.penaltyPercent),
+    penaltyBasis: r.penaltyBasis,
+    note: r.note,
+  }));
+  return {
+    ok: true,
+    terms: {
+      market: found.market,
+      currency,
+      taxIncluded: property.rateTaxIncluded,
+      serviceChargeIncluded: property.rateServiceChargeIncluded,
+      source: property.source,
+    },
+    occupancy: merged.occupancy,
+    lines: merged.lines,
+    total,
+    totalUsdCents: await toUsdCents(total, db),
+    explain: [...merged.explain],
+    warnings: [...merged.warnings],
+    restrictions: [...merged.restrictions],
+    cancellation,
+  };
 }
 
-/** What one room costs for a stay, itemised, with the contract that supplied the rate and the reasons for child charges. */
+/** What one room costs for a stay, itemised, with the terms its rates came with and the reasons for child charges. */
 export async function priceRoom(roomId: number, req: StayRequest, db: DbOrTx = getDb()): Promise<RoomPrice> {
   const [room] = await db.select().from(t.propertyRoom).where(eq(t.propertyRoom.id, roomId)).limit(1);
   if (!room) return { ok: false, reason: "Unknown room." };
@@ -495,7 +457,7 @@ async function priceCandidates(props: Candidate[], q: PricingQuery, db: DbOrTx):
       dietary: { suitable: missing.length === 0, onRequest, missing },
       inclusions: inc.map((i) => ({ id: i.id, name: i.name, costCents: i.cost === null ? null : cents(i.cost) })),
       babyCot: p.babyCot,
-      demo: cheapest.rooms.every((r) => r.price.contract.source === "DEMO"),
+      demo: cheapest.rooms.every((r) => r.price.terms.source === "DEMO"),
     });
   }
   suggestions.sort((a, b) => Number(b.dietary.suitable) - Number(a.dietary.suitable) || a.cheapest.totalUsdCents - b.cheapest.totalUsdCents);

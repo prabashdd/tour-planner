@@ -16,18 +16,18 @@ export default async function MasterDataPage() {
       <PageHeader title="Master data" description="The hotels, rates, vehicles, guides and attractions that quotations are priced from. Hotel rates are kept in the Google Sheet; everything else is edited here (FR-17)." />
       <SubNav current="/admin/master-data" />
 
-      {o.contractsFlagged > 0 ? (
+      {o.ratesFlagged > 0 ? (
         <div className="mb-5">
           <Alert tone="info">
-            {o.contractsFlagged} contract{o.contractsFlagged === 1 ? " has" : "s have"} disappeared from the Google Sheet. They are still quoted from until you end them on the hotel page.
+            {o.ratesFlagged} rate{o.ratesFlagged === 1 ? " has" : "s have"} disappeared from the Google Sheet. They are still quoted from until you remove or replace them.
           </Alert>
         </div>
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Hotels with rates" value={o.hotelsRated} href="/admin/master-data/hotels?scope=rated" hint={`${o.contractsActive} active contracts`} />
-        <Stat label="Hotels without an active contract" value={o.hotelsShells.toLocaleString("en-US")} href="/admin/master-data/hotels?scope=unrated" hint="Never suggested until a contract is active" />
-        <Stat label="Draft contracts" value={o.contractsDraft} href="/admin/master-data/hotels?scope=rated" hint="Not quoted from until activated" />
+        <Stat label="Hotels with rates" value={o.hotelsRated} href="/admin/master-data/hotels?scope=rated" hint="Confirmed rates, quoted from" />
+        <Stat label="Hotels without rates" value={o.hotelsShells.toLocaleString("en-US")} href="/admin/master-data/hotels?scope=unrated" hint="Never suggested until their rates are confirmed" />
+        <Stat label="Rates not confirmed" value={o.ratesUnconfirmed} href="/admin/master-data/hotels?scope=unconfirmed" hint="Loaded, but not quoted from yet" />
         <Stat label="Destinations" value={o.destinations} href="/admin/master-data/destinations" hint={`${o.destinationsOff} switched off`} />
         <Stat label="Vehicles" value={o.vehicles} href="/admin/master-data/fleet" hint={`${o.drivers} drivers`} />
         <Stat label="Guides" value={o.guides.toLocaleString("en-US")} href="/admin/master-data/guides" />
@@ -41,7 +41,7 @@ export default async function MasterDataPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card title="Hotel rate sync" description="Head Office staff fill the Google Sheet from the hotels' contracts; the system reads it every night.">
+        <Card title="Hotel rate sync" description="Head Office staff fill the Google Sheet from the rates the hotels send; the system reads it every night.">
           {o.lastSync ? (
             <p className="text-sm">
               Last run: <strong>{o.lastSync.status.toLowerCase()}</strong> on {o.lastSync.startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC.{" "}

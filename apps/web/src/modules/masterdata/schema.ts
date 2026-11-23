@@ -62,7 +62,7 @@ export const nationality = masterdataSchema.table(
     code: text("code").primaryKey(),
     name: text("name").notNull(),
     feeClass: text("fee_class").notNull().default("FOREIGN"),
-    /** Hotel contract "market" this nationality belongs to (for example RUSSIA_CIS); null = the general market. */
+    /** The hotel rate market this nationality belongs to (for example RUSSIA_CIS); null = the general market. */
     market: text("market"),
     active: boolean("active").notNull().default(true),
     source: source(),
@@ -108,7 +108,7 @@ export const language = masterdataSchema.table("language", {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * A place to stay. `rated` is derived from the contracts but stored for fast filtering: false = a "shell" that came from
+ * A place to stay. `rated` is derived from the rate periods but stored for fast filtering: false = a "shell" that came from
  * the old system's list of 1,300+ properties and has no rooms or rates yet, so it is never suggested.
  */
 export const property = masterdataSchema.table(
@@ -130,7 +130,7 @@ export const property = masterdataSchema.table(
     email: text("email"),
     website: text("website"),
     childrenAllowed: boolean("children_allowed"),
-    /** COMPLIMENTARY, CHARGEABLE, ON_REQUEST or NOT_AVAILABLE (the charge itself is a BABY_COT supplement on the contract). */
+    /** COMPLIMENTARY, CHARGEABLE, ON_REQUEST or NOT_AVAILABLE (the charge itself is a BABY_COT supplement of the hotel's rates). */
     babyCot: text("baby_cot"),
     /** AVAILABLE, ON_REQUEST or NOT_AVAILABLE */
     extraBeds: text("extra_beds"),
@@ -139,6 +139,13 @@ export const property = masterdataSchema.table(
     vatRegistered: boolean("vat_registered"),
     paymentTerms: text("payment_terms"),
     notes: text("notes"),
+    /** The rates the hotel sent: their currency, whether tax and service charge are already in them, and a free note (ADR 0021). */
+    rateCurrency: text("rate_currency").notNull().default("USD"),
+    rateTaxIncluded: boolean("rate_tax_included"),
+    rateServiceChargeIncluded: boolean("rate_service_charge_included"),
+    rateTerms: text("rate_terms"),
+    /** false = the rates are loaded but not yet confirmed by Head Office, so the hotel is not quoted from. */
+    ratesConfirmed: boolean("rates_confirmed").notNull().default(false),
     active: boolean("active").notNull().default(true),
     rated: boolean("rated").notNull().default(false),
     source: source(),
@@ -229,63 +236,27 @@ export const propertyInclusion = masterdataSchema.table(
 );
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Hotel rates: the contract structure (as in Rate_Sheets_Review.xlsx)
+// Hotel rates: periods, rates and the hotel's conditions (ADR 0021; there is no contract layer)
 // ---------------------------------------------------------------------------------------------------------------------
-
-/**
- * One hotel contract (or offer): validity, market, currency, and the tax / service-charge flags that are shown on the
- * quotation. external_key is the stable key used by the Google Sheet ("<property code or name>|<contract name>").
- * missing_since is set when the sheet no longer lists the contract: it is only flagged, never ended automatically.
- */
-export const rateContract = masterdataSchema.table(
-  "rate_contract",
-  {
-    id: serial("id").primaryKey(),
-    propertyId: integer("property_id")
-      .notNull()
-      .references(() => property.id, { onDelete: "cascade" }),
-    externalKey: text("external_key").notNull(),
-    name: text("name").notNull(),
-    market: text("market"),
-    validFrom: date("valid_from", { mode: "string" }),
-    validTo: date("valid_to", { mode: "string" }),
-    bookingFrom: date("booking_from", { mode: "string" }),
-    bookingTo: date("booking_to", { mode: "string" }),
-    currency: text("currency").notNull().default("USD"),
-    taxIncluded: boolean("tax_included"),
-    serviceChargeIncluded: boolean("service_charge_included"),
-    terms: text("terms"),
-    /** DRAFT = loaded but not yet confirmed by Head Office, ACTIVE = quoted from, ENDED = no longer quoted. */
-    status: text("status").notNull().default("ACTIVE"),
-    source: source(),
-    missingSince: timestamp("missing_since", { withTimezone: true }),
-    createdAt: createdAt(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("rate_contract_key_idx").on(t.externalKey),
-    index("rate_contract_property_idx").on(t.propertyId),
-    check("rate_contract_status", sql`${t.status} in ('DRAFT', 'ACTIVE', 'ENDED')`),
-    check("rate_contract_currency", sql`${t.currency} in ('USD', 'LKR')`),
-  ],
-);
 
 export const ratePeriod = masterdataSchema.table(
   "rate_period",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id")
+    propertyId: integer("property_id")
       .notNull()
-      .references(() => rateContract.id, { onDelete: "cascade" }),
+      .references(() => property.id, { onDelete: "cascade" }),
+    /** null = for every guest; a market code (RUSSIA_CIS) = only for guests of that market. */
+    market: text("market"),
     label: text("label").notNull(),
     validFrom: date("valid_from", { mode: "string" }).notNull(),
     validTo: date("valid_to", { mode: "string" }).notNull(),
   },
-  (t) => [uniqueIndex("rate_period_label_idx").on(t.contractId, t.label)],
+  (t) => [uniqueIndex("rate_period_label_idx").on(t.propertyId, t.label)],
 );
 
 /**
- * A room price for one contract period, meal plan and occupancy (SGL/DBL/TPL per room per night, or UNIT for a
+ * A room price for one rate period of a hotel, meal plan and occupancy (SGL/DBL/TPL per room per night, or UNIT for a
  * whole-unit rental). Rows are never overwritten: a change closes the old row (superseded_at) and opens a new one.
  */
 export const roomRate = masterdataSchema.table(
@@ -324,9 +295,9 @@ export const rateSupplement = masterdataSchema.table(
   "rate_supplement",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id")
+    propertyId: integer("property_id")
       .notNull()
-      .references(() => rateContract.id, { onDelete: "cascade" }),
+      .references(() => property.id, { onDelete: "cascade" }),
     /** EXTRA_BED, BABY_COT, BREAKFAST, LUNCH, DINNER, GALA_DINNER, OTHER */
     kind: text("kind").notNull(),
     label: text("label"),
@@ -336,16 +307,16 @@ export const rateSupplement = masterdataSchema.table(
     appliesOn: date("applies_on", { mode: "string" }),
     note: text("note"),
   },
-  (t) => [index("rate_supplement_contract_idx").on(t.contractId)],
+  (t) => [index("rate_supplement_property_idx").on(t.propertyId)],
 );
 
 export const rateChildPolicy = masterdataSchema.table(
   "rate_child_policy",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id")
+    propertyId: integer("property_id")
       .notNull()
-      .references(() => rateContract.id, { onDelete: "cascade" }),
+      .references(() => property.id, { onDelete: "cascade" }),
     /** ACCOMMODATION or MEALS */
     appliesTo: text("applies_to").notNull(),
     ageFrom: numeric("age_from", { precision: 4, scale: 1 }).notNull(),
@@ -359,7 +330,7 @@ export const rateChildPolicy = masterdataSchema.table(
     note: text("note"),
   },
   (t) => [
-    index("rate_child_policy_contract_idx").on(t.contractId),
+    index("rate_child_policy_property_idx").on(t.propertyId),
     check("rate_child_policy_charge", sql`${t.charge} in ('FREE', 'PERCENT', 'FIXED')`),
   ],
 );
@@ -368,32 +339,32 @@ export const rateCancellationRule = masterdataSchema.table(
   "rate_cancellation_rule",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id")
+    propertyId: integer("property_id")
       .notNull()
-      .references(() => rateContract.id, { onDelete: "cascade" }),
-    /** null = applies to every period of the contract */
+      .references(() => property.id, { onDelete: "cascade" }),
+    /** null = applies to every period of the hotel */
     periodLabel: text("period_label"),
     withinDays: smallint("within_days").notNull(),
     penaltyPercent: numeric("penalty_percent", { precision: 5, scale: 2 }).notNull(),
     penaltyBasis: text("penalty_basis").notNull(),
     note: text("note"),
   },
-  (t) => [index("rate_cancellation_contract_idx").on(t.contractId)],
+  (t) => [index("rate_cancellation_property_idx").on(t.propertyId)],
 );
 
 export const rateStayRule = masterdataSchema.table(
   "rate_stay_rule",
   {
     id: serial("id").primaryKey(),
-    contractId: integer("contract_id")
+    propertyId: integer("property_id")
       .notNull()
-      .references(() => rateContract.id, { onDelete: "cascade" }),
+      .references(() => property.id, { onDelete: "cascade" }),
     validFrom: date("valid_from", { mode: "string" }).notNull(),
     validTo: date("valid_to", { mode: "string" }).notNull(),
     minNights: smallint("min_nights").notNull(),
     note: text("note"),
   },
-  (t) => [index("rate_stay_rule_contract_idx").on(t.contractId)],
+  (t) => [index("rate_stay_rule_property_idx").on(t.propertyId)],
 );
 
 // ---------------------------------------------------------------------------------------------------------------------

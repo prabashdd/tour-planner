@@ -8,28 +8,25 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusBadge } from "@/components/status-badge";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getPropertyDetail, listPropertyPhotos, PHOTOS_PER_HOTEL, type ContractDetail } from "@/modules/masterdata/server";
+import { getPropertyDetail, listPropertyPhotos, PHOTOS_PER_HOTEL, type RatesDetail } from "@/modules/masterdata/server";
 import { KeyValue, money, yesNo } from "../../ui";
-import { addHotelPhotoAction, removeHotelPhotoAction, setContractStatusAction } from "../actions";
+import { addHotelPhotoAction, removeHotelPhotoAction, setRatesConfirmedAction } from "../actions";
 
 export const metadata: Metadata = { title: "Hotel" };
 
 const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
 
-function ContractCard({ c, propertyId, canWrite }: { c: ContractDetail; propertyId: number; canWrite: boolean }) {
+function RatesCard({ c, propertyId, canWrite }: { c: RatesDetail; propertyId: number; canWrite: boolean }) {
   return (
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-base font-bold">{c.name}</h3>
-          <p className="mt-1 text-sm text-muted">
-            {c.validFrom ?? "No start"} to {c.validTo ?? "no end"} · {c.currency}
-            {c.market ? ` · market ${c.market}` : ""} · from {c.source === "SHEET" ? "the sheet" : words(c.source)}
-          </p>
+          <h3 className="text-base font-bold">Rates</h3>
+          <p className="mt-1 text-sm text-muted">Priced in {c.currency}. They come from the Google Sheet.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={c.status === "ACTIVE" ? "confirmed" : c.status === "DRAFT" ? "draft" : "cancelled"} label={c.status === "ACTIVE" ? "Active" : c.status === "DRAFT" ? "Draft: not quoted from" : "Ended"} />
-          {c.missing ? <StatusBadge status="review" label="Not in the sheet any more" /> : null}
+          <StatusBadge status={c.confirmed ? "confirmed" : "draft"} label={c.confirmed ? "Confirmed" : "Not confirmed: not quoted from"} />
+          {c.flagged > 0 ? <StatusBadge status="review" label={`${c.flagged} not in the sheet any more`} /> : null}
         </div>
       </div>
 
@@ -37,12 +34,11 @@ function ContractCard({ c, propertyId, canWrite }: { c: ContractDetail; property
         <KeyValue items={[["Tax included", yesNo(c.taxIncluded)], ["Service charge included", yesNo(c.serviceChargeIncluded)], ["Terms", c.terms]]} />
       </div>
 
-      {canWrite && c.status !== "ENDED" ? (
-        <ActionForm action={setContractStatusAction} className="mt-4 flex flex-wrap items-center gap-3">
-          <input type="hidden" name="contractId" value={c.id} />
+      {canWrite ? (
+        <ActionForm action={setRatesConfirmedAction} className="mt-4 flex flex-wrap items-center gap-3">
           <input type="hidden" name="propertyId" value={propertyId} />
-          <input type="hidden" name="status" value={c.status === "DRAFT" ? "ACTIVE" : "ENDED"} />
-          <SubmitButton variant={c.status === "DRAFT" ? "primary" : "secondary"}>{c.status === "DRAFT" ? "Activate this contract" : "End this contract"}</SubmitButton>
+          <input type="hidden" name="confirmed" value={c.confirmed ? "no" : "yes"} />
+          <SubmitButton variant={c.confirmed ? "secondary" : "primary"}>{c.confirmed ? "Stop quoting from these rates" : "Confirm these rates"}</SubmitButton>
         </ActionForm>
       ) : null}
 
@@ -57,6 +53,7 @@ function ContractCard({ c, propertyId, canWrite }: { c: ContractDetail; property
                 <th className={TH}>Period</th>
                 <th className={TH}>From</th>
                 <th className={TH}>To</th>
+                <th className={TH}>Market</th>
               </tr>
             </thead>
             <tbody>
@@ -65,6 +62,7 @@ function ContractCard({ c, propertyId, canWrite }: { c: ContractDetail; property
                   <td className={TD}>{p.label}</td>
                   <td className={TD}>{p.validFrom}</td>
                   <td className={TD}>{p.validTo}</td>
+                  <td className={TD}>{p.market ?? <span className="text-muted">Everyone</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -96,7 +94,7 @@ function ContractCard({ c, propertyId, canWrite }: { c: ContractDetail; property
               </tbody>
             </TableWrap>
           ) : (
-            <p className="text-sm text-muted">No rates are loaded for this contract.</p>
+            <p className="text-sm text-muted">No rates are loaded for this hotel.</p>
           )}
         </div>
       </details>
@@ -293,11 +291,8 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
           </Card>
         ) : null}
 
-        <h2 className="mt-2 text-lg font-extrabold">Contracts ({d.contracts.length})</h2>
-        {d.contracts.length === 0 ? <Alert tone="info">This hotel has no contract, so it is not suggested on quotations. Add its rates to the Google Sheet.</Alert> : null}
-        {d.contracts.map((c) => (
-          <ContractCard key={c.id} c={c} propertyId={propertyId} canWrite={canWrite} />
-        ))}
+        <h2 className="mt-2 text-lg font-extrabold">Rates</h2>
+        {d.rates === null ? <Alert tone="info">This hotel has no rates yet, so it is not suggested on quotations. Add its rates to the Google Sheet.</Alert> : <RatesCard c={d.rates} propertyId={propertyId} canWrite={canWrite} />}
       </div>
     </>
   );

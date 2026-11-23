@@ -60,9 +60,8 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         checkIn: stay.segment.checkIn,
         checkOut: stay.segment.checkOut,
         nights: stay.segment.nights,
-        contract: rooms[0]?.price.contract.name ?? "",
-        taxIncluded: rooms[0]?.price.contract.taxIncluded ?? null,
-        serviceChargeIncluded: rooms[0]?.price.contract.serviceChargeIncluded ?? null,
+        taxIncluded: rooms[0]?.price.terms.taxIncluded ?? null,
+        serviceChargeIncluded: rooms[0]?.price.terms.serviceChargeIncluded ?? null,
         cancellation: [...new Set(rooms.flatMap((r) => r.price.cancellation.map((c) => `${c.periodLabel ? `${c.periodLabel}: ` : ""}within ${c.withinDays} days ${c.penaltyPercent}% of ${c.penaltyBasis.toLowerCase().replaceAll("_", " ")}${c.note ? `. ${c.note}` : ""}`)))],
         rooms: [],
         restrictions: [],
@@ -74,7 +73,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         const roomLabel = rooms.length > 1 ? `Room ${ri + 1} (${people})` : people;
         note.rooms.push({ label: roomLabel, explain: r.price.explain, warnings: r.price.warnings });
         for (const l of r.price.lines) {
-          const currency = r.price.contract.currency;
+          const currency = r.price.terms.currency;
           const unit = currency === "LKR" ? usd(l.unitCents) : l.unitCents;
           const total = currency === "LKR" ? usd(l.totalCents) : l.totalCents;
           lines.push({

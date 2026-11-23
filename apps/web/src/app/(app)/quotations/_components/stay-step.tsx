@@ -161,7 +161,7 @@ function Suggestions({
   dietaryNames,
   chosenPropertyId,
   title = "Hotels for this stay",
-  emptyMessage = "No hotel with an active contract can host this party on these dates. Check the dates, or ask Head Office to add rates.",
+  emptyMessage = "No hotel with confirmed rates can host this party on these dates. Check the dates, or ask Head Office to add rates.",
   outside,
 }: {
   quotation: QuotationView;
@@ -228,7 +228,7 @@ function Suggestions({
                           {o.rooms.length > 1 ? `Room ${ri + 1}: ` : ""}
                           {r.adults} adult{r.adults === 1 ? "" : "s"}
                           {r.childAges.length ? `, children aged ${r.childAges.join(", ")}` : ""}
-                          {r.infants ? `, ${r.infants} infant${r.infants === 1 ? "" : "s"}` : ""} ({r.price.occupancy}). Tax {r.price.contract.taxIncluded === null ? "not stated" : r.price.contract.taxIncluded ? "included" : "not included"}; service charge {r.price.contract.serviceChargeIncluded === null ? "not stated" : r.price.contract.serviceChargeIncluded ? "included" : "not included"}.
+                          {r.infants ? `, ${r.infants} infant${r.infants === 1 ? "" : "s"}` : ""} ({r.price.occupancy}). Tax {r.price.terms.taxIncluded === null ? "not stated" : r.price.terms.taxIncluded ? "included" : "not included"}; service charge {r.price.terms.serviceChargeIncluded === null ? "not stated" : r.price.terms.serviceChargeIncluded ? "included" : "not included"}.
                           {r.price.explain.length ? (
                             <span className="mt-0.5 block text-ink-2">
                               {r.price.explain.map((x) => (

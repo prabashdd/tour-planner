@@ -234,10 +234,10 @@ describe("hotels", () => {
     await saveChildRules(ACTOR, id, [rule, { ...rule, bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", ageFrom: 6, ageTo: 14 }]);
     expect(await db().select().from(t.propertyChildRule)).toHaveLength(2);
 
-    // End to end: a contract with a rate, then a child aged 8 sharing is free by this rule
+    // End to end: a rate for the hotel, then a child aged 8 sharing is free by this rule
     const { id: roomId } = await saveRoom(ACTOR, id, null, { name: "Std", categoryId: null, pricingUnit: "ROOM", unitCount: null, bedrooms: null, maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1, notes: "", active: true });
-    const [c] = await db().insert(t.rateContract).values({ propertyId: id, externalKey: "k", name: "C", status: "ACTIVE", currency: "USD", source: "MANUAL" }).returning();
-    const [p] = await db().insert(t.ratePeriod).values({ contractId: c!.id, label: "All", validFrom: "2027-01-01", validTo: "2027-12-31" }).returning();
+    await db().update(t.property).set({ ratesConfirmed: true, rateCurrency: "USD" }).where(eq(t.property.id, id));
+    const [p] = await db().insert(t.ratePeriod).values({ propertyId: id, label: "All", validFrom: "2027-01-01", validTo: "2027-12-31" }).returning();
     await db().insert(t.roomRate).values({ periodId: p!.id, roomId, mealPlan: "BB", occupancy: "DBL", amount: "100.00" });
     const price = await priceRoom(roomId, { checkIn: "2027-02-01", nights: 2, mealPlan: "BB", adults: 2, childAges: [8] });
     expect(price.ok && price.total.cents).toBe(20000);

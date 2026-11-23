@@ -86,12 +86,12 @@ The old service had CRUD for ~40 tables. The new `masterdata` module is built ba
 - **When:** nightly Vercel Cron per environment, plus a "Sync now" button. Each run is stored (who/when/counts/errors).
 - **UAT and PROD** point at different sheets (or tabs) via settings.
 - **Decisions (2026-11-21):**
-  1. **Real contract structure.** Rates follow each hotel's own contract periods (not only the three global seasons), as in `D:\dev\costing\Rate_Sheets_Review.xlsx`: contract, periods, room x meal plan x occupancy, supplements, child policy, cancellation and stay rules. Market (for example Russia/CIS) maps to nationality. Offers with booking windows come later.
-  2. **Who fills it:** Head Office staff only, copying from hotel contracts. One long-format row per rate.
+  1. **Real rate structure (amended 2026-11-23, ADR 0021: no contract layer).** Rates follow each hotel's own rate periods (not only the three global seasons), as in `D:\dev\costing\Rate_Sheets_Review.xlsx`: hotel terms, periods, room x meal plan x occupancy, supplements, child policy, cancellation and stay rules. Market (for example Russia/CIS) maps to nationality. Offers with booking windows come later.
+  2. **Who fills it:** Head Office staff only, copying from the rates the hotels send. One long-format row per rate.
   3. **Scope:** hotels first. Other families (per-km, attraction fees, misc costs, tuk-tuk, packages, promotions, guide accommodation) become extra tabs on the same mechanism later.
   4. **Sync behaviour:** new and changed rows that pass validation are applied automatically (close-and-open); the diff is shown afterward. Rows that disappear from the sheet are only flagged, never auto-ended. Rows with errors are reported by sheet row and skipped.
-  5. **Tax and service charge:** stored as a flag per contract (tax included, service charge included) and shown on the quotation.
-- **Sheet layout:** tabs `Contracts`, `Periods`, `Rates`, `Supplements`, `Child policy`, `Cancellation & stay`, `Notes` (the same shape as `Rate_Sheets_Review.xlsx`, which already carries a Checked / Comment column pair for staff review). Template: `docs/Rate-Sheet-Template.xlsx` (a Rooms tab was added).
+  5. **Tax and service charge:** stored as a flag per hotel (tax included, service charge included) and shown on the quotation.
+- **Sheet layout:** tabs `Hotels`, `Periods`, `Rooms`, `Rates`, `Supplements`, `Child policy`, `Cancellation & stay`, `Notes` (the same shape as `Rate_Sheets_Review.xlsx`, which already carries a Checked / Comment column pair for staff review). Template: `docs/Rate-Sheet-Template.xlsx` (a Rooms tab was added).
 - **Settings page** (typed, validated, audited, optimistic-locked, per-field errors, as in Oud): company profile and letterhead, USD/LKR rate, tax % (18), outside-meal km (15) and per-km rate, markup threshold (8%) and default markup, quotation validity and payment terms, invoice numbering, season date ranges, review-required per team, sheet sync config, notification settings, demo-data switch. Secrets are not editable in the UI.
 
 ## 6. Environments, CI/CD, GitHub workflows

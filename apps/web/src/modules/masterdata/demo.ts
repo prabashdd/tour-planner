@@ -55,7 +55,7 @@ export async function seedDemoData(db: Database = getDb()): Promise<DemoReport> 
 async function run(tx: Tx): Promise<DemoReport> {
   const report: DemoReport = {};
 
-  // ---- clear the previous demo rows (children go with their property / contract)
+  // ---- clear the previous demo rows (children go with their property)
   await tx.delete(t.property).where(eq(t.property.source, "DEMO"));
   await tx.delete(t.rate).where(eq(t.rate.source, "DEMO"));
   await tx.delete(t.siteTourPackage).where(eq(t.siteTourPackage.source, "DEMO"));
@@ -157,7 +157,7 @@ async function run(tx: Tx): Promise<DemoReport> {
   }
   report.rates = rates.length;
 
-  // ---- hotels with a full contract each
+  // ---- hotels with a full set of rates each
   const types = new Map((await tx.select().from(t.propertyType)).map((p) => [p.name, p.id]));
   const categories = new Map((await tx.select().from(t.roomCategory)).map((c) => [c.name, c.id]));
   const inclusions = await tx.select().from(t.hotelInclusion);
@@ -180,6 +180,11 @@ async function run(tx: Tx): Promise<DemoReport> {
         checkOutTime: "11:00",
         source: "DEMO",
         rated: true,
+        ratesConfirmed: true,
+        rateCurrency: h.lkr ? "LKR" : "USD",
+        rateTaxIncluded: h.stars >= 4,
+        rateServiceChargeIncluded: h.stars >= 4 ? true : false,
+        rateTerms: "Demo data: invented rates for testing only.",
       })
       .returning({ id: t.property.id });
     const propertyId = p!.id;
@@ -208,31 +213,13 @@ async function run(tx: Tx): Promise<DemoReport> {
     await tx.insert(t.propertyDietary).values(dietIds.map((dietaryId, i) => ({ propertyId, dietaryId, onRequest: i === 1 })));
     if (inclusions.length) await tx.insert(t.propertyInclusion).values(inclusions.slice(0, 2).map((i) => ({ propertyId, inclusionId: i.id, cost: null })));
 
-    const [contract] = await tx
-      .insert(t.rateContract)
-      .values({
-        propertyId,
-        externalKey: `demo|${h.name.toLowerCase()}`,
-        name: "Demo contract 2026-28",
-        validFrom: "2026-11-01",
-        validTo: "2028-04-30",
-        currency: h.lkr ? "LKR" : "USD",
-        taxIncluded: h.stars >= 4,
-        serviceChargeIncluded: h.stars >= 4 ? true : false,
-        terms: "Demo data: invented rates for testing only.",
-        status: "ACTIVE",
-        source: "DEMO",
-      })
-      .returning({ id: t.rateContract.id });
-    const contractId = contract!.id;
-
     const periods = await tx
       .insert(t.ratePeriod)
-      .values(PERIODS.map((pd) => ({ contractId, label: pd.label, validFrom: pd.from, validTo: pd.to })))
+      .values(PERIODS.map((pd) => ({ propertyId, label: pd.label, validFrom: pd.from, validTo: pd.to })))
       .returning({ id: t.ratePeriod.id, label: t.ratePeriod.label });
 
     const rateRows: (typeof t.roomRate.$inferInsert)[] = [];
-    const unit = h.lkr ? 350 : 1; // LKR contract: amounts in rupees
+    const unit = h.lkr ? 350 : 1; // LKR hotel: amounts in rupees
     for (const period of periods) {
       const factor = PERIODS.find((pd) => pd.label === period.label)!.factor;
       for (const room of rooms) {
@@ -249,22 +236,22 @@ async function run(tx: Tx): Promise<DemoReport> {
     await tx.insert(t.roomRate).values(rateRows);
 
     const supplements: (typeof t.rateSupplement.$inferInsert)[] = [
-      { contractId, kind: "EXTRA_BED", label: "Additional bed", amount: dollars(30 * unit), unit: "PER_NIGHT", compulsory: false },
-      { contractId, kind: "BABY_COT", label: "Baby cot", amount: dollars(h.stars >= 4 ? 0 : 5 * unit), unit: "PER_NIGHT", compulsory: false },
-      { contractId, kind: "GALA_DINNER", label: "Christmas Eve gala dinner", amount: dollars(100 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-24" },
-      { contractId, kind: "GALA_DINNER", label: "New Year's Eve gala dinner", amount: dollars(115 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-31" },
+      { propertyId, kind: "EXTRA_BED", label: "Additional bed", amount: dollars(30 * unit), unit: "PER_NIGHT", compulsory: false },
+      { propertyId, kind: "BABY_COT", label: "Baby cot", amount: dollars(h.stars >= 4 ? 0 : 5 * unit), unit: "PER_NIGHT", compulsory: false },
+      { propertyId, kind: "GALA_DINNER", label: "Christmas Eve gala dinner", amount: dollars(100 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-24" },
+      { propertyId, kind: "GALA_DINNER", label: "New Year's Eve gala dinner", amount: dollars(115 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-31" },
     ];
     await tx.insert(t.rateSupplement).values(supplements);
     await tx.insert(t.rateChildPolicy).values(
       h.childVariant === "B"
-        ? [{ contractId, appliesTo: "ACCOMMODATION", ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "FIXED", amount: dollars(25 * unit), note: "Demo: extra-bed child, fixed per night." }]
+        ? [{ propertyId, appliesTo: "ACCOMMODATION", ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "FIXED", amount: dollars(25 * unit), note: "Demo: extra-bed child, fixed per night." }]
         : [
-            { contractId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: "50.00", note: "Demo: 50% of the per-person rate." },
-            { contractId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "PERCENT", percent: "75.00", note: "Demo: 75% of the per-person rate with an extra bed." },
+            { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: "50.00", note: "Demo: 50% of the per-person rate." },
+            { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "PERCENT", percent: "75.00", note: "Demo: 75% of the per-person rate with an extra bed." },
           ],
     );
-    await tx.insert(t.rateCancellationRule).values({ contractId, periodLabel: null, withinDays: 21, penaltyPercent: "100.00", penaltyBasis: "WHOLE_STAY", note: "Demo: free until 21 days before arrival." });
-    if (h.nye) await tx.insert(t.rateStayRule).values({ contractId, validFrom: "2026-12-28", validTo: "2027-01-03", minNights: 3, note: "Demo: minimum 3 nights over New Year." });
+    await tx.insert(t.rateCancellationRule).values({ propertyId, periodLabel: null, withinDays: 21, penaltyPercent: "100.00", penaltyBasis: "WHOLE_STAY", note: "Demo: free until 21 days before arrival." });
+    if (h.nye) await tx.insert(t.rateStayRule).values({ propertyId, validFrom: "2026-12-28", validTo: "2027-01-03", minNights: 3, note: "Demo: minimum 3 nights over New Year." });
     hotels++;
   }
   report.hotels = hotels;

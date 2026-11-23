@@ -1,6 +1,6 @@
 # ADR 0005: Master data built from its consumers, hotel rates from a Google Sheet
 
-Status: accepted and built (Phase 2, 2026-11-21)
+Status: accepted and built (Phase 2, 2026-11-21). **Amended 2026-11-23 by ADR 0021: there is no contract layer; a hotel's rate periods, rates, supplements, child policy and rules belong to the hotel, and the sheet's Contracts tab is now Hotels.** Read "contract" below as "the hotel's rates".
 
 ## Context
 

@@ -17,64 +17,50 @@ function chunk<T>(items: readonly T[], size = 5000): T[][] {
   return out;
 }
 
-/** Everything the sheet could change: contracts that are not DEMO, their children, and all properties and rooms. */
+/** Everything the sheet could change: every hotel's rate terms, periods, rates and supporting lines, and all rooms. */
 export async function loadSnapshot(db: DbOrTx): Promise<Snapshot> {
-  const properties = await db.select({ id: t.property.id, name: t.property.name, code: t.property.code }).from(t.property);
+  // Hotels flagged DEMO belong to the demo data and are never matched by the sheet
+  const propertyRows = await db.select().from(t.property).where(ne(t.property.source, "DEMO"));
   const roomRows = await db
     .select({ r: t.propertyRoom, category: t.roomCategory.name })
     .from(t.propertyRoom)
     .leftJoin(t.roomCategory, eq(t.roomCategory.id, t.propertyRoom.categoryId));
-  const contractRows = await db.select().from(t.rateContract).where(ne(t.rateContract.source, "DEMO"));
-  const ids = contractRows.map((c) => c.id);
-  const byContract = async <T>(load: (part: number[]) => Promise<T[]>) => (ids.length ? (await Promise.all(chunk(ids).map(load))).flat() : []);
-
-  const periodRows = await byContract((p) => db.select().from(t.ratePeriod).where(inArray(t.ratePeriod.contractId, p)));
+  const periodRows = await db.select().from(t.ratePeriod);
   const periodIds = periodRows.map((p) => p.id);
   const rateRows = periodIds.length
     ? (await Promise.all(chunk(periodIds).map((p) => db.select().from(t.roomRate).where(and(inArray(t.roomRate.periodId, p), isNull(t.roomRate.supersededAt)))))).flat()
     : [];
-  const supplements = await byContract((p) => db.select().from(t.rateSupplement).where(inArray(t.rateSupplement.contractId, p)));
-  const child = await byContract((p) => db.select().from(t.rateChildPolicy).where(inArray(t.rateChildPolicy.contractId, p)));
-  const cancel = await byContract((p) => db.select().from(t.rateCancellationRule).where(inArray(t.rateCancellationRule.contractId, p)));
-  const stay = await byContract((p) => db.select().from(t.rateStayRule).where(inArray(t.rateStayRule.contractId, p)));
+  const supplements = await db.select().from(t.rateSupplement);
+  const child = await db.select().from(t.rateChildPolicy);
+  const cancel = await db.select().from(t.rateCancellationRule);
+  const stay = await db.select().from(t.rateStayRule);
 
   return {
-    properties,
+    properties: propertyRows.map((p) => ({ id: p.id, name: p.name, code: p.code, currency: p.rateCurrency as "USD" | "LKR", taxIncluded: p.rateTaxIncluded, serviceChargeIncluded: p.rateServiceChargeIncluded, terms: p.rateTerms, confirmed: p.ratesConfirmed, source: p.source })),
     rooms: roomRows.map(({ r, category }) => ({ id: r.id, propertyId: r.propertyId, name: r.name, category, pricingUnit: r.pricingUnit as "ROOM" | "UNIT", units: r.unitCount, maxTotal: r.maxTotal, maxAdults: r.maxAdults, maxChildren: r.maxChildren, maxExtraBeds: r.maxExtraBeds, notes: r.notes })),
-    contracts: contractRows.map((c) => ({ id: c.id, propertyId: c.propertyId, key: c.externalKey, name: c.name, market: c.market, validFrom: c.validFrom, validTo: c.validTo, bookingFrom: c.bookingFrom, bookingTo: c.bookingTo, currency: c.currency as "USD" | "LKR", taxIncluded: c.taxIncluded, serviceChargeIncluded: c.serviceChargeIncluded, terms: c.terms, status: c.status, source: c.source, missing: c.missingSince !== null })),
-    periods: periodRows.map((p) => ({ id: p.id, contractId: p.contractId, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
+    periods: periodRows.map((p) => ({ id: p.id, propertyId: p.propertyId, market: p.market, label: p.label, validFrom: p.validFrom, validTo: p.validTo })),
     rates: rateRows.map((r) => ({ id: r.id, periodId: r.periodId, roomId: r.roomId, mealPlan: r.mealPlan, occupancy: r.occupancy, cents: parseUsd(r.amount), note: r.note, missing: r.missingSince !== null })),
-    supplements: supplements.map((s) => ({ id: s.id, contractId: s.contractId, kind: s.kind, label: s.label, cents: parseUsd(s.amount), unit: s.unit, compulsory: s.compulsory, appliesOn: s.appliesOn, note: s.note })),
-    childPolicy: child.map((c) => ({ id: c.id, contractId: c.contractId, appliesTo: c.appliesTo, ageFrom: Number(c.ageFrom), ageTo: Number(c.ageTo), bed: c.bedArrangement, mealPlan: c.mealPlan, charge: c.charge, percent: num(c.percent), cents: cents(c.amount), note: c.note })),
-    cancellations: cancel.map((c) => ({ id: c.id, contractId: c.contractId, period: c.periodLabel, withinDays: c.withinDays, penaltyPercent: Number(c.penaltyPercent), basis: c.penaltyBasis, note: c.note })),
-    stayRules: stay.map((s) => ({ id: s.id, contractId: s.contractId, from: s.validFrom, to: s.validTo, minNights: s.minNights, note: s.note })),
+    supplements: supplements.map((s) => ({ id: s.id, propertyId: s.propertyId, kind: s.kind, label: s.label, cents: parseUsd(s.amount), unit: s.unit, compulsory: s.compulsory, appliesOn: s.appliesOn, note: s.note })),
+    childPolicy: child.map((c) => ({ id: c.id, propertyId: c.propertyId, appliesTo: c.appliesTo, ageFrom: Number(c.ageFrom), ageTo: Number(c.ageTo), bed: c.bedArrangement, mealPlan: c.mealPlan, charge: c.charge, percent: num(c.percent), cents: cents(c.amount), note: c.note })),
+    cancellations: cancel.map((c) => ({ id: c.id, propertyId: c.propertyId, period: c.periodLabel, withinDays: c.withinDays, penaltyPercent: Number(c.penaltyPercent), basis: c.penaltyBasis, note: c.note })),
+    stayRules: stay.map((s) => ({ id: s.id, propertyId: s.propertyId, from: s.validFrom, to: s.validTo, minNights: s.minNights, note: s.note })),
   };
 }
 
-const PRIORITY: Record<string, number> = { room: 0, contract: 1, period: 2, rate: 3, supplement: 4, child: 4, cancellation: 4, stay: 4 };
+const PRIORITY: Record<string, number> = { room: 0, hotel: 1, period: 2, rate: 3, supplement: 4, child: 4, cancellation: 4, stay: 4 };
 
-/** Carry out a plan. Rooms first, then contracts, periods and rates, then the contract's supporting lines. */
+/** Carry out a plan. Rooms first, then the hotel's terms, periods and rates, then its supporting lines. */
 export async function applyPlan(tx: Tx, plan: Plan): Promise<void> {
   const ops = [...plan.ops].sort((a, b) => (PRIORITY[a.t.split(".")[0]!] ?? 9) - (PRIORITY[b.t.split(".")[0]!] ?? 9));
   const now = new Date();
-  const contractIds = new Map<string, number>();
   const periodIds = new Map<string, number>();
   const roomIds = new Map<string, number>();
 
-  const contractId = async (ckey: string) => {
-    if (!contractIds.has(ckey)) {
-      const [row] = await tx.select({ id: t.rateContract.id }).from(t.rateContract).where(eq(t.rateContract.externalKey, ckey)).limit(1);
-      if (!row) throw new Error(`Contract ${ckey} is not in the database`);
-      contractIds.set(ckey, row.id);
-    }
-    return contractIds.get(ckey)!;
-  };
-  const periodId = async (ckey: string, label: string) => {
-    const k = `${ckey}#${normalName(label)}`;
+  const periodId = async (propertyId: number, label: string) => {
+    const k = `${propertyId}#${normalName(label)}`;
     if (!periodIds.has(k)) {
-      const cid = await contractId(ckey);
-      const rows = await tx.select().from(t.ratePeriod).where(eq(t.ratePeriod.contractId, cid));
-      for (const r of rows) periodIds.set(`${ckey}#${normalName(r.label)}`, r.id);
+      const rows = await tx.select().from(t.ratePeriod).where(eq(t.ratePeriod.propertyId, propertyId));
+      for (const r of rows) periodIds.set(`${propertyId}#${normalName(r.label)}`, r.id);
       if (!periodIds.has(k)) throw new Error(`Period ${label} is not in the database`);
     }
     return periodIds.get(k)!;
@@ -97,23 +83,6 @@ export async function applyPlan(tx: Tx, plan: Plan): Promise<void> {
     maxExtraBeds: d.maxExtraBeds,
     notes: d.notes,
   });
-  const contractValues = (d: Extract<Op, { t: "contract.create" }>["data"]) => ({
-    propertyId: d.propertyId,
-    name: d.name,
-    market: d.market,
-    validFrom: d.validFrom,
-    validTo: d.validTo,
-    bookingFrom: d.bookingFrom,
-    bookingTo: d.bookingTo,
-    currency: d.currency,
-    taxIncluded: d.taxIncluded,
-    serviceChargeIncluded: d.serviceChargeIncluded,
-    terms: d.terms,
-    status: d.status,
-    source: "SHEET" as const,
-    updatedAt: now,
-  });
-
   for (const op of ops) {
     switch (op.t) {
       case "room.create": {
@@ -124,33 +93,25 @@ export async function applyPlan(tx: Tx, plan: Plan): Promise<void> {
       case "room.update":
         await tx.update(t.propertyRoom).set(await roomValues(op.data)).where(eq(t.propertyRoom.id, op.id));
         break;
-      case "contract.create": {
-        const [row] = await tx.insert(t.rateContract).values({ externalKey: op.ckey, ...contractValues(op.data) }).returning({ id: t.rateContract.id });
-        contractIds.set(op.ckey, row!.id);
-        break;
-      }
-      case "contract.update":
-        await tx.update(t.rateContract).set({ ...contractValues(op.data), missingSince: null }).where(eq(t.rateContract.id, op.id));
-        break;
-      case "contract.flag":
-        await tx.update(t.rateContract).set({ missingSince: now }).where(eq(t.rateContract.id, op.id));
-        break;
-      case "contract.unflag":
-        await tx.update(t.rateContract).set({ missingSince: null }).where(eq(t.rateContract.id, op.id));
+      case "hotel.update":
+        await tx
+          .update(t.property)
+          .set({ rateCurrency: op.data.currency, rateTaxIncluded: op.data.taxIncluded, rateServiceChargeIncluded: op.data.serviceChargeIncluded, rateTerms: op.data.terms, ratesConfirmed: op.data.confirmed })
+          .where(eq(t.property.id, op.id));
         break;
       case "period.create": {
-        const [row] = await tx.insert(t.ratePeriod).values({ contractId: await contractId(op.ckey), label: op.label, validFrom: op.from, validTo: op.to }).returning({ id: t.ratePeriod.id });
-        periodIds.set(`${op.ckey}#${normalName(op.label)}`, row!.id);
+        const [row] = await tx.insert(t.ratePeriod).values({ propertyId: op.propertyId, market: op.market, label: op.label, validFrom: op.from, validTo: op.to }).returning({ id: t.ratePeriod.id });
+        periodIds.set(`${op.propertyId}#${normalName(op.label)}`, row!.id);
         break;
       }
       case "period.update":
-        await tx.update(t.ratePeriod).set({ validFrom: op.from, validTo: op.to }).where(eq(t.ratePeriod.id, op.id));
+        await tx.update(t.ratePeriod).set({ market: op.market, validFrom: op.from, validTo: op.to }).where(eq(t.ratePeriod.id, op.id));
         break;
       case "rate.create": {
         const roomId = "id" in op.roomRef ? op.roomRef.id : roomIds.get(`${op.roomRef.propertyId}#${normalName(op.roomRef.name)}`);
         if (!roomId) throw new Error("Room was not created");
         if (op.supersedeId !== null) await tx.update(t.roomRate).set({ supersededAt: now }).where(eq(t.roomRate.id, op.supersedeId));
-        await tx.insert(t.roomRate).values({ periodId: await periodId(op.ckey, op.period), roomId, mealPlan: op.mealPlan, occupancy: op.occupancy, amount: toDecimalString(op.cents), note: op.note, source: "SHEET" });
+        await tx.insert(t.roomRate).values({ periodId: await periodId(op.propertyId, op.period), roomId, mealPlan: op.mealPlan, occupancy: op.occupancy, amount: toDecimalString(op.cents), note: op.note, source: "SHEET" });
         break;
       }
       case "rate.flag":
@@ -160,25 +121,25 @@ export async function applyPlan(tx: Tx, plan: Plan): Promise<void> {
         await tx.update(t.roomRate).set({ missingSince: null }).where(eq(t.roomRate.id, op.id));
         break;
       case "supplement.create":
-        await tx.insert(t.rateSupplement).values({ contractId: await contractId(op.ckey), kind: op.row.kind, label: op.row.label, amount: toDecimalString(op.row.cents), unit: op.row.unit, compulsory: op.row.compulsory, appliesOn: op.row.appliesOn, note: op.row.note });
+        await tx.insert(t.rateSupplement).values({ propertyId: op.propertyId, kind: op.row.kind, label: op.row.label, amount: toDecimalString(op.row.cents), unit: op.row.unit, compulsory: op.row.compulsory, appliesOn: op.row.appliesOn, note: op.row.note });
         break;
       case "supplement.update":
         await tx.update(t.rateSupplement).set({ amount: toDecimalString(op.row.cents), unit: op.row.unit, compulsory: op.row.compulsory, note: op.row.note }).where(eq(t.rateSupplement.id, op.id));
         break;
       case "child.create":
-        await tx.insert(t.rateChildPolicy).values({ contractId: await contractId(op.ckey), appliesTo: op.row.appliesTo, ageFrom: String(op.row.ageFrom), ageTo: String(op.row.ageTo), bedArrangement: op.row.bed, mealPlan: op.row.mealPlan, charge: op.row.charge, percent: op.row.percent === null ? null : String(op.row.percent), amount: dec(op.row.cents), note: op.row.note });
+        await tx.insert(t.rateChildPolicy).values({ propertyId: op.propertyId, appliesTo: op.row.appliesTo, ageFrom: String(op.row.ageFrom), ageTo: String(op.row.ageTo), bedArrangement: op.row.bed, mealPlan: op.row.mealPlan, charge: op.row.charge, percent: op.row.percent === null ? null : String(op.row.percent), amount: dec(op.row.cents), note: op.row.note });
         break;
       case "child.update":
         await tx.update(t.rateChildPolicy).set({ charge: op.row.charge, percent: op.row.percent === null ? null : String(op.row.percent), amount: dec(op.row.cents), note: op.row.note }).where(eq(t.rateChildPolicy.id, op.id));
         break;
       case "cancellation.create":
-        await tx.insert(t.rateCancellationRule).values({ contractId: await contractId(op.ckey), periodLabel: op.row.period, withinDays: op.row.withinDays, penaltyPercent: String(op.row.penaltyPercent), penaltyBasis: op.row.basis, note: op.row.note });
+        await tx.insert(t.rateCancellationRule).values({ propertyId: op.propertyId, periodLabel: op.row.period, withinDays: op.row.withinDays, penaltyPercent: String(op.row.penaltyPercent), penaltyBasis: op.row.basis, note: op.row.note });
         break;
       case "cancellation.update":
         await tx.update(t.rateCancellationRule).set({ penaltyPercent: String(op.row.penaltyPercent), penaltyBasis: op.row.basis, note: op.row.note }).where(eq(t.rateCancellationRule.id, op.id));
         break;
       case "stay.create":
-        await tx.insert(t.rateStayRule).values({ contractId: await contractId(op.ckey), validFrom: op.row.from, validTo: op.row.to, minNights: op.row.minNights, note: op.row.note });
+        await tx.insert(t.rateStayRule).values({ propertyId: op.propertyId, validFrom: op.row.from, validTo: op.row.to, minNights: op.row.minNights, note: op.row.note });
         break;
       case "stay.update":
         await tx.update(t.rateStayRule).set({ minNights: op.row.minNights, note: op.row.note }).where(eq(t.rateStayRule.id, op.id));

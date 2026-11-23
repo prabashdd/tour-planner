@@ -141,6 +141,27 @@
       "when": 1795347856456,
       "tag": "0019_google_place_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795410044580,
+      "tag": "0020_ultra_all_inclusive",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795410464792,
+      "tag": "0021_rates_on_the_hotel",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795410491957,
+      "tag": "0022_drop_contracts",
+      "breakpoints": true
     }
   ]
 }

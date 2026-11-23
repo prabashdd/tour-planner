@@ -35,7 +35,7 @@ async function rateCount(db: DbOrTx, families: readonly string[]): Promise<numbe
 }
 
 export async function getDemoInventory(db: DbOrTx = getDb()): Promise<DemoInventory> {
-  const [attractionFees, tukTuk, misc, perKm, packages, promotions, hotels, contracts, roomRates, restaurants, nationalities, packageRows, promotionRows] = await Promise.all([
+  const [attractionFees, tukTuk, misc, perKm, packages, promotions, hotels, roomRates, restaurants, nationalities, packageRows, promotionRows] = await Promise.all([
     rateCount(db, ["ATTRACTION"]),
     rateCount(db, ["TUK_TUK"]),
     rateCount(db, ["MISC_COST"]),
@@ -43,7 +43,6 @@ export async function getDemoInventory(db: DbOrTx = getDb()): Promise<DemoInvent
     rateCount(db, ["PACKAGE"]),
     rateCount(db, ["PROMOTION_VALUE"]),
     db.select({ n: count() }).from(t.property).where(eq(t.property.source, "DEMO")),
-    db.select({ n: count() }).from(t.rateContract).where(eq(t.rateContract.source, "DEMO")),
     db.select({ n: count() }).from(t.roomRate).where(eq(t.roomRate.source, "DEMO")),
     db.select({ n: count() }).from(t.restaurant).where(eq(t.restaurant.source, "DEMO")),
     db.select({ n: count() }).from(t.nationality).where(eq(t.nationality.source, "DEMO")),
@@ -58,7 +57,7 @@ export async function getDemoInventory(db: DbOrTx = getDb()): Promise<DemoInvent
     { key: "per_km", label: "Default per-kilometre rate", count: perKm, replaceWith: "The real per-km rate for each vehicle type and season.", href: "/admin/master-data/rates" },
     { key: "packages", label: "Site-tour packages and their prices", count: packageRows[0]?.n ?? 0, replaceWith: `The real packages (for example Anuradhapura) with their included sites${packages ? ` and prices (${packages} demo price rows)` : ""}.`, href: "/admin/master-data/packages" },
     { key: "promotions", label: "Promotions", count: promotionRows[0]?.n ?? 0, replaceWith: `The real promotions catalogue${promotions ? ` (${promotions} demo value rows)` : ""}.`, href: "/admin/master-data/promotions" },
-    { key: "hotels", label: "Demo hotels", count: hotels[0]?.n ?? 0, replaceWith: `The real hotels and their rates from the Google Sheet (${contracts[0]?.n ?? 0} demo contracts and ${roomRates[0]?.n ?? 0} demo room rates go with them).`, href: "/admin/master-data/hotels" },
+    { key: "hotels", label: "Demo hotels", count: hotels[0]?.n ?? 0, replaceWith: `The real hotels and their rates from the Google Sheet (${roomRates[0]?.n ?? 0} demo room rates go with them).`, href: "/admin/master-data/hotels" },
     { key: "restaurants", label: "Demo restaurants", count: restaurants[0]?.n ?? 0, replaceWith: "The real restaurant list, with closed days and dietary options.", href: "/admin/master-data/restaurants" },
     { key: "nationalities", label: "Nationalities and their fee class", count: nationalities[0]?.n ?? 0, replaceWith: "The full list of nationalities, each with its fee class (Foreign, SAARC, Local).", href: "/admin/master-data/reference" },
   ];

@@ -29,34 +29,43 @@ const header = (...names: string[]) => names;
 
 describe("parseSheet", () => {
   const tabs: RawTabs = {
-    Contracts: [
-      header("Hotel", "Contract", "Market", "Valid from", "Valid to", "Currency", "Tax included", "Service charge included", "Checked", "Comment"),
-      ["# Example: Some Hotel", "Contract 2027", "", "2027-01-01", "2027-12-31", "USD", "yes", "no", "", ""],
-      ["Hill Hotel", "General 2027", "", "2027-01-01", "2027-12-31", "usd", "yes", "", "x", "looked at"],
-      ["", "", "", "", "", "", "", "", "", ""],
-      ["Hill Hotel", "Bad dates", "", "01-31-2027", "2027-12-31", "USD", "", "", "", ""],
+    Hotels: [
+      header("Hotel", "Currency", "Tax included", "Service charge included", "Status", "Checked", "Comment"),
+      ["# Example: Some Hotel", "USD", "yes", "no", "ACTIVE", "", ""],
+      ["Hill Hotel", "usd", "yes", "", "", "x", "looked at"],
+      ["", "", "", "", "", "", ""],
+      ["Hill Hotel", "EUR", "", "", "", "", ""],
     ],
-    Periods: [header("Hotel", "Contract", "Period", "From", "To"), ["Hill Hotel", "General 2027", "Winter", "1/1/2027", "30/4/2027"]],
+    Periods: [header("Hotel", "Period", "From", "To", "Market"), ["Hill Hotel", "Winter", "1/1/2027", "30/4/2027", "russia cis"]],
     Rooms: [header("Hotel", "Room", "Pricing unit", "Max adults"), ["Hill Hotel", "Deluxe", "", "3"]],
-    Rates: [header("Hotel", "Contract", "Period", "Room", "Meal plan", "Occupancy", "Amount"), ["Hill Hotel", "General 2027", "Winter", "Deluxe", "bb", "dbl", "$120.00"]],
+    Rates: [header("Hotel", "Period", "Room", "Meal plan", "Occupancy", "Amount"), ["Hill Hotel", "Winter", "Deluxe", "bb", "dbl", "$120.00"]],
   };
 
   it("reads rows, ignores examples, blank rows and extra columns, and reports bad cells by row", () => {
     const p = parseSheet(tabs);
-    expect(p.contracts).toHaveLength(1);
-    expect(p.contracts[0]).toMatchObject({ hotel: "Hill Hotel", currency: "USD", taxIncluded: true, serviceChargeIncluded: null, status: "ACTIVE", row: 3 });
-    expect(p.errors).toEqual([{ tab: "Contracts", row: 5, message: expect.stringContaining("Valid from") }]);
+    expect(p.hotels).toHaveLength(1);
+    expect(p.hotels[0]).toMatchObject({ hotel: "Hill Hotel", currency: "USD", taxIncluded: true, serviceChargeIncluded: null, status: "ACTIVE", row: 3 });
+    expect(p.errors).toEqual([{ tab: "Hotels", row: 5, message: expect.stringContaining("Currency") }]);
+    expect(p.periods[0]).toMatchObject({ label: "Winter", from: "2027-01-01", to: "2027-04-30", market: "RUSSIA_CIS" }); // a market is read in capitals, spaces become _
     expect(p.rates[0]).toMatchObject({ mealPlan: "BB", occupancy: "DBL", cents: 12000, row: 2 });
     expect(p.rooms[0]).toMatchObject({ pricingUnit: null, maxAdults: 3 });
-    expect(p.tabsPresent).toEqual(["Contracts", "Periods", "Rooms", "Rates"]);
+    expect(p.tabsPresent).toEqual(["Hotels", "Periods", "Rooms", "Rates"]);
+  });
+
+  it("reads UAI and the other names for the meal plans (EP, CP, MAP, AP), and refuses what is not a code", () => {
+    const rate = (plan: string) => [header("Hotel", "Period", "Room", "Meal plan", "Occupancy", "Amount"), ["Hill Hotel", "Winter", "Deluxe", plan, "dbl", "100"]];
+    const plans = (plan: string) => parseSheet({ ...tabs, Rates: rate(plan) }).rates.map((r) => r.mealPlan);
+    expect(plans("uai")).toEqual(["UAI"]);
+    expect(["EP", "cp", "MAP", "ap"].map((p) => plans(p)[0])).toEqual(["RO", "BB", "HB", "FB"]);
+    expect(parseSheet({ ...tabs, Rates: rate("Bed and Breakfast") }).errors.some((e) => e.tab === "Rates" && e.message.includes("meal plan code"))).toBe(true);
   });
 
   it("matches tab names loosely and reports missing required tabs and columns", () => {
-    const loose = parseSheet({ " contracts ": tabs.Contracts!, PERIODS: tabs.Periods!, rooms: tabs.Rooms!, RATES: tabs.Rates! });
-    expect(loose.contracts).toHaveLength(1);
-    const missing = parseSheet({ Contracts: tabs.Contracts! });
+    const loose = parseSheet({ " hotels ": tabs.Hotels!, PERIODS: tabs.Periods!, rooms: tabs.Rooms!, RATES: tabs.Rates! });
+    expect(loose.hotels).toHaveLength(1);
+    const missing = parseSheet({ Hotels: tabs.Hotels! });
     expect(missing.errors.filter((e) => e.row === 0).map((e) => e.tab)).toEqual(["Periods", "Rooms", "Rates"]);
-    const noColumn = parseSheet({ ...tabs, Rates: [header("Hotel", "Contract"), ["a", "b"]] });
+    const noColumn = parseSheet({ ...tabs, Rates: [header("Hotel"), ["a"]] });
     expect(noColumn.errors.some((e) => e.tab === "Rates" && e.message.includes("missing from the header"))).toBe(true);
   });
 
@@ -64,22 +73,22 @@ describe("parseSheet", () => {
     const p = parseSheet({
       ...tabs,
       "Child policy": [
-        header("Hotel", "Contract", "Applies to", "Age from", "Age to", "Charge", "Percent", "Amount"),
-        ["Hill Hotel", "General 2027", "accommodation", "5", "12", "percent", "", ""],
-        ["Hill Hotel", "General 2027", "accommodation", "5", "12", "percent", "50", ""],
-        ["Hill Hotel", "General 2027", "meals", "12", "5", "free", "", ""],
+        header("Hotel", "Applies to", "Age from", "Age to", "Charge", "Percent", "Amount"),
+        ["Hill Hotel", "accommodation", "5", "12", "percent", "", ""],
+        ["Hill Hotel", "accommodation", "5", "12", "percent", "50", ""],
+        ["Hill Hotel", "meals", "12", "5", "free", "", ""],
       ],
       "Cancellation & stay": [
-        header("Rule", "Hotel", "Contract", "Within days", "Penalty percent", "From", "To", "Min nights"),
-        ["cancellation", "Hill Hotel", "General 2027", "21", "100", "", "", ""],
-        ["min stay", "Hill Hotel", "General 2027", "", "", "2027-12-23", "2028-01-10", "5"],
-        ["cancellation", "Hill Hotel", "General 2027", "", "", "", "", ""],
+        header("Rule", "Hotel", "Within days", "Penalty percent", "From", "To", "Min nights"),
+        ["cancellation", "Hill Hotel", "21", "100", "", "", ""],
+        ["min stay", "Hill Hotel", "", "", "2027-12-23", "2028-01-10", "5"],
+        ["cancellation", "Hill Hotel", "", "", "", "", ""],
       ],
     });
     expect(p.childPolicy).toHaveLength(1);
     expect(p.cancellations).toHaveLength(1);
     expect(p.stayRules).toHaveLength(1);
-    expect(p.errors.map((e) => e.row).sort()).toEqual([2, 4, 4, 5]); // 5 = the bad contract row carried over from the shared fixture
+    expect(p.errors.map((e) => e.row).sort()).toEqual([2, 4, 4, 5]); // 5 = the bad Hotels row carried over from the shared fixture
   });
 });
 

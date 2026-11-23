@@ -15,7 +15,7 @@ Counts on 2026-11-22 (dev database):
 | Default per-km rate | 1 | Head Office, per vehicle type and season |
 | Site-tour packages and prices | 2 packages, 2 prices | The business's full package list (FRS 6.4) |
 | Promotions | 2 | The business's promotions catalogue |
-| Hotels, contracts, room rates | 10 hotels, 10 contracts, 540 room rates | The rate Google Sheet (rate sync) |
+| Hotels and their room rates | 10 hotels, 540 room rates | The rate Google Sheet (rate sync) |
 | Restaurants | 12 | The business's restaurant list |
 | Nationalities and fee class | 12 | The full nationality list with fee classes |
 

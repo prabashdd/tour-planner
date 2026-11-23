@@ -19,7 +19,7 @@ const base: StayPricingInput = {
     { periodId: 2, mealPlan: "BB", occupancy: "DBL", cents: 16000 },
   ],
   supplements: [{ kind: "EXTRA_BED", label: "Additional bed", cents: 3000, unit: "PER_NIGHT", compulsory: false, appliesOn: null }],
-  contractChildPolicy: [],
+  hotelChildPolicy: [],
   propertyChildRules: [],
   stayRules: [],
   babyCot: null,
@@ -53,7 +53,7 @@ describe("priceStay", () => {
   });
 
   it("fails clearly when a night has no period or no rate", () => {
-    expect(priceStay({ ...base, nights: ["2028-01-01"] })).toEqual({ ok: false, reason: "The contract has no rate period covering 2028-01-01." });
+    expect(priceStay({ ...base, nights: ["2028-01-01"] })).toEqual({ ok: false, reason: "The hotel has no rate period covering 2028-01-01." });
     const r = priceStay({ ...base, adults: 3 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("No TPL rate on BB");
@@ -70,7 +70,7 @@ describe("priceStay", () => {
       ...base,
       childAges: [8],
       propertyChildRules: [{ ageFrom: 5, ageTo: 12, bedArrangement: "SHARING", stayPolicy: "CHARGEABLE", notes: null }],
-      contractChildPolicy: [{ appliesTo: "ACCOMMODATION", ageFrom: 5, ageTo: 12, bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: 50, cents: null, note: null }],
+      hotelChildPolicy: [{ appliesTo: "ACCOMMODATION", ageFrom: 5, ageTo: 12, bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: 50, cents: null, note: null }],
     });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -99,7 +99,7 @@ describe("priceStay", () => {
       { ageFrom: 5, ageTo: 12, bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: null },
     ];
     const policy = [{ appliesTo: "ACCOMMODATION" as const, ageFrom: 5, ageTo: 12, bedArrangement: null, mealPlan: null, charge: "FREE" as const, percent: null, cents: null, note: null }];
-    const ok = priceStay({ ...base, childAges: [7], propertyChildRules: rules, contractChildPolicy: policy });
+    const ok = priceStay({ ...base, childAges: [7], propertyChildRules: rules, hotelChildPolicy: policy });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.lines.find((l) => l.kind === "EXTRA_BED")?.totalCents).toBe(3000 * 3);
 
@@ -109,7 +109,7 @@ describe("priceStay", () => {
       childAges: [7],
       rates: [...base.rates, { periodId: 1, mealPlan: "BB", occupancy: "TPL", cents: 25000 }, { periodId: 2, mealPlan: "BB", occupancy: "TPL", cents: 25000 }],
       propertyChildRules: rules,
-      contractChildPolicy: policy,
+      hotelChildPolicy: policy,
     });
     expect(triple.ok).toBe(false);
   });
@@ -202,7 +202,7 @@ describe("optional extra beds (FR-3.7)", () => {
     expect(priceStay({ ...base, room: { ...base.room, maxExtraBeds: 0 }, extraBedsRequested: 1 })).toEqual({ ok: false, reason: "Deluxe does not allow extra beds." });
     expect(priceStay({ ...base, extraBedsRequested: 2 })).toEqual({ ok: false, reason: "Deluxe allows at most 1 extra bed(s)." });
   });
-  it("warns when the contract has no extra-bed price", () => {
+  it("warns when the hotel's rates have no extra-bed price", () => {
     const r = priceStay({ ...base, supplements: [], extraBedsRequested: 1 });
     expect(r.ok && r.warnings.join(" ")).toContain("no extra-bed price");
   });

@@ -3,7 +3,7 @@
  *
  * - The source connection is opened read-only; nothing is ever written to the old database.
  * - Safe to run again: rows are matched on their old ids (or names) and never duplicated, and a row that already exists is NOT
- *   overwritten, so edits Head Office made since (an inactive hotel, a Tuk Tuk flag, a corrected phone) survive. Contracts and rates are
+ *   overwritten, so edits Head Office made since (an inactive hotel, a Tuk Tuk flag, a corrected phone) survive. Rate terms and rates are
  *   skipped once the Google Sheet has loaded any (the sheet is then the source of truth for them).
  * - Deliberately NOT copied: drivers' national ID numbers, birth dates and home addresses; the 3,074 expired v1 hotel
  *   rates (2018-2024; they stay in the old database as history); ROADA / ROADB distance variants (near copies of ROAD).
@@ -13,7 +13,6 @@ import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { getDb, type Database, type Tx } from "@/modules/shared/server";
 import { classifyDestination } from "./destination-rules";
-import { contractKey } from "./keys";
 import * as t from "./schema";
 
 export type ImportReport = Record<string, number | string>;
@@ -60,7 +59,7 @@ const DESTINATION_NAME_FIXES: Record<number, string> = { 151: "Belihuloya", 227:
 /** Old attractions that repeat another one under the same name and fees (24 = 26, 85 = 97): imported switched off. */
 const ATTRACTIONS_SWITCHED_OFF = new Set([24, 85]);
 
-const MEAL_PLAN_ORDER = ["RO", "BB", "HB", "FB", "AI", "BO", "LC", "DO"];
+const MEAL_PLAN_ORDER = ["RO", "BB", "HB", "FB", "AI", "UAI", "BO", "LC", "DO"];
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -422,12 +421,12 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   for (const part of chunks([...inclusionValues.values()], 500)) await tx.insert(t.propertyInclusion).values(part).onConflictDoNothing();
   report.inclusions = inclusionValues.size;
 
-  // ---- hotel contracts and rates (skipped once the sheet has loaded any)
-  const [sheetLoaded] = await tx.select({ id: t.rateContract.id }).from(t.rateContract).where(eq(t.rateContract.source, "SHEET")).limit(1);
+  // ---- hotel rates (skipped once the sheet has loaded any)
+  const [sheetLoaded] = await tx.select({ id: t.roomRate.id }).from(t.roomRate).where(eq(t.roomRate.source, "SHEET")).limit(1);
   if (sheetLoaded) {
-    report.contracts = "skipped: the Google Sheet already supplies contracts";
+    report.hotelRates = "skipped: the Google Sheet already supplies the rates";
   } else {
-    await importContracts(tx, read, v2Map, roomMap, report);
+    await importRates(tx, read, v2Map, roomMap, report);
   }
 
   // ---- other rates
@@ -498,60 +497,61 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   return report;
 }
 
-async function importContracts(tx: Tx, read: (query: string) => Promise<Row[]>, v2Map: Map<number, number>, roomMap: Map<number, number>, report: ImportReport) {
+/**
+ * The old system kept each hotel's rates in "rate sheets" (one per offer). Here the hotel carries its own terms, and each
+ * old sheet's periods become the hotel's rate periods (a market sheet's periods are marked with its market). Read from
+ * PDFs and not yet confirmed, so every hotel loads with its rates unconfirmed: it is not quoted from until Head Office
+ * confirms it.
+ */
+async function importRates(tx: Tx, read: (query: string) => Promise<Row[]>, v2Map: Map<number, number>, roomMap: Map<number, number>, report: ImportReport) {
   const sheets = await read(
-    `select s.id, s.property_id, p.name property_name, s.name, s.market, s.valid_from::text vf, s.valid_to::text vt, s.booking_from::text bf,
-            s.booking_to::text bt, s.currency, s.tax_included, s.service_charge_included, s.terms, s.status
-       from rate_sheet s join property_v2 p on p.id = s.property_id order by s.id`,
+    `select s.id, s.property_id, s.name, s.market, s.currency, s.tax_included, s.service_charge_included, s.terms
+       from rate_sheet s join property_v2 p on p.id = s.property_id order by (s.market is null) desc, s.id`,
   );
-  const contractMap = new Map<number, number>();
+  const sheetProperty = new Map<number, { propertyId: number; name: string; market: string | null }>();
+  const termsSet = new Set<number>();
   for (const r of sheets) {
     const propertyId = v2Map.get(num(r.property_id)!);
     if (!propertyId) continue;
-    const values = {
-      propertyId,
-      name: String(r.name),
-      market: str(r.market),
-      validFrom: str(r.vf),
-      validTo: str(r.vt),
-      bookingFrom: str(r.bf),
-      bookingTo: str(r.bt),
-      currency: String(r.currency).trim() === "LKR" ? "LKR" : "USD",
-      taxIncluded: r.tax_included == null ? null : Boolean(r.tax_included),
-      serviceChargeIncluded: r.service_charge_included == null ? null : Boolean(r.service_charge_included),
-      terms: str(r.terms),
-      // Read from PDFs and not yet confirmed by Head Office: loaded as DRAFT, so it is not quoted from until activated.
-      status: "DRAFT",
-      source: "LEGACY" as const,
-      updatedAt: new Date(),
-    };
-    const [saved] = await tx
-      .insert(t.rateContract)
-      .values({ externalKey: contractKey(String(r.property_name), String(r.name)), ...values })
-      .onConflictDoUpdate({ target: t.rateContract.externalKey, set: { ...values, status: sql`${t.rateContract.status}` } })
-      .returning({ id: t.rateContract.id });
-    contractMap.set(num(r.id)!, saved!.id);
+    sheetProperty.set(num(r.id)!, { propertyId, name: String(r.name), market: str(r.market) });
+    // the first sheet of a hotel (the general one when there is one) gives the hotel its currency and tax flags
+    if (termsSet.has(propertyId)) continue;
+    termsSet.add(propertyId);
+    await tx
+      .update(t.property)
+      .set({
+        rateCurrency: String(r.currency).trim() === "LKR" ? "LKR" : "USD",
+        rateTaxIncluded: r.tax_included == null ? null : Boolean(r.tax_included),
+        rateServiceChargeIncluded: r.service_charge_included == null ? null : Boolean(r.service_charge_included),
+        rateTerms: str(r.terms),
+      })
+      .where(eq(t.property.id, propertyId));
   }
-  report.contracts = contractMap.size;
+  report.hotelRates = termsSet.size;
 
   const periods = await read("select id, rate_sheet_id, label, valid_from::text vf, valid_to::text vt from rate_period order by id");
   const periodMap = new Map<number, number>();
   const periodLabel = new Map<number, string>();
+  const labelOwner = new Map<string, number>(); // hotel#label -> old sheet, so two sheets with one label stay apart
   for (const r of periods) {
-    const contractId = contractMap.get(num(r.rate_sheet_id)!);
-    if (!contractId || !r.vf || !r.vt) continue;
+    const sheet = sheetProperty.get(num(r.rate_sheet_id)!);
+    if (!sheet || !r.vf || !r.vt) continue;
+    let label = String(r.label);
+    const owner = labelOwner.get(`${sheet.propertyId}#${label}`);
+    if (owner !== undefined && owner !== num(r.rate_sheet_id)) label = `${label} (${sheet.name})`;
+    labelOwner.set(`${sheet.propertyId}#${label}`, num(r.rate_sheet_id)!);
     const [saved] = await tx
       .insert(t.ratePeriod)
-      .values({ contractId, label: String(r.label), validFrom: String(r.vf), validTo: String(r.vt) })
-      .onConflictDoUpdate({ target: [t.ratePeriod.contractId, t.ratePeriod.label], set: { validFrom: String(r.vf), validTo: String(r.vt) } })
+      .values({ propertyId: sheet.propertyId, market: sheet.market, label, validFrom: String(r.vf), validTo: String(r.vt) })
+      .onConflictDoUpdate({ target: [t.ratePeriod.propertyId, t.ratePeriod.label], set: { market: sheet.market, validFrom: String(r.vf), validTo: String(r.vt) } })
       .returning({ id: t.ratePeriod.id });
     periodMap.set(num(r.id)!, saved!.id);
-    periodLabel.set(num(r.id)!, String(r.label));
+    periodLabel.set(num(r.id)!, label);
   }
   // "All dates (not stated)" periods have no dates and cannot be priced against a stay: they are listed, not loaded.
   report.periods = periodMap.size;
 
-  const contractIds = [...contractMap.values()];
+  const propertyIds = [...termsSet];
   const rates = await read("select rate_period_id, room_id, meal_plan, occupancy, amount, note from room_rate");
   let rateCount = 0;
   for (const part of chunks(rates, 300)) {
@@ -567,48 +567,57 @@ async function importContracts(tx: Tx, read: (query: string) => Promise<Row[]>, 
   }
   report.roomRates = rateCount;
 
-  // Supplements, child policy, cancellation and stay rules are replaced as a set per contract.
-  if (contractIds.length) {
-    await tx.delete(t.rateSupplement).where(inArray(t.rateSupplement.contractId, contractIds));
-    await tx.delete(t.rateChildPolicy).where(inArray(t.rateChildPolicy.contractId, contractIds));
-    await tx.delete(t.rateCancellationRule).where(inArray(t.rateCancellationRule.contractId, contractIds));
-    await tx.delete(t.rateStayRule).where(inArray(t.rateStayRule.contractId, contractIds));
+  // Supplements, child policy, cancellation and stay rules are replaced as a set per hotel.
+  if (propertyIds.length) {
+    await tx.delete(t.rateSupplement).where(inArray(t.rateSupplement.propertyId, propertyIds));
+    await tx.delete(t.rateChildPolicy).where(inArray(t.rateChildPolicy.propertyId, propertyIds));
+    await tx.delete(t.rateCancellationRule).where(inArray(t.rateCancellationRule.propertyId, propertyIds));
+    await tx.delete(t.rateStayRule).where(inArray(t.rateStayRule.propertyId, propertyIds));
   }
+  // A hotel with a general sheet and a market sheet gets the supporting lines of its first (general) sheet only
+  const firstSheet = new Map<number, number>();
+  for (const [sheetId, sheet] of sheetProperty) if (!firstSheet.has(sheet.propertyId)) firstSheet.set(sheet.propertyId, sheetId);
+  const propertyOf = (sheetId: unknown) => {
+    const id = num(sheetId as string | number);
+    const sheet = id === null ? undefined : sheetProperty.get(id);
+    return sheet && firstSheet.get(sheet.propertyId) === id ? sheet.propertyId : null;
+  };
+
   const supplements = await read("select rate_sheet_id, kind, label, amount, unit, compulsory, applies_on::text applies_on, note from rate_supplement");
   const supValues = supplements.flatMap((r) => {
-    const contractId = contractMap.get(num(r.rate_sheet_id)!);
-    return contractId ? [{ contractId, kind: String(r.kind), label: str(r.label), amount: String(r.amount), unit: String(r.unit), compulsory: Boolean(r.compulsory), appliesOn: str(r.applies_on), note: str(r.note) }] : [];
+    const propertyId = propertyOf(r.rate_sheet_id);
+    return propertyId ? [{ propertyId, kind: String(r.kind), label: str(r.label), amount: String(r.amount), unit: String(r.unit), compulsory: Boolean(r.compulsory), appliesOn: str(r.applies_on), note: str(r.note) }] : [];
   });
   if (supValues.length) await tx.insert(t.rateSupplement).values(supValues);
 
   const child = await read("select rate_sheet_id, applies_to, age_from, age_to, bed_arrangement, meal_plan, charge, percent, amount, note from rate_child_policy");
   const childValues = child.flatMap((r) => {
-    const contractId = contractMap.get(num(r.rate_sheet_id)!);
-    return contractId ? [{ contractId, appliesTo: String(r.applies_to), ageFrom: String(r.age_from), ageTo: String(r.age_to), bedArrangement: str(r.bed_arrangement), mealPlan: str(r.meal_plan), charge: String(r.charge), percent: str(r.percent), amount: str(r.amount), note: str(r.note) }] : [];
+    const propertyId = propertyOf(r.rate_sheet_id);
+    return propertyId ? [{ propertyId, appliesTo: String(r.applies_to), ageFrom: String(r.age_from), ageTo: String(r.age_to), bedArrangement: str(r.bed_arrangement), mealPlan: str(r.meal_plan), charge: String(r.charge), percent: str(r.percent), amount: str(r.amount), note: str(r.note) }] : [];
   });
   if (childValues.length) await tx.insert(t.rateChildPolicy).values(childValues);
 
   const cancel = await read("select rate_sheet_id, rate_period_id, within_days, penalty_percent, penalty_basis, note from rate_cancellation_rule");
   const cancelValues = cancel.flatMap((r) => {
-    const contractId = contractMap.get(num(r.rate_sheet_id)!);
-    return contractId ? [{ contractId, periodLabel: r.rate_period_id == null ? null : (periodLabel.get(num(r.rate_period_id)!) ?? null), withinDays: num(r.within_days)!, penaltyPercent: String(r.penalty_percent), penaltyBasis: String(r.penalty_basis), note: str(r.note) }] : [];
+    const propertyId = propertyOf(r.rate_sheet_id);
+    return propertyId ? [{ propertyId, periodLabel: r.rate_period_id == null ? null : (periodLabel.get(num(r.rate_period_id)!) ?? null), withinDays: num(r.within_days)!, penaltyPercent: String(r.penalty_percent), penaltyBasis: String(r.penalty_basis), note: str(r.note) }] : [];
   });
   if (cancelValues.length) await tx.insert(t.rateCancellationRule).values(cancelValues);
 
   const stay = await read("select rate_sheet_id, valid_from::text vf, valid_to::text vt, min_nights, note from rate_stay_rule");
   const stayValues = stay.flatMap((r) => {
-    const contractId = contractMap.get(num(r.rate_sheet_id)!);
-    return contractId ? [{ contractId, validFrom: String(r.vf), validTo: String(r.vt), minNights: num(r.min_nights)!, note: str(r.note) }] : [];
+    const propertyId = propertyOf(r.rate_sheet_id);
+    return propertyId ? [{ propertyId, validFrom: String(r.vf), validTo: String(r.vt), minNights: num(r.min_nights)!, note: str(r.note) }] : [];
   });
   if (stayValues.length) await tx.insert(t.rateStayRule).values(stayValues);
   report.supplements = supValues.length;
 }
 
-/** property.rated = it has an ACTIVE contract (so it can be quoted from). Call after contracts are activated or synced. */
+/** property.rated = its rates are confirmed and it has rate periods (so it can be quoted from). Call after rates are confirmed or synced. */
 export async function markRated(tx: Tx | Database): Promise<void> {
   await tx.execute(sql`
-    update masterdata.property p set rated = exists (
-      select 1 from masterdata.rate_contract c where c.property_id = p.id and c.status = 'ACTIVE'
+    update masterdata.property p set rated = p.rates_confirmed and exists (
+      select 1 from masterdata.rate_period r where r.property_id = p.id
     )
   `);
 }

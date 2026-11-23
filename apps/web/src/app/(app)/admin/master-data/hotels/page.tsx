@@ -19,7 +19,7 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
   const sp = await searchParams;
   const q = one(sp.q);
   const scopeParam = one(sp.scope);
-  const scope = scopeParam === "rated" || scopeParam === "unrated" ? scopeParam : "all";
+  const scope = scopeParam === "rated" || scopeParam === "unrated" || scopeParam === "unconfirmed" ? scopeParam : "all";
   const destinationId = Number(one(sp.destinationId)) || undefined;
   const page = Math.max(Number(one(sp.page)) || 1, 1);
   const [result, destinations] = await Promise.all([listProperties({ q, scope, destinationId, page }), listDestinations()]);
@@ -30,7 +30,7 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
     <>
       <PageHeader
         title="Hotels"
-        description="Properties with their rooms and contract rates. Hotels without an active contract are never suggested on a quotation."
+        description="Properties with their rooms and rates. Hotels whose rates are not confirmed are never suggested on a quotation."
         actions={canWrite ? <LinkButton href="/admin/master-data/hotels/new">New hotel</LinkButton> : null}
       />
       <SubNav current="/admin/master-data/hotels" />
@@ -54,8 +54,9 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
           Rates
           <select name="scope" defaultValue={scope} className={`${select} normal-case tracking-normal`}>
             <option value="all">All hotels</option>
-            <option value="rated">With an active contract</option>
-            <option value="unrated">Without rates</option>
+            <option value="rated">With confirmed rates</option>
+            <option value="unconfirmed">Rates not confirmed yet</option>
+            <option value="unrated">Not quoted from</option>
           </select>
         </label>
         <Button type="submit" variant="secondary">
@@ -75,7 +76,7 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
               <th className={TH}>Destination</th>
               <th className={TH}>Type</th>
               <th className={TH}>Stars</th>
-              <th className={TH}>Contracts</th>
+              <th className={TH}>Rates</th>
             </tr>
           </thead>
           <tbody>
@@ -91,10 +92,10 @@ export default async function HotelsPage({ searchParams }: PageProps<"/admin/mas
                 <td className={TD}>{h.type ?? <span className="text-muted">-</span>}</td>
                 <td className={TD}>{h.starRating ?? <span className="text-muted">-</span>}</td>
                 <td className={TD}>
-                  {h.activeContracts > 0 ? (
-                    <StatusBadge status="confirmed" label={`${h.activeContracts} active`} />
-                  ) : h.contracts > 0 ? (
-                    <StatusBadge status="draft" label={`${h.contracts} not active`} />
+                  {h.ratesConfirmed && h.periods > 0 ? (
+                    <StatusBadge status="confirmed" label="Confirmed" />
+                  ) : h.periods > 0 ? (
+                    <StatusBadge status="draft" label="Not confirmed" />
                   ) : (
                     <span className="text-muted">No rates</span>
                   )}

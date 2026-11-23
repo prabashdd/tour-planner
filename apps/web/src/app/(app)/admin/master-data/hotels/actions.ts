@@ -12,22 +12,22 @@ import {
   saveInclusions,
   saveProperty,
   saveRoom,
-  setContractStatus,
+  setRatesConfirmed,
   type ChildRuleInput,
 } from "@/modules/masterdata/server";
 import { bool, errorState, idOrNull, ids, intOrNull, numOrNull, str } from "@/lib/form-data";
 import { text, toFormState, type FormState } from "@/lib/form-state";
 
-/** Activate a draft contract (so it is quoted from) or end an active one. */
-export async function setContractStatusAction(_previous: FormState, formData: FormData): Promise<FormState> {
+/** Confirm a hotel's rates (so it is quoted from) or take them back. */
+export async function setRatesConfirmedAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
-  const status = text(formData, "status");
-  const contractId = Number(text(formData, "contractId"));
-  if (!Number.isInteger(contractId) || (status !== "ACTIVE" && status !== "ENDED")) return { ok: false, message: "That request was not understood." };
+  const answer = text(formData, "confirmed");
+  const propertyId = Number(text(formData, "propertyId"));
+  if (!Number.isInteger(propertyId) || (answer !== "yes" && answer !== "no")) return { ok: false, message: "That request was not understood." };
   try {
-    await setContractStatus(actor.id, contractId, status);
-    revalidatePath(`/admin/master-data/hotels/${text(formData, "propertyId")}`);
-    return { ok: true, message: status === "ACTIVE" ? "Contract activated." : "Contract ended." };
+    await setRatesConfirmed(actor.id, propertyId, answer === "yes");
+    revalidatePath(`/admin/master-data/hotels/${propertyId}`);
+    return { ok: true, message: answer === "yes" ? "Rates confirmed." : "The hotel is no longer quoted from." };
   } catch (error) {
     return toFormState(error, formData);
   }

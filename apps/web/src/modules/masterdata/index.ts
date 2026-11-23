@@ -1,7 +1,7 @@
 /**
  * masterdata - public API (safe in server and client code).
  *
- * Owns: destinations, hotels (rooms, contracts, rate periods, rates, supplements, child rules, inclusions),
+ * Owns: destinations, hotels (rooms, rate periods, rates, supplements, child rules, inclusions),
  * vehicles, drivers, guides, attractions, restaurants, packages, promotions, distances, info articles,
  * and the Google Sheet rate sync.
  *

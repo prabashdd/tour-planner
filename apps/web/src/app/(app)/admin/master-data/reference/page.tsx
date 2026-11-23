@@ -100,13 +100,13 @@ export default async function ReferencePage({ searchParams }: PageProps<"/admin/
                 { kind: "text", name: "code", label: "Country code", required: true, placeholder: "GB", hint: "2 or 3 letters. Saving an existing code updates it (a demo row becomes real)." },
                 { kind: "text", name: "name", label: "Name", required: true },
                 { kind: "select", name: "feeClass", label: "Attraction fee class", options: Object.entries(FEE_LABEL).map(([value, label]) => ({ value, label })) },
-                { kind: "text", name: "market", label: "Hotel market", hint: "Only for markets with their own hotel contracts, such as RUSSIA_CIS. Leave blank otherwise." },
+                { kind: "text", name: "market", label: "Hotel market", hint: "Only for markets with their own hotel rates, such as RUSSIA_CIS. Leave blank otherwise." },
                 { kind: "checkbox", name: "active", label: "Offered when planning" },
               ]}
             />
           </Card>
         ) : null}
-        <Card title="Nationalities" description="The fee class decides which attraction and sightseeing fee applies (FR-2.2, FR-18.3); the hotel market selects a hotel's market contract.">
+        <Card title="Nationalities" description="The fee class decides which attraction and sightseeing fee applies (FR-2.2, FR-18.3); the hotel market selects the rate periods a hotel has for that market.">
           {canWrite ? (
             <div className="mb-4">
               <LinkButton href={`${BASE}?nationality=new`} variant="secondary">
@@ -198,7 +198,7 @@ export default async function ReferencePage({ searchParams }: PageProps<"/admin/
         </Card>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card title="Meal plans" description="Fixed codes used in hotel contracts.">
+          <Card title="Meal plans" description="Fixed codes used in the hotels' rates.">
             <TableWrap>
               <thead>
                 <tr>

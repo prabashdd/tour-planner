@@ -15,7 +15,8 @@ const ACTION: Record<DiffEntry["action"], { status: StatusKey; label: string }> 
   restored: { status: "progress", label: "Back in sheet" },
   flagged: { status: "review", label: "Gone from sheet" },
 };
-const KIND: Record<DiffEntry["kind"], string> = { contract: "Contract", period: "Period", room: "Room", rate: "Rate", supplement: "Supplement", child_policy: "Child policy", cancellation: "Cancellation", stay_rule: "Minimum stay" };
+/** Runs stored before ADR 0021 may carry the old kind "contract" (the same thing as "hotel"), so a missing name falls back to the kind itself. */
+const KIND: Record<DiffEntry["kind"], string> = { hotel: "Hotel terms", period: "Period", room: "Room", rate: "Rate", supplement: "Supplement", child_policy: "Child policy", cancellation: "Cancellation", stay_rule: "Minimum stay" };
 
 export default async function RateSyncRunPage({ params, searchParams }: PageProps<"/admin/master-data/rate-sync/[id]">) {
   await requirePagePermission(PERMISSIONS.MASTERDATA_READ);
@@ -96,7 +97,6 @@ export default async function RateSyncRunPage({ params, searchParams }: PageProp
                 <tr>
                   <th className={TH}>What</th>
                   <th className={TH}>Hotel</th>
-                  <th className={TH}>Contract</th>
                   <th className={TH}>Item</th>
                   <th className={TH}>Before</th>
                   <th className={TH}>After</th>
@@ -106,10 +106,9 @@ export default async function RateSyncRunPage({ params, searchParams }: PageProp
                 {entries.map((e, i) => (
                   <tr key={i}>
                     <td className={TD}>
-                      <StatusBadge status={ACTION[e.action].status} label={`${ACTION[e.action].label}: ${KIND[e.kind].toLowerCase()}`} />
+                      <StatusBadge status={ACTION[e.action].status} label={`${ACTION[e.action].label}: ${(KIND[e.kind] ?? String(e.kind)).toLowerCase()}`} />
                     </td>
                     <td className={TD}>{e.hotel}</td>
-                    <td className={TD}>{e.contract || "-"}</td>
                     <td className={TD}>{e.label}</td>
                     <td className={`${TD} tabular-nums`}>{e.before ?? ""}</td>
                     <td className={`${TD} tabular-nums`}>{e.after ?? ""}</td>

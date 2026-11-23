@@ -30,7 +30,7 @@ export default async function RateSyncPage() {
 
   return (
     <>
-      <PageHeader title="Rate sync" description="Hotel rates come from the Google Sheet that Head Office fills from the hotels' contracts. New and changed rows that pass the checks are applied; rows that disappear are only flagged." />
+      <PageHeader title="Rate sync" description="Hotel rates come from the Google Sheet that Head Office fills from the rates the hotels send. New and changed rows that pass the checks are applied; rows that disappear are only flagged." />
       <SubNav current="/admin/master-data/rate-sync" />
 
       <div className="grid gap-6 lg:grid-cols-2">

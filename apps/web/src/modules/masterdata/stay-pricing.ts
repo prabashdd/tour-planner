@@ -1,9 +1,9 @@
 /**
  * Pure pricing of one room for a stay: no database, no clock. The hotel loader feeds it the facts of the matching
- * contract and it returns itemised lines with the reasons (FR-3.4 to FR-3.9: the child rule that was applied and why a
+ * rates and it returns itemised lines with the reasons (FR-3.4 to FR-3.9: the child rule that was applied and why a
  * charge is, or is not, included must be displayed).
  *
- * Money is whole cents of the contract's currency; each line is rounded on its own (see shared/money).
+ * Money is whole cents of the hotel's rate currency; each line is rounded on its own (see shared/money).
  */
 import { multiply, percentOf, sum, type Cents } from "@/modules/shared";
 
@@ -32,7 +32,7 @@ export type SupplementFacts = {
   appliesOn: string | null;
 };
 
-export type ContractChildPolicy = {
+export type HotelChildPolicy = {
   appliesTo: "ACCOMMODATION" | "MEALS";
   ageFrom: number;
   ageTo: number;
@@ -67,7 +67,7 @@ export type StayPricingInput = {
   periods: readonly PeriodFacts[];
   rates: readonly PeriodRate[];
   supplements: readonly SupplementFacts[];
-  contractChildPolicy: readonly ContractChildPolicy[];
+  hotelChildPolicy: readonly HotelChildPolicy[];
   propertyChildRules: readonly PropertyChildRule[];
   stayRules: readonly StayRule[];
   babyCot: string | null;
@@ -98,7 +98,7 @@ export type StayPrice =
       explain: string[];
       /** Things Head Office or the Manager should look at; the price is still valid. */
       warnings: string[];
-      /** Contract conditions the stay breaks (minimum nights). */
+      /** Conditions of the hotel's rates that the stay breaks (minimum nights). */
       restrictions: string[];
     }
   | { ok: false; reason: string };
@@ -149,7 +149,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
   const perPeriod = new Map<number, { period: PeriodFacts; nights: number; cents: Cents }>();
   for (const night of nights) {
     const period = input.periods.find((p) => inPeriod(night, p));
-    if (!period) return fail(`The contract has no rate period covering ${night}.`);
+    if (!period) return fail(`The hotel has no rate period covering ${night}.`);
     const rate = input.rates.find((r) => r.periodId === period.id && r.occupancy === occupancy && r.mealPlan === wantedPlan);
     if (!rate) {
       return fail(
@@ -227,7 +227,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
       : `No hotel rule for age ${age}: sharing the parents' bed.`;
 
     // The charge for the child's stay
-    const policy = input.contractChildPolicy.find(
+    const policy = input.hotelChildPolicy.find(
       (p) =>
         p.appliesTo === "ACCOMMODATION" &&
         inAge(age, p.ageFrom, p.ageTo) &&
@@ -241,7 +241,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
     } else if (policy) {
       const note = policy.note ?? undefined;
       if (policy.charge === "FREE") {
-        explain.push(`${why} The contract makes this age free. ${policy.note ?? ""}`.trim());
+        explain.push(`${why} The hotel's rates make this age free. ${policy.note ?? ""}`.trim());
       } else if (policy.charge === "PERCENT") {
         let total = 0;
         let unit = 0;
@@ -252,14 +252,14 @@ export function priceStay(input: StayPricingInput): StayPrice {
           total += unit * count;
         }
         lines.push({ kind: "CHILD", label, quantity: count * nights.length, unitCents: unit, totalCents: total, note });
-        explain.push(`${why} The contract charges ${policy.percent}% of the adult per-person rate per night.`);
+        explain.push(`${why} The hotel's rates charge ${policy.percent}% of the adult per-person rate per night.`);
       } else {
         const unit = policy.cents ?? 0;
         lines.push({ kind: "CHILD", label, quantity: count * nights.length, unitCents: unit, totalCents: unit * count * nights.length, note });
-        explain.push(`${why} The contract charges a fixed amount per child per night.`);
+        explain.push(`${why} The hotel's rates charge a fixed amount per child per night.`);
       }
     } else {
-      // The hotel charges but the contract gives no child rate: price as an adult sharing and flag it.
+      // The hotel charges but the rates give no child rate: price as an adult sharing and flag it.
       let total = 0;
       let unit = 0;
       for (const night of nights) {
@@ -268,9 +268,9 @@ export function priceStay(input: StayPricingInput): StayPrice {
         unit = person;
         total += person * count;
       }
-      lines.push({ kind: "CHILD", label, quantity: count * nights.length, unitCents: unit, totalCents: total, note: "Priced as an adult: the contract has no child rate." });
-      warnings.push(`The contract has no child rate for age ${age}; the child is priced as an adult per-person rate. Check with the hotel.`);
-      explain.push(`${why} No child rate in the contract, so the adult per-person rate is used.`);
+      lines.push({ kind: "CHILD", label, quantity: count * nights.length, unitCents: unit, totalCents: total, note: "Priced as an adult: the hotel's rates have no child rate." });
+      warnings.push(`The hotel's rates have no child rate for age ${age}; the child is priced as an adult per-person rate. Check with the hotel.`);
+      explain.push(`${why} No child rate in the hotel's rates, so the adult per-person rate is used.`);
     }
 
     if (arrangement === "EXTRA_BED") {
@@ -283,7 +283,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
           totalCents: extraBed.cents * count * nights.length,
         });
       } else {
-        warnings.push("An extra bed is needed but the contract lists no extra-bed price.");
+        warnings.push("An extra bed is needed but the hotel's rates list no extra-bed price.");
       }
     }
   }
@@ -306,7 +306,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
         totalCents: extraBed.cents * requested * nights.length,
       });
     } else {
-      warnings.push("An extra bed was asked for but the contract lists no extra-bed price.");
+      warnings.push("An extra bed was asked for but the hotel's rates list no extra-bed price.");
     }
     if (input.chargeStayLevel !== false) explain.push(`${requested} extra bed(s) added at the Agent's request.`);
   }
@@ -322,7 +322,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
         lines.push({ kind: "BABY_COT", label: cot.label ?? "Baby cot", quantity: nights.length, unitCents: cot.cents, totalCents: cot.cents * nights.length });
         explain.push("Baby cot is chargeable per night.");
       } else if (input.babyCot === "CHARGEABLE") {
-        warnings.push("The hotel charges for a baby cot but the contract lists no price.");
+        warnings.push("The hotel charges for a baby cot but the hotel's rates list no price.");
       } else if (input.babyCot === "ON_REQUEST") {
         explain.push("Baby cot is available on request (no charge listed).");
       } else {
@@ -344,7 +344,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
     }
   }
 
-  // ---- contract conditions
+  // ---- the hotel's conditions
   for (const rule of input.stayRules) {
     const overlaps = nights.some((n) => n >= rule.validFrom && n <= rule.validTo);
     if (overlaps && (input.stayLength ?? nights.length) < rule.minNights) {

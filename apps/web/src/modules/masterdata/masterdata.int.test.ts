@@ -69,7 +69,7 @@ async function buildWorld() {
 
   const [hotel] = await db
     .insert(t.property)
-    .values({ name: "Hill Hotel", destinationId: kandy!.id, starRating: 4, rated: true, babyCot: "COMPLIMENTARY", source: "MANUAL" })
+    .values({ name: "Hill Hotel", destinationId: kandy!.id, starRating: 4, rated: true, ratesConfirmed: true, rateCurrency: "USD", rateTaxIncluded: true, rateServiceChargeIncluded: false, babyCot: "COMPLIMENTARY", source: "MANUAL" })
     .returning();
   await db.insert(t.property).values({ name: "Shell Hotel", destinationId: kandy!.id, rated: false });
   const [room] = await db
@@ -79,23 +79,19 @@ async function buildWorld() {
   await db.insert(t.propertyDietary).values({ propertyId: hotel!.id, dietaryId: diet!.id, onRequest: false });
   await db.insert(t.propertyChildRule).values({ propertyId: hotel!.id, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE" });
 
-  async function contract(name: string, market: string | null, currency: "USD" | "LKR", dbl: string, status = "ACTIVE") {
-    const [c] = await db
-      .insert(t.rateContract)
-      .values({ propertyId: hotel!.id, externalKey: `hill hotel|${name.toLowerCase()}`, name, market, currency, status, validFrom: "2026-11-01", validTo: "2027-10-31", taxIncluded: true, serviceChargeIncluded: false })
-      .returning();
-    const [p] = await db.insert(t.ratePeriod).values({ contractId: c!.id, label: "All year", validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
+  // the hotel's rate periods: one for every guest, one only for guests of the Russia/CIS market
+  async function periodSet(label: string, market: string | null, dbl: string) {
+    const [p] = await db.insert(t.ratePeriod).values({ propertyId: hotel!.id, market, label, validFrom: "2026-11-01", validTo: "2027-10-31" }).returning();
     await db.insert(t.roomRate).values([
       { periodId: p!.id, roomId: room!.id, mealPlan: "BB", occupancy: "DBL", amount: dbl },
       { periodId: p!.id, roomId: room!.id, mealPlan: "BB", occupancy: "SGL", amount: "100.00" },
     ]);
-    await db.insert(t.rateChildPolicy).values({ contractId: c!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
-    return c!;
+    return p!;
   }
-  const general = await contract("General 2026/27", null, "USD", "200.00");
-  const russia = await contract("Russia and CIS 2027", "RUSSIA_CIS", "USD", "170.00");
-  const draft = await contract("Draft offer", null, "USD", "10.00", "DRAFT");
-  return { db, kandy: kandy!, sigiriya: sigiriya!, season, types, diet: diet!, hotel: hotel!, room: room!, general, russia, draft };
+  const general = await periodSet("All year", null, "200.00");
+  const russia = await periodSet("Russia and CIS 2027", "RUSSIA_CIS", "170.00");
+  await db.insert(t.rateChildPolicy).values({ propertyId: hotel!.id, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", charge: "PERCENT", percent: "50.00" });
+  return { db, kandy: kandy!, sigiriya: sigiriya!, season, types, diet: diet!, hotel: hotel!, room: room!, general, russia };
 }
 
 let w: World;
@@ -208,24 +204,35 @@ describe("vehicles and distances", () => {
 describe("hotels", () => {
   const stay = { checkIn: "2027-01-10", nights: 3, mealPlan: "BB", adults: 2 };
 
-  it("uses the general contract, ignores drafts, and reports the tax flags", async () => {
+  it("uses the general periods, and reports the tax flags", async () => {
     const p = await priceRoom(w.room.id, stay);
     expect(p.ok).toBe(true);
     if (!p.ok) return;
-    expect(p.contract.name).toBe("General 2026/27");
     expect(p.total).toEqual({ cents: 60000, currency: "USD" });
-    expect(p.contract).toMatchObject({ taxIncluded: true, serviceChargeIncluded: false });
+    expect(p.terms).toMatchObject({ market: null, taxIncluded: true, serviceChargeIncluded: false });
   });
 
-  it("uses the market contract for that market's guests", async () => {
+  it("uses the market's own periods for that market's guests, when they cover the stay", async () => {
     const p = await priceRoom(w.room.id, { ...stay, nationality: "RU" });
-    expect(p.ok && p.contract.name).toBe("Russia and CIS 2027");
+    expect(p.ok && p.terms.market).toBe("RUSSIA_CIS");
     expect(p.ok && p.total.cents).toBe(51000);
     const uk = await priceRoom(w.room.id, { ...stay, nationality: "GB" });
     expect(uk.ok && uk.total.cents).toBe(60000);
+    // a stay the market's period does not cover falls back to the general periods
+    await w.db.update(t.ratePeriod).set({ validTo: "2027-01-11" }).where(eq(t.ratePeriod.id, w.russia.id));
+    const ru = await priceRoom(w.room.id, { ...stay, nationality: "RU" });
+    expect(ru.ok && ru.terms.market).toBe(null);
+    expect(ru.ok && ru.total.cents).toBe(60000);
   });
 
-  it("explains a child's charge and fails outside every contract", async () => {
+  it("is not quoted from until Head Office confirms the hotel's rates", async () => {
+    await w.db.update(t.property).set({ ratesConfirmed: false }).where(eq(t.property.id, w.hotel.id));
+    expect(await priceRoom(w.room.id, stay)).toMatchObject({ ok: false });
+    await w.db.update(t.property).set({ ratesConfirmed: true }).where(eq(t.property.id, w.hotel.id));
+    expect((await priceRoom(w.room.id, stay)).ok).toBe(true);
+  });
+
+  it("explains a child's charge and fails outside every rate period", async () => {
     const p = await priceRoom(w.room.id, { ...stay, childAges: [8] });
     expect(p.ok).toBe(true);
     if (p.ok) {
@@ -236,8 +243,8 @@ describe("hotels", () => {
     expect(late).toMatchObject({ ok: false });
   });
 
-  it("converts a rupee contract to dollars with the Head Office rate", async () => {
-    await w.db.update(t.rateContract).set({ currency: "LKR" }).where(eq(t.rateContract.id, w.general.id));
+  it("converts rupee rates to dollars with the Head Office rate", async () => {
+    await w.db.update(t.property).set({ rateCurrency: "LKR" }).where(eq(t.property.id, w.hotel.id));
     await w.db.update(t.roomRate).set({ amount: "66600.00" }).where(eq(t.roomRate.occupancy, "DBL"));
     await saveSettings(ACTOR, [{ key: "pricing.usd_to_lkr", value: 333, version: 0 }]);
     const p = await priceRoom(w.room.id, stay);

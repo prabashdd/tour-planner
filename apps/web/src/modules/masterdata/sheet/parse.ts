@@ -11,7 +11,7 @@ export type RawTabs = Record<string, string[][]>;
 export type SyncError = { tab: string; row: number; message: string };
 
 export const TAB = {
-  contracts: "Contracts",
+  hotels: "Hotels",
   periods: "Periods",
   rooms: "Rooms",
   rates: "Rates",
@@ -21,39 +21,38 @@ export const TAB = {
 } as const;
 
 /** Tabs that must exist; the others are optional (a missing optional tab leaves that kind of data untouched). */
-export const REQUIRED_TABS = [TAB.contracts, TAB.periods, TAB.rooms, TAB.rates] as const;
+export const REQUIRED_TABS = [TAB.hotels, TAB.periods, TAB.rooms, TAB.rates] as const;
 
 type Base = { row: number };
-export type ContractRow = Base & {
-  hotel: string; contract: string; market: string | null; validFrom: string | null; validTo: string | null;
-  bookingFrom: string | null; bookingTo: string | null; currency: "USD" | "LKR"; taxIncluded: boolean | null;
-  serviceChargeIncluded: boolean | null; terms: string | null; status: "ACTIVE" | "DRAFT" | "ENDED";
+/** One row of the Hotels tab: how a hotel's rates are quoted. Status DRAFT keeps the hotel from being quoted. */
+export type HotelRow = Base & {
+  hotel: string; currency: "USD" | "LKR"; taxIncluded: boolean | null; serviceChargeIncluded: boolean | null; terms: string | null; status: "ACTIVE" | "DRAFT";
 };
-export type PeriodRow = Base & { hotel: string; contract: string; label: string; from: string; to: string };
+export type PeriodRow = Base & { hotel: string; label: string; from: string; to: string; market: string | null };
 export type RoomRow = Base & {
   hotel: string; room: string; category: string | null; pricingUnit: "ROOM" | "UNIT" | null; units: number | null; maxTotal: number | null;
   maxAdults: number | null; maxChildren: number | null; maxExtraBeds: number | null; notes: string | null;
 };
 export type RateRow = Base & {
-  hotel: string; contract: string; period: string; room: string; mealPlan: string | null;
+  hotel: string; period: string; room: string; mealPlan: string | null;
   occupancy: "SGL" | "DBL" | "TPL" | "UNIT"; cents: number; note: string | null;
 };
 export type SupplementRow = Base & {
-  hotel: string; contract: string; kind: string; label: string | null; cents: number; unit: "PER_NIGHT" | "PER_PERSON" | "PER_STAY";
+  hotel: string; kind: string; label: string | null; cents: number; unit: "PER_NIGHT" | "PER_PERSON" | "PER_STAY";
   compulsory: boolean; appliesOn: string | null; note: string | null;
 };
 export type ChildPolicyRow = Base & {
-  hotel: string; contract: string; appliesTo: "ACCOMMODATION" | "MEALS"; ageFrom: number; ageTo: number; bed: string | null;
+  hotel: string; appliesTo: "ACCOMMODATION" | "MEALS"; ageFrom: number; ageTo: number; bed: string | null;
   mealPlan: string | null; charge: "FREE" | "PERCENT" | "FIXED"; percent: number | null; cents: number | null; note: string | null;
 };
 export type CancellationRow = Base & {
-  type: "CANCELLATION"; hotel: string; contract: string; period: string | null; withinDays: number; penaltyPercent: number; basis: string; note: string | null;
+  type: "CANCELLATION"; hotel: string; period: string | null; withinDays: number; penaltyPercent: number; basis: string; note: string | null;
 };
-export type StayRuleRow = Base & { type: "MIN_STAY"; hotel: string; contract: string; from: string; to: string; minNights: number; note: string | null };
+export type StayRuleRow = Base & { type: "MIN_STAY"; hotel: string; from: string; to: string; minNights: number; note: string | null };
 
 export type ParsedSheet = {
   tabsPresent: string[];
-  contracts: ContractRow[];
+  hotels: HotelRow[];
   periods: PeriodRow[];
   rooms: RoomRow[];
   rates: RateRow[];
@@ -62,7 +61,7 @@ export type ParsedSheet = {
   cancellations: CancellationRow[];
   stayRules: StayRuleRow[];
   /** Rate rows that had an error in some cell but still say which rate they are: such a rate is "present", never flagged as gone. */
-  brokenRates: Pick<RateRow, "row" | "hotel" | "contract" | "period" | "room" | "mealPlan" | "occupancy">[];
+  brokenRates: Pick<RateRow, "row" | "hotel" | "period" | "room" | "mealPlan" | "occupancy">[];
   errors: SyncError[];
 };
 
@@ -77,33 +76,30 @@ const oneOf = <T extends string>(...allowed: T[]) => (s: string): T => {
 };
 const col = <T>(key: string, names: string[], read: (s: string) => T, required = false): Col<T> => ({ key, names, read, required });
 
+/** The other names hotels use for the same plan: European, Continental, Modified American and American Plan. */
+const MEAL_PLAN_ALIASES: Record<string, string> = { EP: "RO", CP: "BB", MAP: "HB", AP: "FB" };
+
 const MEAL_PLAN = (s: string) => {
   const v = s.trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(v)) throw new CellError(`"${s.trim()}" is not a meal plan code (RO, BB, HB, FB, AI)`);
-  return v;
+  if (!/^[A-Z]{2,3}$/.test(v)) throw new CellError(`"${s.trim()}" is not a meal plan code (RO, BB, HB, FB, AI, UAI)`);
+  return MEAL_PLAN_ALIASES[v] ?? v;
 };
 
 const SPECS = {
-  [TAB.contracts]: [
+  [TAB.hotels]: [
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
-    col("market", ["market"], text),
-    col("validFrom", ["valid from"], parseDate),
-    col("validTo", ["valid to", "valid until"], parseDate),
-    col("bookingFrom", ["booking from", "booking window from"], parseDate),
-    col("bookingTo", ["booking to", "booking window to"], parseDate),
     col("currency", ["currency"], oneOf("USD", "LKR"), true),
     col("taxIncluded", ["tax included"], parseBool),
     col("serviceChargeIncluded", ["service charge included"], parseBool),
     col("terms", ["terms"], text),
-    col("status", ["status"], oneOf("ACTIVE", "DRAFT", "ENDED")),
+    col("status", ["status"], oneOf("ACTIVE", "DRAFT")),
   ],
   [TAB.periods]: [
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
     col("label", ["period", "period label"], text, true),
     col("from", ["from", "valid from"], parseDate, true),
     col("to", ["to", "valid to"], parseDate, true),
+    col("market", ["market"], (v: string) => v.trim().toUpperCase().replace(/[\s-]+/g, "_")),
   ],
   [TAB.rooms]: [
     col("hotel", ["hotel", "property"], text, true),
@@ -119,7 +115,6 @@ const SPECS = {
   ],
   [TAB.rates]: [
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
     col("period", ["period", "period label"], text, true),
     col("room", ["room", "room type"], text, true),
     col("mealPlan", ["meal plan"], MEAL_PLAN),
@@ -129,7 +124,6 @@ const SPECS = {
   ],
   [TAB.supplements]: [
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
     col("kind", ["kind", "type"], oneOf("EXTRA_BED", "BABY_COT", "BREAKFAST", "LUNCH", "DINNER", "GALA_DINNER", "OTHER"), true),
     col("label", ["label", "description"], text),
     col("cents", ["amount"], parseMoney, true),
@@ -140,7 +134,6 @@ const SPECS = {
   ],
   [TAB.childPolicy]: [
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
     col("appliesTo", ["applies to"], oneOf("ACCOMMODATION", "MEALS"), true),
     col("ageFrom", ["age from"], parseNumber, true),
     col("ageTo", ["age to", "age up to"], parseNumber, true),
@@ -154,7 +147,6 @@ const SPECS = {
   [TAB.rules]: [
     col("type", ["rule", "rule type", "type"], oneOf("CANCELLATION", "MIN_STAY"), true),
     col("hotel", ["hotel", "property"], text, true),
-    col("contract", ["contract", "contract name"], text, true),
     col("period", ["period", "period label"], text),
     col("withinDays", ["within days", "days before arrival"], parseInteger),
     col("penaltyPercent", ["penalty percent", "penalty %"], parseNumber),
@@ -239,22 +231,16 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
     return cells ? readTab(tab, cells, errors, broken) : [];
   };
 
-  const contracts: ContractRow[] = rows(TAB.contracts).map(({ row, v }) => ({
+  const hotels: HotelRow[] = rows(TAB.hotels).map(({ row, v }) => ({
     row,
     hotel: v.hotel as string,
-    contract: v.contract as string,
-    market: orNull(v.market as string | undefined),
-    validFrom: orNull(v.validFrom as string | undefined),
-    validTo: orNull(v.validTo as string | undefined),
-    bookingFrom: orNull(v.bookingFrom as string | undefined),
-    bookingTo: orNull(v.bookingTo as string | undefined),
     currency: v.currency as "USD" | "LKR",
     taxIncluded: orNull(v.taxIncluded as boolean | undefined),
     serviceChargeIncluded: orNull(v.serviceChargeIncluded as boolean | undefined),
     terms: orNull(v.terms as string | undefined),
-    status: (v.status as ContractRow["status"] | undefined) ?? "ACTIVE",
+    status: (v.status as HotelRow["status"] | undefined) ?? "ACTIVE",
   }));
-  const periods: PeriodRow[] = rows(TAB.periods).map(({ row, v }) => ({ row, hotel: v.hotel as string, contract: v.contract as string, label: v.label as string, from: v.from as string, to: v.to as string }));
+  const periods: PeriodRow[] = rows(TAB.periods).map(({ row, v }) => ({ row, hotel: v.hotel as string, label: v.label as string, from: v.from as string, to: v.to as string, market: orNull(v.market as string | undefined) }));
   const rooms: RoomRow[] = rows(TAB.rooms).map(({ row, v }) => ({
     row,
     hotel: v.hotel as string,
@@ -271,7 +257,6 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
   const rates: RateRow[] = rows(TAB.rates).map(({ row, v }) => ({
     row,
     hotel: v.hotel as string,
-    contract: v.contract as string,
     period: v.period as string,
     room: v.room as string,
     mealPlan: orNull(v.mealPlan as string | undefined),
@@ -282,7 +267,6 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
   const supplements: SupplementRow[] = rows(TAB.supplements).map(({ row, v }) => ({
     row,
     hotel: v.hotel as string,
-    contract: v.contract as string,
     kind: v.kind as string,
     label: orNull(v.label as string | undefined),
     cents: v.cents as number,
@@ -309,8 +293,7 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
     childPolicy.push({
       row,
       hotel: v.hotel as string,
-      contract: v.contract as string,
-      appliesTo: v.appliesTo as ChildPolicyRow["appliesTo"],
+        appliesTo: v.appliesTo as ChildPolicyRow["appliesTo"],
       ageFrom: v.ageFrom as number,
       ageTo: v.ageTo as number,
       bed: orNull(v.bed as string | undefined),
@@ -333,8 +316,7 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
         row,
         type: "CANCELLATION",
         hotel: v.hotel as string,
-        contract: v.contract as string,
-        period: orNull(v.period as string | undefined),
+            period: orNull(v.period as string | undefined),
         withinDays: v.withinDays as number,
         penaltyPercent: v.penaltyPercent as number,
         basis: ((v.basis as string | undefined) ?? "WHOLE_STAY").toUpperCase().replace(/\s+/g, "_"),
@@ -345,15 +327,15 @@ export function parseSheet(tabs: RawTabs): ParsedSheet {
         errors.push({ tab: TAB.rules, row, message: "A minimum-stay rule needs From, To and Min nights." });
         continue;
       }
-      stayRules.push({ row, type: "MIN_STAY", hotel: v.hotel as string, contract: v.contract as string, from: v.from as string, to: v.to as string, minNights: v.minNights as number, note: orNull(v.note as string | undefined) });
+      stayRules.push({ row, type: "MIN_STAY", hotel: v.hotel as string, from: v.from as string, to: v.to as string, minNights: v.minNights as number, note: orNull(v.note as string | undefined) });
     }
   }
 
   const brokenRates = (brokenByTab.get(TAB.rates) ?? []).flatMap(({ row, v }) =>
-    v.hotel && v.contract && v.period && v.room && v.occupancy
-      ? [{ row, hotel: v.hotel as string, contract: v.contract as string, period: v.period as string, room: v.room as string, mealPlan: orNull(v.mealPlan as string | undefined), occupancy: v.occupancy as RateRow["occupancy"] }]
+    v.hotel && v.period && v.room && v.occupancy
+      ? [{ row, hotel: v.hotel as string, period: v.period as string, room: v.room as string, mealPlan: orNull(v.mealPlan as string | undefined), occupancy: v.occupancy as RateRow["occupancy"] }]
       : [],
   );
 
-  return { tabsPresent, contracts, periods, rooms, rates, supplements, childPolicy, cancellations, stayRules, brokenRates, errors };
+  return { tabsPresent, hotels, periods, rooms, rates, supplements, childPolicy, cancellations, stayRules, brokenRates, errors };
 }

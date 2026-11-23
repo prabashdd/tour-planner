@@ -59,7 +59,7 @@ export default async function EditHotelPage({ params, searchParams }: PageProps<
 
   return (
     <>
-      <PageHeader title={`Edit ${p.name}`} description="Hotel details, rooms, the child rule and what the hotel offers. Contract rates come from the Google Sheet." />
+      <PageHeader title={`Edit ${p.name}`} description="Hotel details, rooms, the child rule and what the hotel offers. The rates come from the Google Sheet." />
       <p className="-mt-3 mb-6 text-sm">
         <Link href={`/admin/master-data/hotels/${propertyId}`} className="font-semibold text-link hover:text-link-hover">
           ← Back to {p.name}
@@ -157,7 +157,7 @@ export default async function EditHotelPage({ params, searchParams }: PageProps<
           )}
         </Card>
 
-        <Card title="Child rule" description="Which child ages this hotel accepts, in which bed, and whether they are charged. The quotation shows the Agent which row was applied and why (FR-3.4 to FR-3.6, FR-17.3). The price itself comes from the contract's child policy.">
+        <Card title="Child rule" description="Which child ages this hotel accepts, in which bed, and whether they are charged. The quotation shows the Agent which row was applied and why (FR-3.4 to FR-3.6, FR-17.3). The price itself comes from the hotel's child policy.">
           <ChildRuleForm propertyId={propertyId} rows={ruleRows} />
         </Card>
 

@@ -34,7 +34,7 @@ export type CostLine = {
   key: string;
   section: Section;
   label: string;
-  /** Pricing method, child rule applied, contract tax flags: whatever the reader needs to understand the line (FR-3.6, FR-7.7). */
+  /** Pricing method, child rule applied, the hotel's tax flags: whatever the reader needs to understand the line (FR-3.6, FR-7.7). */
   detail?: string;
   quantity: number;
   unitCents: Cents;
@@ -101,7 +101,6 @@ export type StayNote = {
   checkIn: string;
   checkOut: string;
   nights: number;
-  contract: string;
   taxIncluded: boolean | null;
   serviceChargeIncluded: boolean | null;
   cancellation: string[];
