@@ -112,9 +112,15 @@ async function QuotationsCard({ actor }: { actor: Awaited<ReturnType<typeof requ
           </li>
         ) : null}
         <li className="flex items-center justify-between gap-3">
-          <span>Finalized</span>
+          <span>H/O confirmed{own ? ", waiting for you to confirm" : ""}</span>
           <Link href="/quotations?status=FINALIZED" className="font-bold text-link hover:text-link-hover">
             {counts.finalized}
+          </Link>
+        </li>
+        <li className="flex items-center justify-between gap-3">
+          <span>Agent confirmed{own ? "" : ", to convert"}</span>
+          <Link href="/quotations?status=AGENT_CONFIRMED" className="font-bold text-link hover:text-link-hover">
+            {counts.agentConfirmed}
           </Link>
         </li>
       </ul>

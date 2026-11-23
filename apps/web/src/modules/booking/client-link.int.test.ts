@@ -6,7 +6,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import * as md from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
-import { cancelQuotation, createQuotation, finalizeQuotation } from "@/modules/quotation/server";
+import { approveQuotation, cancelQuotation, createQuotation, submitForReview } from "@/modules/quotation/server";
 import { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
 import { clientLink } from "./schema";
 
@@ -37,7 +37,8 @@ beforeEach(async () => {
 
 async function finalized() {
   const id = await completeDraft(w, agent.user, { markup: 10 });
-  await finalizeQuotation(agent.user, id);
+  await submitForReview(agent.user, id);
+  await approveQuotation(manager.user, id);
   return id;
 }
 
@@ -81,13 +82,14 @@ describe("the client's itinerary link (FR-14.1)", () => {
     expect((await fails(revokeClientLink(agent.user, id, link.id))).code).toBe("not_found"); // already off
   });
 
-  it("only a Finalized quotation can be shared, only by its owner or Head Office", async () => {
+  it("only an H/O confirmed (or later) quotation can be shared: by its Agent, the team's Manager or Head Office (ADR 0027)", async () => {
     const { id: draft } = await createQuotation(agent.user);
     expect((await fails(createClientLink(agent.user, draft))).code).toBe("state");
     const id = await finalized();
     expect((await fails(createClientLink(otherAgent.user, id))).code).toBe("not_found");
-    expect((await fails(createClientLink(manager.user, id))).code).toBe("forbidden");
-    expect(await listClientLinks(manager.user, id)).toEqual([]); // the team's Manager can see the quotation but not the links
+    expect((await createClientLink(manager.user, id)).token).toHaveLength(32); // the Manager who runs the booking may
+    expect((await listClientLinks(manager.user, id)).length).toBe(1);
+    expect((await listClientLinks(agent.user, id)).length).toBe(1); // and the owner sees the same link
     expect((await createClientLink(admin.user, id)).token).toHaveLength(32);
   });
 

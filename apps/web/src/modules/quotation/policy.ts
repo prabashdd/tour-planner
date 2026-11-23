@@ -12,9 +12,10 @@ export type TeamPolicyView = { managerId: string; mode: ReviewMode; thresholdPer
 
 export async function getTeamPolicy(managerId: string | null, db: DbOrTx = getDb()): Promise<{ mode: ReviewMode; thresholdPercent: number }> {
   const company = Number(await getSetting("pricing.markup_review_threshold_percent", db));
-  if (!managerId) return { mode: "RULE", thresholdPercent: company };
+  // ADR 0027: every quotation is reviewed unless Head Office has set a team's policy by hand (and an Agent never finalizes either way).
+  if (!managerId) return { mode: "ALWAYS", thresholdPercent: company };
   const [row] = await db.select().from(teamPolicy).where(eq(teamPolicy.managerId, managerId)).limit(1);
-  return { mode: (row?.reviewMode ?? "RULE") as ReviewMode, thresholdPercent: row?.thresholdPercent != null ? Number(row.thresholdPercent) : company };
+  return { mode: (row?.reviewMode ?? "ALWAYS") as ReviewMode, thresholdPercent: row?.thresholdPercent != null ? Number(row.thresholdPercent) : company };
 }
 
 export async function listTeamPolicies(actor: SessionUser, db: DbOrTx = getDb()): Promise<TeamPolicyView[]> {

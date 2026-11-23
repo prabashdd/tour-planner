@@ -59,7 +59,7 @@ export type QuotationView = {
   /** Extra distance the Manager added, and the note with it. */
   extraKm: { km: number; note: string | null };
   events: QuotationEvent[];
-  can: { sheet: boolean; seeSheet: boolean; edit: boolean; submit: boolean; setExtraKm: boolean; /** Driver costs, trip expenses and the extra touring distance on a day: the reviewer, or a Manager or Head Office on their own Draft; never the Agent (ADR 0026). */ transportExtras: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
+  can: { sheet: boolean; seeSheet: boolean; edit: boolean; submit: boolean; setExtraKm: boolean; /** Driver costs, trip expenses and the extra touring distance on a day: the reviewer, or a Manager or Head Office on their own Draft; never the Agent (ADR 0026). */ transportExtras: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean; /** The owner's final confirmation that the client accepted, after the reviewer approved (ADR 0027). */ agentConfirm: boolean };
   createdAt: Date;
   updatedAt: Date;
   finalizedAt: Date | null;
@@ -261,7 +261,10 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       seeSheet: canSeeSheet(actor, row),
       edit: editable,
       submit: editable && priced.complete,
-      finalize: editable && priced.complete && !review.required,
+      // ADR 0027: an Agent never finalizes: the reviewer approves. Only a Manager or Head Office planning their own trip can, where no review is needed.
+      finalize: editable && priced.complete && !review.required && actor.role !== "AGENT",
+      // ADR 0027: after the reviewer's approval ("H/O confirmed") the owner gives the final confirmation that the client accepted, within the validity.
+      agentConfirm: owner && row.status === "FINALIZED" && effectiveStatus(row.status as QuotationStatus, row.validUntil, todayIso()) === "FINALIZED" && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
       review: canReview(actor, row),
       addMisc: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
       setExtraKm: canAddMisc(actor, row), // on a sheet-priced quotation the sheet counts it in its kilometres
@@ -292,7 +295,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
         : filters.status === "OPEN"
           ? inArray(quotation.status, ["DRAFT", "SUBMITTED"])
           : filters.status === "BOOKINGS"
-            ? inArray(quotation.status, ["CONVERTED", "CONFIRMED", "IN_PROGRESS"])
+            ? inArray(quotation.status, ["AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS"])
             : filters.status
             ? eq(quotation.status, filters.status)
             : undefined,
@@ -340,7 +343,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
 }
 
 /** For the dashboard (FR-1.2): how many quotations are in each state, within what the user may see. */
-export async function quotationCounts(actor: SessionUser): Promise<{ draft: number; submitted: number; finalized: number; expired: number; awaitingReview: number; converted: number; confirmed: number; inProgress: number; completed: number }> {
+export async function quotationCounts(actor: SessionUser): Promise<{ draft: number; submitted: number; finalized: number; agentConfirmed: number; expired: number; awaitingReview: number; converted: number; confirmed: number; inProgress: number; completed: number }> {
   const db = getDb();
   const scope = visibilityFilter(actor);
   const today = todayIso();
@@ -349,7 +352,7 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
     .from(quotation)
     .where(scope)
     .groupBy(quotation.status, quotation.validUntil, quotation.managerId);
-  const out = { draft: 0, submitted: 0, finalized: 0, expired: 0, awaitingReview: 0, converted: 0, confirmed: 0, inProgress: 0, completed: 0 };
+  const out = { draft: 0, submitted: 0, finalized: 0, agentConfirmed: 0, expired: 0, awaitingReview: 0, converted: 0, confirmed: 0, inProgress: 0, completed: 0 };
   for (const r of rows) {
     if (r.status === "DRAFT") out.draft += r.n;
     else if (r.status === "SUBMITTED") {
@@ -358,7 +361,8 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
     } else if (r.status === "FINALIZED") {
       if (r.validUntil !== null && r.validUntil < today) out.expired += r.n;
       else out.finalized += r.n;
-    } else if (r.status === "CONVERTED") out.converted += r.n;
+    } else if (r.status === "AGENT_CONFIRMED") out.agentConfirmed += r.n;
+    else if (r.status === "CONVERTED") out.converted += r.n;
     else if (r.status === "CONFIRMED") out.confirmed += r.n;
     else if (r.status === "IN_PROGRESS") out.inProgress += r.n;
     else if (r.status === "COMPLETED") out.completed += r.n;
@@ -513,6 +517,7 @@ export async function finalizeQuotation(actor: SessionUser, id: number): Promise
     const row = await lockRow(tx, id);
     if (!canView(actor, row)) throw notFound();
     if (!canEdit(actor, row)) throw new DomainError("locked", "Only the Agent who owns a Draft can finalize it.");
+    if (actor.role === "AGENT") throw new DomainError("review_required", "Send this to your Manager: the Manager approves every quotation.");
     const priced = await priceFor(tx, row);
     const review = await evaluateReview(actor.managerId, priced.priced.markupPercent, tx);
     if (review.required) throw new DomainError("review_required", `Send this to your Manager first. ${review.reason}`);

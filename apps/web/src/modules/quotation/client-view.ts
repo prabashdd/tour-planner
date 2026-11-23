@@ -26,7 +26,7 @@ export type ClientItinerary = {
 /** The itinerary wording of city tours (ADR 0016) is for confirmed bookings only. */
 const CONFIRMED = new Set(["CONFIRMED", "IN_PROGRESS", "COMPLETED"]);
 
-const SHAREABLE = new Set(["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"]);
+const SHAREABLE = new Set(["FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"]);
 
 export const isShareable = (status: string): boolean => SHAREABLE.has(status);
 

@@ -59,7 +59,7 @@ export function canUseSheet(actor: SessionUser, row: Row): boolean {
 }
 
 export function canCancel(actor: SessionUser, row: Row): boolean {
-  if (!["DRAFT", "SUBMITTED", "FINALIZED"].includes(row.status)) return false;
+  if (!["DRAFT", "SUBMITTED", "FINALIZED", "AGENT_CONFIRMED"].includes(row.status)) return false;
   return isOwner(actor, row) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL);
 }
 

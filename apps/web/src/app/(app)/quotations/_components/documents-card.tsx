@@ -18,7 +18,14 @@ export function DocumentsCard({ quotationId, groups, canReissue, canWrite }: { q
   if (!groups.length) return null;
   const href = (id: number) => `/quotations/${quotationId}/documents/${id}`;
   return (
-    <Card title="Itinerary and vouchers" description="Made when the booking was confirmed, with no prices. The system does not send them: download each one and forward it to the client, the driver or the hotel.">
+    <Card
+      title={groups.every((g) => g.kind === "ITINERARY") ? "Itinerary" : "Itinerary and vouchers"}
+      description={
+        groups.every((g) => g.kind === "ITINERARY")
+          ? "Made when your Manager confirmed the booking, with no prices. Download it and forward it to the client."
+          : "Made when the booking was confirmed, with no prices. The system does not send them: download each one and forward it to the client, the driver or the hotel."
+      }
+    >
       <ul className="flex flex-col gap-3">
         {groups.map((g) => (
           <li key={`${g.kind}-${g.subject}`} className="rounded-md border border-line p-3 text-sm">

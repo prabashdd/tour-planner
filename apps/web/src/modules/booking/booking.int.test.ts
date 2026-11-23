@@ -6,7 +6,7 @@ import type { SessionUser } from "@/modules/identity";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { finalizeQuotation, getQuotation } from "@/modules/quotation/server";
+import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
 import {
   acceptClash,
   advanceReservation,
@@ -74,30 +74,41 @@ beforeEach(async () => {
   fleet = { car1: vehicles[0]!.id, car2: vehicles[1]!.id, driver1: drivers[0]!.id, driver2: drivers[1]!.id };
 });
 
-/** A Finalized quotation owned by `owner` (the same trip each time: Jan 10-14 2027, two hotels, a Car). */
-async function finalized(owner: SessionUser = agent.user): Promise<number> {
+/** The Manager who reviews and runs the booking of `owner`'s quotation (Head Office reviews its own). */
+const officeOf = (owner: SessionUser): SessionUser => (owner.id === agent.user.id ? manager.user : owner.id === otherAgent.user.id ? otherManager.user : owner);
+
+/** H/O confirmed: the owner submitted it and the reviewer approved it (the same trip each time: Jan 10-14 2027, two hotels, a Car). */
+async function approved(owner: SessionUser = agent.user): Promise<number> {
   const id = await completeDraft(w, owner, { markup: 10 });
-  await finalizeQuotation(owner, id);
+  await submitForReview(owner, id);
+  await approveQuotation(officeOf(owner), id);
   return id;
 }
 
-/** Converted, with a vehicle and a driver chosen: ready to confirm unless something clashes. */
+/** Agent confirmed (ADR 0027): approved, then the owner confirmed that the client accepted. This is what the Manager converts. */
+async function finalized(owner: SessionUser = agent.user): Promise<number> {
+  const id = await approved(owner);
+  await agentConfirm(owner, id);
+  return id;
+}
+
+/** Converted by the Manager, with a vehicle and a driver chosen: ready to confirm unless something clashes. */
 async function converted(owner: SessionUser = agent.user, vehicleId = fleet.car1, driverId = fleet.driver1): Promise<number> {
   const id = await finalized(owner);
-  await convertToReservation(owner, id, guests());
-  await assignResources(owner, id, { vehicleId, driverId });
+  await convertToReservation(officeOf(owner), id, guests());
+  await assignResources(officeOf(owner), id, { vehicleId, driverId });
   return id;
 }
 
 describe("converting a Finalized quotation (FR-11.1, FR-11.4)", () => {
   it("the owner converts it with the guest details; it becomes Converted and stays locked", async () => {
     const id = await finalized();
-    const before = await getBooking(agent.user, id);
+    const before = await getBooking(manager.user, id);
     expect(before.booking).toBeNull();
     expect(before.canConvert).toBe(true);
 
-    await convertToReservation(agent.user, id, guests());
-    const state = await getBooking(agent.user, id);
+    await convertToReservation(manager.user, id, guests());
+    const state = await getBooking(manager.user, id);
     expect(state.quotation.status).toBe("CONVERTED");
     expect(state.quotation.frozen).toBe(true);
     expect(state.booking).toMatchObject({ status: "CONVERTED", startDate: "2027-01-10", endDate: "2027-01-14", needsTransport: true });
@@ -109,57 +120,64 @@ describe("converting a Finalized quotation (FR-11.1, FR-11.4)", () => {
     expect(state.canConvert).toBe(false);
   });
 
-  it("only a Finalized quotation, only by its owner (or Head Office), and not twice", async () => {
+  it("only an Agent-confirmed quotation, only by the team's Manager or Head Office, never by the Agent, and not twice (ADR 0027)", async () => {
     const { createQuotation } = await import("@/modules/quotation/server");
     const { id: draft } = await createQuotation(agent.user);
-    expect((await fails(convertToReservation(agent.user, draft, guests()))).code).toBe("state");
+    expect((await fails(convertToReservation(manager.user, draft, guests()))).code).toBe("state");
+
+    const waiting = await approved(); // H/O confirmed, but the Agent has not yet confirmed that the client accepted
+    expect((await fails(convertToReservation(manager.user, waiting, guests()))).code).toBe("state");
 
     const id = await finalized();
-    expect((await fails(convertToReservation(otherAgent.user, id, guests()))).code).toBe("not_found"); // cannot even see it
-    expect((await fails(convertToReservation(manager.user, id, guests()))).code).toBe("forbidden"); // sees the team's, but it is not theirs
-    await convertToReservation(admin.user, id, guests()); // Head Office may
-    expect((await fails(convertToReservation(agent.user, id, guests()))).code).toBe("state");
+    expect((await fails(convertToReservation(agent.user, id, guests()))).code).toBe("forbidden"); // the Agent never converts
+    expect((await fails(convertToReservation(otherManager.user, id, guests()))).code).toBe("not_found"); // another team's Manager cannot even see it
+    await convertToReservation(manager.user, id, guests());
+    expect((await fails(convertToReservation(manager.user, id, guests()))).code).toBe("state");
+
+    const second = await finalized();
+    await convertToReservation(admin.user, second, guests()); // Head Office may
   });
 
   it("needs the lead guest, a way to reach them, and every traveller named", async () => {
     const id = await finalized();
-    const noName = await fails(convertToReservation(agent.user, id, guests({ leadName: " " })));
+    const noName = await fails(convertToReservation(manager.user, id, guests({ leadName: " " })));
     expect(noName.fieldErrors).toHaveProperty("leadName");
-    const noContact = await fails(convertToReservation(agent.user, id, guests({ leadEmail: "", leadPhone: "" })));
+    const noContact = await fails(convertToReservation(manager.user, id, guests({ leadEmail: "", leadPhone: "" })));
     expect(noContact.fieldErrors).toHaveProperty("leadEmail");
-    const badEmail = await fails(convertToReservation(agent.user, id, guests({ leadEmail: "not-an-email" })));
+    const badEmail = await fails(convertToReservation(manager.user, id, guests({ leadEmail: "not-an-email" })));
     expect(badEmail.fieldErrors).toHaveProperty("leadEmail");
-    const oneTraveller = await fails(convertToReservation(agent.user, id, guests({ guests: [{ name: "John Smith", nationality: "", kind: "ADULT" }] })));
+    const oneTraveller = await fails(convertToReservation(manager.user, id, guests({ guests: [{ name: "John Smith", nationality: "", kind: "ADULT" }] })));
     expect(oneTraveller.message).toContain("2 adults");
-    expect((await getBooking(agent.user, id)).booking).toBeNull(); // nothing was half-done
+    expect((await getBooking(manager.user, id)).booking).toBeNull(); // nothing was half-done
   });
 
-  it("an expired quotation cannot be converted", async () => {
-    const id = await finalized();
+  it("an expired quotation cannot be confirmed by the Agent, so it is never converted", async () => {
+    const id = await approved();
     const { quotation } = await import("@/modules/quotation/server");
     await getDb().update(quotation).set({ validUntil: "2020-01-01" }).where(eq(quotation.id, id));
-    expect((await fails(convertToReservation(agent.user, id, guests()))).message).toContain("expired");
+    expect((await fails(agentConfirm(agent.user, id))).message).toContain("expired");
+    expect((await fails(convertToReservation(manager.user, id, guests()))).code).toBe("state");
   });
 
   it("the guest details can be corrected until the booking is confirmed", async () => {
     const id = await converted();
-    await saveGuestDetails(agent.user, id, guests({ leadPhone: "+44 20 7946 0000", guests: [{ name: "J. Smith", nationality: "", kind: "ADULT" }, { name: "Jane Smith", nationality: "", kind: "ADULT" }] }));
-    expect((await getBooking(agent.user, id)).booking!.guests[0]!.name).toBe("J. Smith");
-    await confirmReservation(agent.user, id);
-    expect((await fails(saveGuestDetails(agent.user, id, guests()))).code).toBe("forbidden");
+    await saveGuestDetails(manager.user, id, guests({ leadPhone: "+44 20 7946 0000", guests: [{ name: "J. Smith", nationality: "", kind: "ADULT" }, { name: "Jane Smith", nationality: "", kind: "ADULT" }] }));
+    expect((await getBooking(manager.user, id)).booking!.guests[0]!.name).toBe("J. Smith");
+    await confirmReservation(manager.user, id);
+    expect((await fails(saveGuestDetails(manager.user, id, guests()))).code).toBe("forbidden");
   });
 });
 
 describe("vehicles and drivers (FR-11.2)", () => {
   it("offers the free vehicles and drivers, and takes only those", async () => {
     const id = await finalized();
-    await convertToReservation(agent.user, id, guests());
-    const b = (await getBooking(agent.user, id)).booking!;
+    await convertToReservation(manager.user, id, guests());
+    const b = (await getBooking(manager.user, id)).booking!;
     expect(b.freeVehicles.map((v) => v.label.split(" ")[0])).toEqual(["CAR-1", "CAR-2"]);
     expect(b.freeDrivers.map((d) => d.name)).toEqual(["Nimal", "Sunil"]); // the assistant is not offered
-    expect((await fails(assignResources(agent.user, id, { vehicleId: 999999, driverId: null }))).code).toBe("invalid");
-    await assignResources(agent.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
-    const after = (await getBooking(agent.user, id)).booking!;
+    expect((await fails(assignResources(manager.user, id, { vehicleId: 999999, driverId: null }))).code).toBe("invalid");
+    await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
+    const after = (await getBooking(manager.user, id)).booking!;
     expect(after.vehicle?.label).toContain("CAR-1");
     expect(after.driver?.name).toBe("Nimal");
     expect(after.blockers).toEqual([]);
@@ -168,21 +186,21 @@ describe("vehicles and drivers (FR-11.2)", () => {
   it("a vehicle or driver on another active booking for those dates is not offered, and frees up when that booking is cancelled", async () => {
     const first = await converted(agent.user, fleet.car1, fleet.driver1);
     const second = await finalized(otherAgent.user);
-    await convertToReservation(otherAgent.user, second, guests());
-    const b = (await getBooking(otherAgent.user, second)).booking!;
+    await convertToReservation(otherManager.user, second, guests());
+    const b = (await getBooking(otherManager.user, second)).booking!;
     expect(b.freeVehicles.map((v) => v.label.split(" ")[0])).toEqual(["CAR-2"]);
     expect(b.freeDrivers.map((d) => d.name)).toEqual(["Sunil"]);
-    expect((await fails(assignResources(otherAgent.user, second, { vehicleId: fleet.car1, driverId: null }))).code).toBe("invalid");
+    expect((await fails(assignResources(otherManager.user, second, { vehicleId: fleet.car1, driverId: null }))).code).toBe("invalid");
 
-    await cancelReservation(agent.user, first, "Client changed plans");
-    expect((await getBooking(otherAgent.user, second)).booking!.freeVehicles).toHaveLength(2);
+    await cancelReservation(manager.user, first, "Client changed plans");
+    expect((await getBooking(otherManager.user, second)).booking!.freeVehicles).toHaveLength(2);
   });
 
   it("a vehicle too small for the party is not offered", async () => {
     await getDb().update(md.vehicle).set({ seatingCapacity: 1 }).where(eq(md.vehicle.id, fleet.car1));
     const id = await finalized();
-    await convertToReservation(agent.user, id, guests());
-    expect((await getBooking(agent.user, id)).booking!.freeVehicles.map((v) => v.label.split(" ")[0])).toEqual(["CAR-2"]);
+    await convertToReservation(manager.user, id, guests());
+    expect((await getBooking(manager.user, id)).booking!.freeVehicles.map((v) => v.label.split(" ")[0])).toEqual(["CAR-2"]);
   });
 });
 
@@ -190,64 +208,64 @@ describe("room clashes and who may accept them (FR-11.2, FR-11.3)", () => {
   it("two bookings for the last room of a hotel clash; a Manager accepts it with a reason; then it can be confirmed", async () => {
     await getDb().update(md.propertyRoom).set({ unitCount: 1 }).where(eq(md.propertyRoom.id, w.rooms["Hill Hotel"]!.roomId));
     const first = await converted(agent.user, fleet.car1, fleet.driver1);
-    await confirmReservation(agent.user, first);
+    await confirmReservation(manager.user, first);
 
     const second = await finalized(otherAgent.user);
-    await convertToReservation(otherAgent.user, second, guests());
-    await assignResources(otherAgent.user, second, { vehicleId: fleet.car2, driverId: fleet.driver2 });
-    const b = (await getBooking(otherAgent.user, second)).booking!;
+    await convertToReservation(otherManager.user, second, guests());
+    await assignResources(otherManager.user, second, { vehicleId: fleet.car2, driverId: fleet.driver2 });
+    const b = (await getBooking(otherManager.user, second)).booking!;
     expect(b.clashes).toHaveLength(1);
     expect(b.clashes[0]).toMatchObject({ kind: "ROOM", override: null });
     expect(b.clashes[0]!.message).toContain("Hill Hotel, Deluxe");
     expect(b.blockers).toHaveLength(1);
 
     // FR-11.3: not confirmable while the clash stands
-    expect((await fails(confirmReservation(otherAgent.user, second))).message).toContain("availability clash");
+    expect((await fails(confirmReservation(otherManager.user, second))).message).toContain("availability clash");
     // an Agent cannot accept it; a Manager of another team cannot even see it; the team's Manager can
     expect((await fails(acceptClash(otherAgent.user, second, b.clashes[0]!.key, "The hotel confirmed by phone"))).code).toBe("forbidden");
     expect((await fails(acceptClash(manager.user, second, b.clashes[0]!.key, "The hotel confirmed by phone"))).code).toBe("not_found");
     expect((await fails(acceptClash(otherManager.user, second, b.clashes[0]!.key, "ok"))).code).toBe("invalid"); // a reason is required
     await acceptClash(otherManager.user, second, b.clashes[0]!.key, "The hotel confirmed another room by phone");
 
-    const accepted = (await getBooking(otherAgent.user, second)).booking!;
+    const accepted = (await getBooking(otherManager.user, second)).booking!;
     expect(accepted.clashes[0]!.override?.reason).toBe("The hotel confirmed another room by phone");
     expect(accepted.clashes[0]!.overrideBy).toContain("MANAGER");
     expect(accepted.blockers).toEqual([]);
-    await confirmReservation(otherAgent.user, second);
-    expect((await getBooking(otherAgent.user, second)).booking!.status).toBe("CONFIRMED");
+    await confirmReservation(otherManager.user, second);
+    expect((await getBooking(otherManager.user, second)).booking!.status).toBe("CONFIRMED");
   });
 
   it("an accepted vehicle clash goes away when the vehicle is changed to a free one", async () => {
     const id = await converted();
     // CAR-1 is taken by a booking made later through Head Office's override of the rule: simulate by deactivating the vehicle
     await getDb().update(md.vehicle).set({ active: false }).where(eq(md.vehicle.id, fleet.car1));
-    const b = (await getBooking(agent.user, id)).booking!;
+    const b = (await getBooking(manager.user, id)).booking!;
     expect(b.clashes.map((c) => c.kind)).toEqual(["VEHICLE"]);
-    expect((await fails(confirmReservation(agent.user, id))).code).toBe("incomplete");
-    await assignResources(agent.user, id, { vehicleId: fleet.car2, driverId: fleet.driver1 });
-    expect((await getBooking(agent.user, id)).booking!.clashes).toEqual([]);
+    expect((await fails(confirmReservation(manager.user, id))).code).toBe("incomplete");
+    await assignResources(manager.user, id, { vehicleId: fleet.car2, driverId: fleet.driver1 });
+    expect((await getBooking(manager.user, id)).booking!.clashes).toEqual([]);
   });
 });
 
 describe("confirming and the invoice (FR-11.5, FR-12.2 to FR-12.6)", () => {
   it("confirming issues invoice 1 as a PDF, numbered from Settings; the next booking gets the next number", async () => {
     const id = await converted();
-    const { invoiceNumber } = await confirmReservation(agent.user, id);
+    const { invoiceNumber } = await confirmReservation(manager.user, id);
     const year = new Date().getUTCFullYear();
     expect(invoiceNumber).toBe(`INV-${year}-00001`);
-    const state = await getBooking(agent.user, id);
+    const state = await getBooking(manager.user, id);
     expect(state.booking).toMatchObject({ status: "CONFIRMED" });
     expect(state.booking!.invoice).toMatchObject({ number: invoiceNumber, settled: false });
     expect(state.booking!.invoice!.versions).toHaveLength(1);
     expect(state.booking!.invoice!.versions[0]!.totalCents).toBe(state.quotation.priced.totalCents);
 
-    const pdf = await getInvoicePdf(agent.user, id);
+    const pdf = await getInvoicePdf(manager.user, id);
     expect(pdf!.filename).toBe(`${invoiceNumber}.pdf`);
     expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
     expect(pdf!.bytes.length).toBeGreaterThan(5000);
 
     const second = await converted(otherAgent.user, fleet.car2, fleet.driver2);
-    expect((await confirmReservation(otherAgent.user, second)).invoiceNumber).toBe(`INV-${year}-00002`);
+    expect((await confirmReservation(otherManager.user, second)).invoiceNumber).toBe(`INV-${year}-00002`);
   });
 
   it("the numbering follows the Settings scheme", () => {
@@ -255,11 +273,12 @@ describe("confirming and the invoice (FR-11.5, FR-12.2 to FR-12.6)", () => {
     expect(formatInvoiceNumber({ prefix: "SRN", digits: 4, includeYear: false }, 2027, 7)).toBe("SRN-0007");
   });
 
-  it("only whoever may see the booking can download its invoice", async () => {
+  it("only the Manager and Head Office who may see the booking can download its invoice", async () => {
     const id = await converted();
-    await confirmReservation(agent.user, id);
+    await confirmReservation(manager.user, id);
     expect(await getInvoicePdf(manager.user, id)).not.toBeNull(); // the team's Manager
     expect(await getInvoicePdf(admin.user, id)).not.toBeNull();
+    expect(await getInvoicePdf(agent.user, id)).toBeNull(); // an Agent never sees an invoice (ADR 0027)
     expect((await fails(getInvoicePdf(otherAgent.user, id))).code).toBe("not_found");
     expect((await fails(getInvoicePdf(otherManager.user, id))).code).toBe("not_found");
   });
@@ -267,33 +286,33 @@ describe("confirming and the invoice (FR-11.5, FR-12.2 to FR-12.6)", () => {
   it("FR-12.5: a Manager or Head Office marks the invoice Settled or Not settled; an Agent cannot", async () => {
     const id = await converted();
     expect((await fails(setSettled(manager.user, id, true))).code).toBe("state"); // no invoice yet
-    await confirmReservation(agent.user, id);
+    await confirmReservation(manager.user, id);
     expect((await fails(setSettled(agent.user, id, true))).code).toBe("forbidden");
     await setSettled(manager.user, id, true);
-    expect((await getBooking(agent.user, id)).booking!.invoice).toMatchObject({ settled: true });
+    expect((await getBooking(manager.user, id)).booking!.invoice).toMatchObject({ settled: true });
     await setSettled(admin.user, id, false);
-    expect((await getBooking(agent.user, id)).booking!.invoice).toMatchObject({ settled: false });
+    expect((await getBooking(manager.user, id)).booking!.invoice).toMatchObject({ settled: false });
   });
 
   it("FR-12.6: a re-issue adds version 2 under the same number and keeps version 1", async () => {
     const id = await converted();
-    const { invoiceNumber } = await confirmReservation(agent.user, id);
+    const { invoiceNumber } = await confirmReservation(manager.user, id);
     expect((await fails(reissueInvoice(agent.user, id, "Price changed"))).code).toBe("forbidden");
     expect((await fails(reissueInvoice(manager.user, id, " "))).code).toBe("invalid");
     expect(await reissueInvoice(manager.user, id, "Extra night added")).toEqual({ number: invoiceNumber, version: 2 });
-    const versions = (await getBooking(agent.user, id)).booking!.invoice!.versions;
+    const versions = (await getBooking(manager.user, id)).booking!.invoice!.versions;
     expect(versions.map((v) => v.version)).toEqual([2, 1]);
     expect(versions[0]!.note).toBe("Extra night added");
-    expect((await getInvoicePdf(agent.user, id, 1))!.filename).toBe(`${invoiceNumber}.pdf`);
-    expect((await getInvoicePdf(agent.user, id, 2))!.filename).toBe(`${invoiceNumber}-v2.pdf`);
-    expect((await getInvoicePdf(agent.user, id))!.filename).toBe(`${invoiceNumber}-v2.pdf`); // the latest by default
+    expect((await getInvoicePdf(manager.user, id, 1))!.filename).toBe(`${invoiceNumber}.pdf`);
+    expect((await getInvoicePdf(manager.user, id, 2))!.filename).toBe(`${invoiceNumber}-v2.pdf`);
+    expect((await getInvoicePdf(manager.user, id))!.filename).toBe(`${invoiceNumber}-v2.pdf`); // the latest by default
   });
 });
 
 describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
   it("a Manager moves a confirmed trip to In Progress and Completed; Completed frees the vehicle", async () => {
     const id = await converted();
-    await confirmReservation(agent.user, id);
+    await confirmReservation(manager.user, id);
     expect((await fails(advanceReservation(agent.user, id, "IN_PROGRESS"))).code).toBe("forbidden");
     await advanceReservation(manager.user, id, "IN_PROGRESS");
     expect((await getQuotation(agent.user, id)).status).toBe("IN_PROGRESS");
@@ -302,27 +321,27 @@ describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
     expect((await getQuotation(agent.user, id)).status).toBe("COMPLETED");
     expect((await getQuotation(agent.user, id)).events.map((e) => e.kind)).toEqual(expect.arrayContaining(["CONVERTED", "CONFIRMED", "TRIP_STARTED", "TRIP_COMPLETED"]));
     const other = await finalized(otherAgent.user);
-    await convertToReservation(otherAgent.user, other, guests());
-    expect((await getBooking(otherAgent.user, other)).booking!.freeVehicles).toHaveLength(2);
+    await convertToReservation(otherManager.user, other, guests());
+    expect((await getBooking(otherManager.user, other)).booking!.freeVehicles).toHaveLength(2);
   });
 
   it("cancelling changes only the status (no refunds), needs a reason and frees what it held", async () => {
     const id = await converted();
-    await confirmReservation(agent.user, id);
-    expect((await fails(cancelReservation(agent.user, id, " "))).code).toBe("invalid");
-    expect((await fails(cancelReservation(otherAgent.user, id, "No longer needed"))).code).toBe("not_found");
-    await cancelReservation(agent.user, id, "The client withdrew");
+    await confirmReservation(manager.user, id);
+    expect((await fails(cancelReservation(manager.user, id, " "))).code).toBe("invalid");
+    expect((await fails(cancelReservation(otherManager.user, id, "No longer needed"))).code).toBe("not_found");
+    await cancelReservation(manager.user, id, "The client withdrew");
     const q = await getQuotation(agent.user, id);
     expect(q.status).toBe("CANCELLED");
     expect(q.events.find((e) => e.kind === "RESERVATION_CANCELLED")?.comment).toBe("The client withdrew");
-    expect((await fails(cancelReservation(agent.user, id, "Again"))).code).toBe("state");
-    const b = await getBooking(agent.user, id);
+    expect((await fails(cancelReservation(manager.user, id, "Again"))).code).toBe("state");
+    const b = await getBooking(manager.user, id);
     expect(b.booking!.invoice).not.toBeNull(); // the record stays
   });
 
   it("the daily job starts trips on their first day and completes them after their last", async () => {
     const id = await converted();
-    await confirmReservation(agent.user, id);
+    await confirmReservation(manager.user, id);
     expect(await runDailyProgress("2027-01-09")).toEqual({ started: 0, completed: 0 });
     expect(await runDailyProgress("2027-01-10")).toEqual({ started: 1, completed: 0 });
     expect((await getQuotation(agent.user, id)).status).toBe("IN_PROGRESS");
@@ -334,12 +353,59 @@ describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
 
   it("the daily job leaves a Converted booking alone, and catches up one that was never started", async () => {
     const waiting = await finalized();
-    await convertToReservation(agent.user, waiting, guests());
+    await convertToReservation(manager.user, waiting, guests());
     const late = await converted(otherAgent.user, fleet.car2, fleet.driver2);
-    await confirmReservation(otherAgent.user, late);
+    await confirmReservation(otherManager.user, late);
     const out = await runDailyProgress("2027-03-01");
     expect(out).toEqual({ started: 1, completed: 1 });
     expect((await getQuotation(agent.user, waiting)).status).toBe("CONVERTED");
     expect((await getQuotation(otherAgent.user, late)).status).toBe("COMPLETED");
+  });
+});
+
+describe("what the Agent sees and cannot do (ADR 0027)", () => {
+  it("the Agent confirms once the reviewer approved; before that there is nothing to confirm", async () => {
+    const { createQuotation, getQuotation } = await import("@/modules/quotation/server");
+    const { id: draft } = await createQuotation(agent.user);
+    expect((await fails(agentConfirm(agent.user, draft))).code).toBe("state");
+    const id = await completeDraft(w, agent.user, { markup: 10 });
+    await submitForReview(agent.user, id);
+    expect((await fails(agentConfirm(agent.user, id))).code).toBe("state"); // still under review
+    await approveQuotation(manager.user, id);
+    expect((await getQuotation(agent.user, id)).can.agentConfirm).toBe(true);
+    expect((await fails(agentConfirm(manager.user, id))).code).toBe("forbidden"); // only the owner confirms that their client accepted
+    expect((await fails(agentConfirm(otherAgent.user, id))).code).toBe("not_found");
+    await agentConfirm(agent.user, id);
+    const after = await getQuotation(agent.user, id);
+    expect(after.status).toBe("AGENT_CONFIRMED");
+    expect(after.can.agentConfirm).toBe(false);
+    expect(after.events.map((e) => e.kind)).toEqual(expect.arrayContaining(["SUBMITTED", "APPROVED", "AGENT_CONFIRMED"]));
+  });
+
+  it("an Agent cannot give the guest details, choose the vehicle, accept a clash, confirm or cancel the booking", async () => {
+    const id = await converted();
+    expect((await fails(saveGuestDetails(agent.user, id, guests()))).code).toBe("forbidden");
+    expect((await fails(assignResources(agent.user, id, { vehicleId: fleet.car2, driverId: fleet.driver2 }))).code).toBe("forbidden");
+    expect((await fails(confirmReservation(agent.user, id))).code).toBe("forbidden");
+    expect((await fails(cancelReservation(agent.user, id, "Changed my mind"))).code).toBe("forbidden");
+    await confirmReservation(manager.user, id); // the Manager does
+  });
+
+  it("an Agent sees the status and the vehicle and driver, read-only, and no invoice, availability or working detail", async () => {
+    const id = await converted();
+    await confirmReservation(manager.user, id);
+    const state = await getBooking(agent.user, id);
+    expect(state.office).toBe(false);
+    const b = state.booking!;
+    expect(b.status).toBe("CONFIRMED");
+    expect(b.vehicle?.label).toContain("CAR-1");
+    expect(b.driver?.name).toBe("Nimal");
+    expect(b.invoice).toBeNull();
+    expect(b.clashes).toEqual([]);
+    expect(b.freeVehicles).toEqual([]);
+    expect(b.freeDrivers).toEqual([]);
+    expect(Object.values(b.can).some(Boolean)).toBe(false); // nothing to press
+    const office = (await getBooking(manager.user, id)).booking!;
+    expect(office.invoice).not.toBeNull();
   });
 });

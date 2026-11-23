@@ -649,20 +649,24 @@ describe("FR-19: promotions", () => {
 });
 
 describe("FR-10: the review workflow", () => {
-  it("below 8% markup the Agent cannot finalize directly (FR-10.1)", async () => {
-    const id = await completeDraft(agent.user, { markup: 5 });
-    const q = await getQuotation(agent.user, id);
-    expect(q.reviewRequired).toBe(true);
-    expect(q.can.finalize).toBe(false);
-    const e = await fails(finalizeQuotation(agent.user, id));
-    expect(e.code).toBe("review_required");
+  it("an Agent never finalizes directly, whatever the markup: the Manager approves every quotation (FR-10.1, ADR 0027)", async () => {
+    for (const markup of [5, 30]) {
+      const id = await completeDraft(agent.user, { markup });
+      const q = await getQuotation(agent.user, id);
+      expect(q.reviewRequired).toBe(true);
+      expect(q.can.finalize).toBe(false);
+      expect(q.can.submit).toBe(true);
+      expect((await fails(finalizeQuotation(agent.user, id))).code).toBe("review_required");
+    }
   });
 
-  it("8% or more: the Agent finalizes, the price and itinerary are locked and the Agent is notified (FR-10.4, FR-10.5)", async () => {
+  it("the reviewer approves: the price and itinerary are locked and the Agent is notified (FR-10.4, FR-10.5)", async () => {
     const id = await completeDraft(agent.user, { markup: 8 });
-    await finalizeQuotation(agent.user, id);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
     const q = await getQuotation(agent.user, id);
     expect(q.status).toBe("FINALIZED");
+    expect(q.can.agentConfirm).toBe(true); // the Agent now confirms once the client accepts
     expect(q.frozen).toBe(true);
     expect(q.validUntil).toBe(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
     const frozenTotal = q.priced.totalCents;
@@ -672,12 +676,12 @@ describe("FR-10: the review workflow", () => {
     await fails(saveTrip(agent.user, id, { clientName: "x", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 }));
     const entries = await getDb().select().from(auditLog).where(eq(auditLog.action, "quotation.finalized"));
     expect(entries).toHaveLength(1);
-    expect(entries[0]!.detail).toMatchObject({ agentId: agent.id });
+    expect(entries[0]!.detail).toMatchObject({ agentId: agent.id, by: "APPROVED" });
     // FR-10.5: the Agent is told through an event written in the same transaction
     const events = await getDb().select().from(domainEvent).where(eq(domainEvent.type, "quotation.finalized"));
     expect(events).toHaveLength(1);
     expect(events[0]!.subjectId).toBe(String(id));
-    expect(events[0]!.payload).toMatchObject({ quotationId: id, agentId: agent.id, by: "FINALIZED", totalCents: frozenTotal });
+    expect(events[0]!.payload).toMatchObject({ quotationId: id, agentId: agent.id, by: "APPROVED", totalCents: frozenTotal });
   });
 
   it("FR-10.2, FR-10.3: submit, return with comments, resubmit and approve, as many times as it takes", async () => {
@@ -736,16 +740,19 @@ describe("FR-10: the review workflow", () => {
     expect((await listQuotations(manager.user, { awaitingMyReview: true })).items).toHaveLength(0);
   });
 
-  it("FR-10.1: a team can be set to always review, or never", async () => {
+  it("FR-10.1, ADR 0027: every team is reviewed by default; Head Office can change the rule, but an Agent still never finalizes", async () => {
     const id = await completeDraft(agent.user, { markup: 30 });
+    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(true); // the default is always
+    await setTeamPolicy(admin.user, manager.id, { mode: "RULE", thresholdPercent: 12 });
     expect((await getQuotation(agent.user, id)).reviewRequired).toBe(false);
-    await setTeamPolicy(admin.user, manager.id, { mode: "ALWAYS", thresholdPercent: null });
-    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(true);
     await setTeamPolicy(admin.user, manager.id, { mode: "NEVER", thresholdPercent: null });
     const low = await completeDraft(agent.user, { markup: 0 });
     expect((await getQuotation(agent.user, low)).reviewRequired).toBe(false);
-    await setTeamPolicy(admin.user, manager.id, { mode: "RULE", thresholdPercent: 12 });
-    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(false);
+    for (const q of [id, low]) {
+      expect((await getQuotation(agent.user, q)).can.finalize).toBe(false); // whatever the team's rule says
+      expect((await fails(finalizeQuotation(agent.user, q))).code).toBe("review_required");
+    }
+    await setTeamPolicy(admin.user, manager.id, { mode: "ALWAYS", thresholdPercent: null });
     expect((await getQuotation(agent.user, low)).reviewRequired).toBe(true);
     await fails(setTeamPolicy(manager.user, manager.id, { mode: "NEVER", thresholdPercent: null })); // Head Office only
   });
@@ -940,7 +947,8 @@ describe("who sees what (FR-1.2 to FR-1.4)", () => {
   it("filters by status and text, and counts for the dashboard", async () => {
     const a = await completeDraft(agent.user, { markup: 8 });
     await completeDraft(agent.user, { markup: 5 });
-    await finalizeQuotation(agent.user, a);
+    await submitForReview(agent.user, a);
+    await approveQuotation(manager.user, a);
     expect((await listQuotations(agent.user, { status: "DRAFT" })).items).toHaveLength(1);
     expect((await listQuotations(agent.user, { status: "FINALIZED" })).items).toHaveLength(1);
     expect((await listQuotations(agent.user, { q: "smith" })).items).toHaveLength(2);
@@ -950,7 +958,8 @@ describe("who sees what (FR-1.2 to FR-1.4)", () => {
 
   it("a Finalized quotation past its validity reads as Expired", async () => {
     const id = await completeDraft(agent.user, { markup: 8 });
-    await finalizeQuotation(agent.user, id);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
     const { quotation } = await import("./schema");
     await getDb().update(quotation).set({ validUntil: "2020-01-01" }).where(eq(quotation.id, id));
     const q: QuotationView = await getQuotation(agent.user, id);
@@ -963,7 +972,8 @@ describe("who sees what (FR-1.2 to FR-1.4)", () => {
 describe("cancelling and copying", () => {
   it("the Agent cancels at any point before conversion; it changes only the status", async () => {
     const id = await completeDraft(agent.user, { markup: 8 });
-    await finalizeQuotation(agent.user, id);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
     await cancelQuotation(agent.user, id, "Client chose another trip");
     const q = await getQuotation(agent.user, id);
     expect(q.status).toBe("CANCELLED");
@@ -973,7 +983,8 @@ describe("cancelling and copying", () => {
 
   it("copies a locked quotation into a new Draft, leaving costs and promotion behind", async () => {
     const id = await completeDraft(agent.user, { markup: 8 });
-    await finalizeQuotation(agent.user, id);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
     const copy = await duplicateQuotation(agent.user, id);
     const q = await getQuotation(agent.user, copy.id);
     expect(q.status).toBe("DRAFT");

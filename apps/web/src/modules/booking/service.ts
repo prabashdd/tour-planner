@@ -58,9 +58,11 @@ function parseDetails(input: GuestDetails, q: QuotationView) {
 // Who may do what
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** The Agent who owns the quotation (or Head Office) converts it, gives the guest details, picks the vehicle and confirms. */
-const canManage = (actor: SessionUser, q: Pick<QuotationView, "agentId">) => hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && (q.agentId === actor.id || actor.role === "ADMIN");
-/** Managers (for their team) and Head Office accept clashes, set Settled and move a trip along. Visibility is already checked by loading the quotation. */
+/**
+ * ADR 0027: the Manager (for their team) and Head Office do the whole booking: convert, give the guest details, allocate the vehicle and driver, accept
+ * clashes, confirm, cancel, set Settled and move a trip along. The Agent only sees the status and the vehicle and driver, read-only. Visibility is
+ * already checked by loading the quotation.
+ */
 const canOperate = (actor: SessionUser) => hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
 
 const forbidden = () => new DomainError("forbidden", "You do not have permission to do that.");
@@ -101,7 +103,8 @@ export type BookingView = {
   can: { edit: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean };
 };
 
-export type BookingState = { quotation: QuotationView; booking: BookingView | null; canConvert: boolean };
+/** `office` is true for the Manager and Head Office, who run the booking; an Agent gets a read-only view of the status, vehicle and driver (ADR 0027). */
+export type BookingState = { quotation: QuotationView; booking: BookingView | null; canConvert: boolean; office: boolean };
 
 type Reservation = typeof reservation.$inferSelect;
 
@@ -149,8 +152,9 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   const q = await getQuotation(actor, quotationId); // throws "not found" for anyone who may not see the quotation
   const db = getDb();
   const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
-  const canConvert = q.status === "FINALIZED" && q.shownStatus !== "EXPIRED" && canManage(actor, q);
-  if (!res) return { quotation: q, booking: null, canConvert };
+  const operator = canOperate(actor);
+  const canConvert = q.status === "AGENT_CONFIRMED" && operator;
+  if (!res) return { quotation: q, booking: null, canConvert, office: operator };
 
   const seatsNeeded = q.priced.summary.seats ?? null;
   const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
@@ -182,6 +186,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   return {
     quotation: q,
     canConvert,
+    office: operator,
     booking: {
       quotationId,
       reservationId: res.id,
@@ -195,24 +200,23 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       vehicleTypeName: type,
       vehicle: vehicle ? { id: vehicle.id, label: vehicleLabel(vehicle) } : null,
       driver: driver ? { id: driver.id, name: driver.name } : null,
-      clashes: availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })),
-      blockers,
-      freeVehicles: freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })),
-      freeDrivers: availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })),
-      invoice: res.invoiceNumber
-        ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows }
-        : null,
+      // ADR 0027: an Agent sees the status and the vehicle and driver, read-only; the working detail and the invoice are the office's.
+      clashes: operator ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
+      blockers: operator ? blockers : [],
+      freeVehicles: operator ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
+      freeDrivers: operator ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
+      invoice: operator && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows } : null,
       convertedAt: res.convertedAt,
       confirmedAt: res.confirmedAt,
       can: {
-        edit: status === "CONVERTED" && canManage(actor, q),
-        assign: status === "CONVERTED" && canManage(actor, q),
-        override: status === "CONVERTED" && canOperate(actor),
-        confirm: status === "CONVERTED" && canManage(actor, q),
-        advance: (status === "CONFIRMED" || status === "IN_PROGRESS") && canOperate(actor),
-        cancel: (status === "CONVERTED" || status === "CONFIRMED") && (canManage(actor, q) || canOperate(actor)),
-        settle: res.invoiceNumber !== null && canOperate(actor),
-        reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && canOperate(actor),
+        edit: status === "CONVERTED" && operator,
+        assign: status === "CONVERTED" && operator,
+        override: status === "CONVERTED" && operator,
+        confirm: status === "CONVERTED" && operator,
+        advance: (status === "CONFIRMED" || status === "IN_PROGRESS") && operator,
+        cancel: (status === "CONVERTED" || status === "CONFIRMED") && operator,
+        settle: res.invoiceNumber !== null && operator,
+        reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && operator,
       },
     },
   };
@@ -232,12 +236,11 @@ async function writeGuests(tx: Tx, reservationId: number, details: z.output<type
   if (details.guests.length) await tx.insert(reservationGuest).values(details.guests.map((g, i) => ({ reservationId, sort: i, name: g.name, nationality: g.nationality, kind: g.kind })));
 }
 
-/** FR-11.1, FR-11.4: the Agent converts a Finalized quotation once the client agrees, with the guest details. FR-11.2: availability is re-checked from here on. */
+/** FR-11.1, FR-11.4 (ADR 0027): the Manager converts a quotation the Agent has confirmed, with the guest details. FR-11.2: availability is re-checked from here on. */
 export async function convertToReservation(actor: SessionUser, quotationId: number, input: GuestDetails): Promise<{ reservationId: number }> {
-  if (!hasPermission(actor, PERMISSIONS.BOOKING_MANAGE)) throw forbidden();
+  if (!canOperate(actor)) throw forbidden();
   const q = await getQuotation(actor, quotationId);
-  if (!canManage(actor, q)) throw forbidden();
-  if (q.status !== "FINALIZED") throw new DomainError("state", "Only a Finalized quotation can be converted to a reservation.");
+  if (q.status !== "AGENT_CONFIRMED") throw new DomainError("state", "Only a quotation the Agent has confirmed can be converted to a reservation.");
   if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The quotation has no travel dates.");
   const details = parseDetails(input, q);
   const vehicleType = q.plan.transport.vehicleTypeId ? { id: q.plan.transport.vehicleTypeId } : q.priced.summary.vehicle ? await vehicleTypeByName(q.priced.summary.vehicle) : null;
@@ -282,7 +285,7 @@ async function loadForChange(actor: SessionUser, quotationId: number, tx: Tx) {
 export async function saveGuestDetails(actor: SessionUser, quotationId: number, input: GuestDetails): Promise<void> {
   await getDb().transaction(async (tx) => {
     const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    if (q.status !== "CONVERTED" || !canOperate(actor)) throw forbidden();
     const details = parseDetails(input, q);
     await tx.update(reservation).set({ leadName: details.leadName, leadEmail: details.leadEmail, leadPhone: details.leadPhone, requests: details.requests, updatedAt: new Date() }).where(eq(reservation.id, res.id));
     await writeGuests(tx, res.id, details);
@@ -290,12 +293,12 @@ export async function saveGuestDetails(actor: SessionUser, quotationId: number, 
   });
 }
 
-/** FR-11.2: the Agent picks the vehicle and the driver, from those free on the trip's dates. */
+/** FR-11.2 (ADR 0027): the Manager picks the vehicle and the driver, from those free on the trip's dates. */
 export async function assignResources(actor: SessionUser, quotationId: number, pick: { vehicleId: number | null; driverId: number | null }): Promise<void> {
   await getDb().transaction(async (tx) => {
     await serialize(tx);
     const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    if (q.status !== "CONVERTED" || !canOperate(actor)) throw forbidden();
     const { availability } = await availabilityFor(tx, { ...res, vehicleId: null, driverId: null }, q.priced.summary.seats ?? null);
     if (pick.vehicleId !== null && !availability.freeVehicles.some((v) => v.id === pick.vehicleId)) throw new DomainError("invalid", "That vehicle is not free for the trip dates.", { vehicleId: "Choose one of the vehicles that are free" });
     if (pick.driverId !== null && !availability.freeDrivers.some((d) => d.id === pick.driverId)) throw new DomainError("invalid", "That driver is not free for the trip dates.", { driverId: "Choose one of the drivers who are free" });
@@ -330,7 +333,7 @@ export async function confirmReservation(actor: SessionUser, quotationId: number
   return getDb().transaction(async (tx) => {
     await serialize(tx);
     const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (q.status !== "CONVERTED" || !canManage(actor, q)) throw forbidden();
+    if (q.status !== "CONVERTED" || !canOperate(actor)) throw forbidden();
     const needsTransport = q.plan.tripType === "ROUND_TOUR" || q.plan.tripType === "TRANSPORT_ONLY";
     const { availability } = await availabilityFor(tx, res, q.priced.summary.seats ?? null);
     const problems: string[] = [];
@@ -366,8 +369,8 @@ export async function cancelReservation(actor: SessionUser, quotationId: number,
   const why = reason.trim();
   if (why.length < 3) throw new DomainError("invalid", "Say why the reservation is cancelled.", { reason: "Write a short reason" });
   await getDb().transaction(async (tx) => {
-    const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (!(canManage(actor, q) || canOperate(actor))) throw forbidden();
+    const { res } = await loadForChange(actor, quotationId, tx);
+    if (!canOperate(actor)) throw forbidden();
     await moveQuotation(tx, actor.id, quotationId, "CANCELLED", { comment: why });
     await tx.update(reservation).set({ active: false, updatedAt: new Date() }).where(eq(reservation.id, res.id));
   });
@@ -404,9 +407,10 @@ export async function reissueInvoice(actor: SessionUser, quotationId: number, no
   });
 }
 
-/** An invoice version as a PDF (the latest when no version is given). Whoever may see the quotation may download it. */
+/** An invoice version as a PDF (the latest when no version is given). Managers and Head Office only: an Agent never sees an invoice (ADR 0027). */
 export async function getInvoicePdf(actor: SessionUser, quotationId: number, version?: number): Promise<{ filename: string; bytes: Buffer } | null> {
   await getQuotation(actor, quotationId);
+  if (!canOperate(actor)) return null;
   const db = getDb();
   const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
   if (!res) return null;

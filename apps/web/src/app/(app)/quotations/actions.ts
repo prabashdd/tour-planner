@@ -16,6 +16,7 @@ import {
   chooseStay,
   createQuotation,
   duplicateQuotation,
+  agentConfirm,
   finalizeQuotation,
   removeActivity,
   removeMiscCost,
@@ -400,6 +401,12 @@ export async function finalizeAction(_previous: FormState, formData: FormData): 
   return workflow(formData, (actor, id) => finalizeQuotation(actor, id), "The quotation is finalized: the price and itinerary are now locked.");
 }
 
+/** ADR 0027: after the reviewer's approval the Agent gives the final confirmation that the client accepted; the Manager then converts it to a reservation. */
+export async function agentConfirmAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  return workflow(formData, (actor, id) => agentConfirm(actor, id), "Confirmed. Your Manager now makes the reservation and allocates the vehicle and driver.");
+}
+
 export async function withdrawAction(_previous: FormState, formData: FormData): Promise<FormState> {
   await requirePermission(PERMISSIONS.QUOTATION_CREATE);
   return workflow(formData, (actor, id) => withdrawSubmission(actor, id), "Taken back. You can change it again.");
@@ -407,7 +414,7 @@ export async function withdrawAction(_previous: FormState, formData: FormData): 
 
 export async function approveAction(_previous: FormState, formData: FormData): Promise<FormState> {
   await requirePermission(PERMISSIONS.QUOTATION_REVIEW);
-  return workflow(formData, (actor, id) => approveQuotation(actor, id, str(formData, "comment")), "Approved. The quotation is finalized and the Agent can see it.");
+  return workflow(formData, (actor, id) => approveQuotation(actor, id, str(formData, "comment")), "Approved (H/O confirmed). The price and itinerary are locked. The Agent confirms once the client accepts.");
 }
 
 export async function returnAction(_previous: FormState, formData: FormData): Promise<FormState> {

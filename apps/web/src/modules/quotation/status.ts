@@ -4,7 +4,8 @@ import type { QuotationStatus } from "./schema";
 export const STATUS_LABEL: Record<QuotationStatus | "EXPIRED", string> = {
   DRAFT: "Draft",
   SUBMITTED: "Submitted for review",
-  FINALIZED: "Finalized",
+  FINALIZED: "H/O confirmed",
+  AGENT_CONFIRMED: "Agent confirmed",
   CONVERTED: "Converted to reservation",
   CONFIRMED: "Confirmed",
   IN_PROGRESS: "In progress",
@@ -26,6 +27,7 @@ export function badgeFor(status: QuotationStatus): "draft" | "review" | "finaliz
     case "SUBMITTED":
       return "review";
     case "FINALIZED":
+    case "AGENT_CONFIRMED":
     case "CONVERTED":
       return "finalized";
     case "CONFIRMED":

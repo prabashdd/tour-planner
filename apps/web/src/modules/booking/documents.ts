@@ -102,16 +102,20 @@ export async function issueDocuments(tx: Tx, args: { reservationId: number; sour
 export type DocumentItem = { id: number; kind: DocumentKind; subject: string; title: string; version: number; issuedAt: Date; note: string | null };
 export type DocumentGroup = { kind: DocumentKind; subject: string; title: string; latest: DocumentItem; earlier: DocumentItem[] };
 
-/** The booking's documents: the latest version of each, with the earlier versions behind it. Whoever may see the quotation may see them. */
+/**
+ * The booking's documents: the latest version of each, with the earlier versions behind it. ADR 0027: the Manager and Head Office see all of them; an Agent
+ * who owns the quotation sees only the Itinerary.
+ */
 export async function listDocuments(actor: SessionUser, quotationId: number): Promise<DocumentGroup[]> {
   await getQuotation(actor, quotationId);
+  const officeOnly = !hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
   const db = getDb();
   const [res] = await db.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
   if (!res) return [];
   const rows = await db
     .select({ id: document.id, kind: document.kind, subject: document.subject, title: document.title, version: document.version, issuedAt: document.issuedAt, note: document.note })
     .from(document)
-    .where(eq(document.reservationId, res.id))
+    .where(and(eq(document.reservationId, res.id), officeOnly ? eq(document.kind, "ITINERARY") : undefined))
     .orderBy(asc(document.id));
   const groups = new Map<string, DocumentItem[]>();
   for (const r of rows) {
@@ -129,15 +133,16 @@ export async function listDocuments(actor: SessionUser, quotationId: number): Pr
 
 const FILE_SAFE = /[^A-Za-z0-9._-]+/g;
 
-/** One document version as a PDF. Only people who may see the quotation can download it. */
+/** One document version as a PDF. The Manager and Head Office can download any; an Agent only the Itinerary of their own quotation (ADR 0027). */
 export async function getDocumentPdf(actor: SessionUser, quotationId: number, documentId: number): Promise<{ filename: string; bytes: Buffer } | null> {
   const q = await getQuotation(actor, quotationId);
+  const officeOnly = !hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
   const db = getDb();
   const [row] = await db
     .select({ title: document.title, version: document.version, subject: document.subject, kind: document.kind, pdf: document.pdf })
     .from(document)
     .innerJoin(reservation, eq(reservation.id, document.reservationId))
-    .where(and(eq(document.id, documentId), eq(reservation.quotationId, quotationId)))
+    .where(and(eq(document.id, documentId), eq(reservation.quotationId, quotationId), officeOnly ? eq(document.kind, "ITINERARY") : undefined))
     .limit(1);
   if (!row) return null;
   const base = `${q.reference}-${row.title}`.replace(FILE_SAFE, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");

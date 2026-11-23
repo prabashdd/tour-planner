@@ -6,7 +6,7 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import { getCityTours, saveCityTour } from "@/modules/citytour/server";
 import * as md from "@/modules/masterdata/server";
-import { addCityTour, finalizeQuotation, getItineraryForClient, getQuotation, setCityTourTexts } from "@/modules/quotation/server";
+import { addCityTour, agentConfirm, approveQuotation, getItineraryForClient, getQuotation, setCityTourTexts, submitForReview } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, getItineraryPrompt, listDocuments, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { reservation } from "./schema";
@@ -66,11 +66,13 @@ async function booking(upTo: "draft" | "finalized" | "confirmed"): Promise<numbe
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [tour.stops["Temple of the Sacred Tooth Relic"]!, tour.stops["Kandy Lake"]!] });
   if (upTo === "draft") return id;
-  await finalizeQuotation(agent.user, id);
+  await submitForReview(agent.user, id);
+  await approveQuotation(manager.user, id);
+  await agentConfirm(agent.user, id);
   if (upTo === "finalized") return id;
-  await convertToReservation(agent.user, id, guests);
-  await assignResources(agent.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
-  await confirmReservation(agent.user, id);
+  await convertToReservation(manager.user, id, guests);
+  await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
+  await confirmReservation(manager.user, id);
   return id;
 }
 
@@ -131,9 +133,9 @@ describe("who sees the wording (confirmed bookings only)", () => {
     const voucher = ctx.activities.find((a) => a.kind === "CITY_TOUR")!;
     expect(voucher.name).toMatch(/^Kandy City Tour/);
     expect(voucher.details).toHaveLength(4);
-    expect((await listDocuments(agent.user, id)).some((d) => d.kind === "SERVICE_VOUCHER" && d.subject === `activity:${voucher.id}`)).toBe(true);
-    const itinerary = (await listDocuments(agent.user, id)).find((d) => d.kind === "ITINERARY")!;
-    const pdf = await getDocumentPdf(agent.user, id, itinerary.latest.id);
+    expect((await listDocuments(manager.user, id)).some((d) => d.kind === "SERVICE_VOUCHER" && d.subject === `activity:${voucher.id}`)).toBe(true);
+    const itinerary = (await listDocuments(manager.user, id)).find((d) => d.kind === "ITINERARY")!;
+    const pdf = await getDocumentPdf(manager.user, id, itinerary.latest.id);
     expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
   });
 });

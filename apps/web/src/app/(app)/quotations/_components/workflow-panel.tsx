@@ -10,6 +10,7 @@ import {
   addMiscCostAction,
   approveAction,
   cancelAction,
+  agentConfirmAction,
   finalizeAction,
   removeMiscCostAction,
   returnAction,
@@ -25,8 +26,9 @@ const label = "flex flex-col gap-1.5 text-sm font-semibold text-ink-2";
 /** The Agent's pricing controls: markup and promotion (FR-19.2), with the review rule shown (FR-10.1). */
 export function PricingPanel({ quotation, promotions }: { quotation: QuotationView; promotions: PromotionRef[] }) {
   const { plan, priced } = quotation;
+  const reviewed = quotation.reviewRequired || !quotation.can.finalize; // ADR 0027: whoever cannot finalize is always reviewed
   return (
-    <Card title="Markup and promotion" description="Your markup is built into the prices the client sees. A markup below the review threshold sends the quotation to your Manager before it can be finalized.">
+    <Card title="Markup and promotion" description="Your markup is built into the prices the client sees. Your Manager reviews every quotation before it is final, and may change distances and costs.">
       <ActionForm action={savePricingAction} className="grid items-end gap-4 md:grid-cols-[10rem_minmax(0,1fr)_auto]">
         <input type="hidden" name="quotationId" value={quotation.id} />
         <label className={label}>
@@ -48,25 +50,36 @@ export function PricingPanel({ quotation, promotions }: { quotation: QuotationVi
         </label>
         <SubmitButton>Apply</SubmitButton>
       </ActionForm>
-      <p className={`mt-4 rounded-md border px-3 py-2 text-sm font-semibold ${quotation.reviewRequired ? "border-status-review-fg/30 bg-status-review-bg text-status-review-fg" : "border-status-confirmed-fg/30 bg-status-confirmed-bg text-status-confirmed-fg"}`}>
-        {quotation.reviewRequired ? "Manager review required. " : "No Manager review needed. "}
-        {quotation.reviewReason}
+      <p className={`mt-4 rounded-md border px-3 py-2 text-sm font-semibold ${reviewed ? "border-status-review-fg/30 bg-status-review-bg text-status-review-fg" : "border-status-confirmed-fg/30 bg-status-confirmed-bg text-status-confirmed-fg"}`}>
+        {reviewed ? "Manager review required. " : "No Manager review needed. "}
+        {quotation.reviewRequired ? quotation.reviewReason : reviewed ? "The Manager approves every quotation an Agent sends." : quotation.reviewReason}
       </p>
     </Card>
   );
 }
 
-/** Send, finalize, withdraw or cancel: what the Agent can do with this quotation now (FR-10.2, FR-10.4). */
+/** Send, confirm, withdraw or cancel: what the Agent can do with this quotation now (FR-10.2, FR-10.4; ADR 0027). */
 export function AgentActions({ quotation }: { quotation: QuotationView }) {
   const { can, status } = quotation;
-  if (!can.submit && !can.finalize && !can.withdraw && !can.cancel && !can.edit) return null;
+  if (!can.submit && !can.finalize && !can.withdraw && !can.cancel && !can.edit && !can.agentConfirm) return null;
   return (
     <Card title="What next">
       <div className="flex flex-col gap-5">
+        {can.agentConfirm ? (
+          <ActionForm action={agentConfirmAction} className="flex flex-col gap-3">
+            <p className="text-sm text-muted">
+              Your Manager approved this quotation (H/O confirmed): the itinerary and price are locked. Once the client accepts it, confirm it here. Your Manager then makes the reservation and allocates the vehicle and driver.
+            </p>
+            <input type="hidden" name="quotationId" value={quotation.id} />
+            <div>
+              <SubmitButton>Confirm: the client has accepted</SubmitButton>
+            </div>
+          </ActionForm>
+        ) : null}
         {can.edit ? (
           <div className="flex flex-col gap-3">
-            {quotation.reviewRequired ? (
-              <p className="text-sm text-muted">This quotation needs your Manager&apos;s approval. They may return it with comments; you change it and send it again until it is approved. Approval finalizes it.</p>
+            {quotation.reviewRequired || !can.finalize ? (
+              <p className="text-sm text-muted">This quotation needs your Manager&apos;s approval. They may return it with comments, or change distances and costs; you change it and send it again until it is approved. Approval locks it (H/O confirmed), and then you confirm it once the client accepts.</p>
             ) : (
               <p className="text-sm text-muted">No review is needed. Finalize it once the client accepts: the itinerary and price are then locked. You can also send it to your Manager if you want a second look.</p>
             )}
@@ -74,11 +87,11 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
             <div className="flex flex-wrap items-start gap-4">
               <ActionForm action={submitAction} className="flex flex-col gap-2">
                 <input type="hidden" name="quotationId" value={quotation.id} />
-                <SubmitButton variant={quotation.reviewRequired ? "primary" : "secondary"} className={!can.submit ? "pointer-events-none opacity-50" : ""}>
-                  {quotation.managerId ? "Submit to my Manager" : "Submit to Head Office"}
+                <SubmitButton variant={quotation.reviewRequired || !can.finalize ? "primary" : "secondary"} className={!can.submit ? "pointer-events-none opacity-50" : ""}>
+                  {quotation.managerId ? "Submit to Manager" : "Submit to Head Office"}
                 </SubmitButton>
               </ActionForm>
-              {!quotation.reviewRequired ? (
+              {!quotation.reviewRequired && can.finalize ? (
                 <ActionForm action={finalizeAction} className="flex flex-col gap-2">
                   <input type="hidden" name="quotationId" value={quotation.id} />
                   <SubmitButton className={!can.finalize ? "pointer-events-none opacity-50" : ""}>Finalize: the client has accepted</SubmitButton>

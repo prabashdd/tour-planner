@@ -28,8 +28,12 @@ export const PERMISSIONS = {
   /** The costing sheet view of a quotation (Managers and Head Office): create and review in the sheet's layout. */
   QUOTATION_COSTING_SHEET: "quotation_costing_sheet_access",
   // Bookings
+  /** Share the itinerary of one's own quotation by a client link. The Agent holds it; the booking itself is the Manager's (ADR 0027). */
   BOOKING_MANAGE: "booking_manage_access",
-  /** Accept an availability clash with a reason, set an invoice Settled, move a trip In Progress or Completed (Managers and Head Office). */
+  /**
+   * The booking (ADR 0027): convert a quotation the Agent confirmed to a reservation, give the guest details, allocate the vehicle and driver, accept an
+   * availability clash with a reason, confirm, cancel, set an invoice Settled, move a trip In Progress or Completed, and read every document (Managers and Head Office).
+   */
   BOOKING_OPERATIONS: "booking_operations_access",
   BOOKING_VIEW_TEAM: "booking_view_team_access",
   BOOKING_VIEW_ALL: "booking_view_all_access",

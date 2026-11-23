@@ -15,7 +15,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { finalizeQuotation, getQuotation } from "@/modules/quotation/server";
+import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, createClientLink, createWrittenDraft, discardWrittenDraft, getDocumentPdf, getWrittenState, issueWrittenItinerary, listDocuments, reissueDocuments, saveWrittenDraft, viewSharedItinerary, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { reservation } from "./schema";
@@ -59,11 +59,13 @@ beforeEach(async () => {
 
 async function booking(upTo: "finalized" | "confirmed" = "confirmed"): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
-  await finalizeQuotation(agent.user, id);
+  await submitForReview(agent.user, id);
+  await approveQuotation(manager.user, id);
+  await agentConfirm(agent.user, id);
   if (upTo === "finalized") return id;
-  await convertToReservation(agent.user, id, guests);
-  await assignResources(agent.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
-  await confirmReservation(agent.user, id);
+  await convertToReservation(manager.user, id, guests);
+  await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
+  await confirmReservation(manager.user, id);
   return id;
 }
 
@@ -124,12 +126,12 @@ describe("the written itinerary (ADR 0017)", () => {
     expect(state.issued!.intro).toBe("Our own welcome.");
     expect(state.issued!.days.find((d) => d.dayNumber === 2)!.heading).toBe("A day by the lake");
 
-    const itinerary = (await listDocuments(agent.user, id)).find((d) => d.kind === "ITINERARY")!;
+    const itinerary = (await listDocuments(manager.user, id)).find((d) => d.kind === "ITINERARY")!;
     expect(itinerary.latest).toMatchObject({ version: 2, note: "Written itinerary" });
     expect(itinerary.earlier.map((e) => e.version)).toEqual([1]);
     // only the Itinerary got a new version
-    expect((await listDocuments(agent.user, id)).filter((d) => d.kind !== "ITINERARY").every((d) => d.latest.version === 1)).toBe(true);
-    const pdf = await getDocumentPdf(agent.user, id, itinerary.latest.id);
+    expect((await listDocuments(manager.user, id)).filter((d) => d.kind !== "ITINERARY").every((d) => d.latest.version === 1)).toBe(true);
+    const pdf = await getDocumentPdf(manager.user, id, itinerary.latest.id);
     expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
 
     const seen = await viewSharedItinerary(link.token, "1.2.3.4");
@@ -141,7 +143,7 @@ describe("the written itinerary (ADR 0017)", () => {
     const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
     const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
     expect(ctx.written!.closing).toBe("Safe travels.");
-    expect((await listDocuments(agent.user, id)).find((d) => d.kind === "ITINERARY")!.latest.version).toBe(3);
+    expect((await listDocuments(manager.user, id)).find((d) => d.kind === "ITINERARY")!.latest.version).toBe(3);
   });
 
   it("only a Manager or Head Office, only for a confirmed booking, and never an empty draft", async () => {

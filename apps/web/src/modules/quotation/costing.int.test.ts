@@ -227,9 +227,9 @@ describe("pricing on the sheet", () => {
 });
 
 describe("the review rule and the workflow", () => {
-  it("a low markup on the sheet needs a review, a good one does not", async () => {
+  it("a Manager's sheet quotation is reviewed whatever the markup: by Head Office (ADR 0027)", async () => {
     const id = await managerSheetDraft();
-    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(false);
+    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(true);
     const view = await getCostingSheet(manager.user, id);
     await saveCostingSheet(manager.user, id, { ...view.sheet, markupPercent: 5 });
     expect((await getQuotation(manager.user, id)).reviewRequired).toBe(true);

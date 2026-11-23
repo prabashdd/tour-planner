@@ -12,17 +12,19 @@ import { DomainError } from "@/modules/shared";
 import { audit, getDb } from "@/modules/shared/server";
 import { clientLink } from "./schema";
 
-const SHARE_STATUSES = ["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"];
+const SHARE_STATUSES = ["FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"];
 const TOKEN = /^[A-Za-z0-9_-]{32}$/;
 
 export type ClientLinkView = { id: number; token: string; createdAt: Date; lastViewedAt: Date | null; views: number };
 
 const forbidden = () => new DomainError("forbidden", "You do not have permission to do that.");
 
-/** The Agent who owns the quotation (or Head Office) shares its itinerary: the same people who may convert it. */
+/** The Agent who owns the quotation shares its itinerary, and so do the Manager and Head Office who run the booking (ADR 0027). */
+const maySharePeople = (actor: SessionUser, q: { agentId: string }) => (hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && q.agentId === actor.id) || hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
+
 async function assertMayShare(actor: SessionUser, quotationId: number) {
   const q = await getQuotation(actor, quotationId); // "not found" for anyone who may not see it
-  if (!hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) || !(q.agentId === actor.id || actor.role === "ADMIN")) throw forbidden();
+  if (!maySharePeople(actor, q)) throw forbidden();
   if (!SHARE_STATUSES.includes(q.status)) throw new DomainError("state", "The itinerary can be shared once the quotation is Finalized.");
   return q;
 }
@@ -30,7 +32,7 @@ async function assertMayShare(actor: SessionUser, quotationId: number) {
 /** The links that currently work for a quotation (newest first). Only people who may share it see them. */
 export async function listClientLinks(actor: SessionUser, quotationId: number): Promise<ClientLinkView[]> {
   const q = await getQuotation(actor, quotationId);
-  if (!hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) || !(q.agentId === actor.id || actor.role === "ADMIN")) return [];
+  if (!maySharePeople(actor, q)) return [];
   const rows = await getDb().select().from(clientLink).where(and(eq(clientLink.quotationId, quotationId), isNull(clientLink.revokedAt))).orderBy(desc(clientLink.createdAt));
   return rows.map((r) => ({ id: r.id, token: r.token, createdAt: r.createdAt, lastViewedAt: r.lastViewedAt, views: r.views }));
 }
@@ -75,7 +77,7 @@ export async function viewSharedItinerary(token: string, who: string): Promise<S
   const itinerary = await getItineraryForClient(link.quotationId);
   if (!itinerary) return { ok: false, reason: "invalid" };
   await db.update(clientLink).set({ views: sql`${clientLink.views} + 1`, lastViewedAt: new Date() }).where(eq(clientLink.id, link.id));
-  const confirmed = !["FINALIZED", "CONVERTED"].includes(itinerary.status);
+  const confirmed = !["FINALIZED", "AGENT_CONFIRMED", "CONVERTED"].includes(itinerary.status);
   const [written, pictures] = await Promise.all([confirmed ? issuedWrittenForQuotation(link.quotationId, db) : null, tripPictures(itinerary.days, itinerary.pictureSubjects, null, db).catch((): TripPictures => ({ days: {}, vehicle: null }))]);
   return { ok: true, itinerary, written, pictures };
 }

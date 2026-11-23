@@ -31,8 +31,9 @@ const EVENT_LABEL: Record<string, string> = {
   CREATED: "Started",
   SUBMITTED: "Submitted for review",
   RETURNED: "Returned to the Agent",
-  APPROVED: "Approved and finalized",
-  FINALIZED: "Finalized",
+  APPROVED: "Approved (H/O confirmed)",
+  FINALIZED: "Finalized (H/O confirmed)",
+  AGENT_CONFIRMED: "Confirmed by the Agent (the client accepted)",
   WITHDRAWN: "Taken back by the Agent",
   CANCELLED: "Cancelled",
   COPIED: "Started as a copy",
@@ -71,7 +72,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
   const documents = booking?.booking && ["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status) ? await listDocuments(actor, id) : [];
-  const mayShare = hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && (q.agentId === actor.id || actor.role === "ADMIN") && ["FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
+  // The Agent who owns the quotation, the Manager and Head Office share its itinerary (ADR 0027)
+  const mayShare = ((hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && q.agentId === actor.id) || hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) && ["FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
   const links = mayShare ? await listClientLinks(actor, id) : [];
   const errors = priced.issues.filter((i) => i.severity === "error");
   const showIssues = (q.can.edit || q.can.review) && priced.issues.length > 0;
@@ -119,9 +121,13 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         ) : null}
         {q.shownStatus === "FINALIZED" ? (
           <Alert tone="success">
-            Finalized{q.finalizedAt ? ` on ${q.finalizedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}. The itinerary and price are locked as presented to the client.
+            H/O confirmed{q.finalizedAt ? ` on ${q.finalizedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}. The itinerary and price are locked as presented to the client.
             {q.validUntil ? ` Valid until ${shortDate(q.validUntil)}.` : ""}
+            {q.can.agentConfirm ? " Confirm it below once the client accepts." : ""}
           </Alert>
+        ) : null}
+        {q.status === "AGENT_CONFIRMED" ? (
+          <Alert tone="success">Confirmed by the Agent. The Manager now makes the reservation and allocates the vehicle and driver. The itinerary and price stay locked.</Alert>
         ) : null}
         {q.shownStatus === "EXPIRED" ? <Alert tone="error">This quotation was valid until {q.validUntil ? shortDate(q.validUntil) : "a date that has passed"} and has expired. Copy it into a new Draft to quote again at today&apos;s prices.</Alert> : null}
         {q.status === "CANCELLED" ? <Alert tone="error">This quotation was cancelled.</Alert> : null}

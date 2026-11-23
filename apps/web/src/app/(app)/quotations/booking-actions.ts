@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
-import { requirePermission, requireUser } from "@/modules/identity/server";
+import { requirePermission } from "@/modules/identity/server";
 import {
   acceptClash,
   advanceReservation,
@@ -57,7 +57,7 @@ function done(id: number, message: string): FormState {
 }
 
 export async function convertAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS); // ADR 0027: the Manager converts
   const id = quotationId(formData);
   try {
     await convertToReservation(actor, id, guestsFrom(formData));
@@ -68,7 +68,7 @@ export async function convertAction(_previous: FormState, formData: FormData): P
 }
 
 export async function saveGuestsAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
   try {
     await saveGuestDetails(actor, id, guestsFrom(formData));
@@ -84,7 +84,7 @@ const optionalId = (fd: FormData, name: string): number | null => {
 };
 
 export async function assignAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
   try {
     await assignResources(actor, id, { vehicleId: optionalId(formData, "vehicleId"), driverId: optionalId(formData, "driverId") });
@@ -106,7 +106,7 @@ export async function acceptClashAction(_previous: FormState, formData: FormData
 }
 
 export async function confirmReservationAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_MANAGE);
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
   let invoice = "";
   try {
@@ -130,7 +130,7 @@ export async function advanceAction(_previous: FormState, formData: FormData): P
 }
 
 export async function cancelReservationAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireUser();
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
   try {
     await cancelReservation(actor, id, text(formData, "reason"));

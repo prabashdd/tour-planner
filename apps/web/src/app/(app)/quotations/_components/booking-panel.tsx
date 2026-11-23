@@ -125,12 +125,38 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
   };
   const nationality = nationalityName;
 
+  // ADR 0027: an Agent sees the status and the vehicle and driver, read-only. The reservation, the allocation and the documents are the Manager's.
+  if (!state.office) {
+    if (!b) return null;
+    return (
+      <Card title="Reservation" description={`${shortDate(b.startDate)} to ${shortDate(b.endDate)}. Your Manager makes the reservation, allocates the vehicle and driver and issues the documents.`}>
+        <div className="mb-4">
+          <StatusBadge status={badgeFor(b.status)} label={STATUS_LABEL[b.status]} />
+        </div>
+        {b.needsTransport ? (
+          <KeyValue
+            items={[
+              ["Vehicle", b.vehicle?.label ?? "Not allocated yet"],
+              ["Driver", b.driver?.name ?? "Not allocated yet"],
+            ]}
+          />
+        ) : null}
+        {b.vehicle ? (
+          <div className="mt-3">
+            <PlacePhotosButton kind="vehicle" id={b.vehicle.id} name={b.vehicle.label} />
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs text-muted">You can see these details but not change them.</p>
+      </Card>
+    );
+  }
+
   if (!b) {
     if (!state.canConvert) return null;
     return (
       <Card
         title="Convert to a reservation"
-        description="When the client formally agrees, give the guest details. The system then re-checks that the rooms, a vehicle and a driver are free for these dates; you confirm the booking once nothing clashes."
+        description="The Agent has confirmed that the client accepted. Give the guest details; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Choose the vehicle and driver, then confirm the booking once nothing clashes."
       >
         <ActionForm action={convertAction} className="flex flex-col gap-5">
           <GuestFields
@@ -149,8 +175,6 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
     );
   }
 
-  const open = b.clashes.filter((c) => !c.override);
-  const converted = b.status === "CONVERTED";
   return (
     <>
       <Card
@@ -325,8 +349,8 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
                   </ActionForm>
                 ) : (
                   <p className="mt-1 text-xs text-muted">
-                    Choose a free vehicle or driver, or ask your Manager to
-                    accept it with a reason.
+                    Choose a free vehicle or driver, or accept it with a
+                    reason.
                   </p>
                 )}
               </li>
@@ -503,12 +527,6 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
             ) : null}
           </div>
         </Card>
-      ) : null}
-      {converted &&
-      open.length === 0 &&
-      b.blockers.length === 0 &&
-      !b.can.confirm ? (
-        <Alert tone="info">Waiting for the Agent to confirm the booking.</Alert>
       ) : null}
     </>
   );

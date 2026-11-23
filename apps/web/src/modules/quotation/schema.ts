@@ -6,8 +6,11 @@ import type { PricedQuotation } from "./engine/types";
 
 export const quotationSchema = pgSchema("quotation");
 
-/** The quotation lifecycle (FRS section 2.4). The booking module moves a Finalized quotation on from CONVERTED. */
-export const STATUSES = ["DRAFT", "SUBMITTED", "FINALIZED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"] as const;
+/**
+ * The quotation lifecycle (FRS section 2.4, changed by ADR 0027). FINALIZED is "H/O confirmed": the reviewer approved it and the itinerary and
+ * price are locked. AGENT_CONFIRMED is the Agent's final confirmation that the client accepted. The booking module moves it on from CONVERTED.
+ */
+export const STATUSES = ["DRAFT", "SUBMITTED", "FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"] as const;
 export type QuotationStatus = (typeof STATUSES)[number];
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true });
@@ -69,7 +72,7 @@ export const quotation = quotationSchema.table(
     index("quotation_agent_idx").on(t.agentId, t.status),
     index("quotation_manager_idx").on(t.managerId, t.status),
     index("quotation_status_idx").on(t.status, t.updatedAt),
-    check("quotation_status", sql`${t.status} in ('DRAFT', 'SUBMITTED', 'FINALIZED', 'CONVERTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED')`),
+    check("quotation_status", sql`${t.status} in ('DRAFT', 'SUBMITTED', 'FINALIZED', 'AGENT_CONFIRMED', 'CONVERTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED')`),
     check("quotation_trip_type", sql`${t.tripType} in ('ROUND_TOUR', 'ACCOMMODATION_ONLY', 'TRANSPORT_ONLY')`),
     check("quotation_pricing_basis", sql`${t.pricingBasis} in ('PLAN', 'SHEET')`),
   ],

@@ -6,7 +6,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { finalizeQuotation, getQuotation } from "@/modules/quotation/server";
+import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, listDocuments, reissueDocuments, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
@@ -55,17 +55,19 @@ beforeEach(async () => {
 
 async function confirmed(): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
-  await finalizeQuotation(agent.user, id);
-  await convertToReservation(agent.user, id, guests);
-  await assignResources(agent.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
-  await confirmReservation(agent.user, id);
+  await submitForReview(agent.user, id);
+  await approveQuotation(manager.user, id);
+  await agentConfirm(agent.user, id);
+  await convertToReservation(manager.user, id, guests);
+  await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
+  await confirmReservation(manager.user, id);
   return id;
 }
 
 describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
   it("confirming makes the Itinerary, the Reservation Voucher, the driver's voucher, the guide's, one voucher per hotel and one per activity", async () => {
     const id = await confirmed();
-    const docs = await listDocuments(agent.user, id);
+    const docs = await listDocuments(manager.user, id);
     expect(docs.map((d) => [d.kind, d.subject, d.title, d.latest.version])).toEqual([
       ["ITINERARY", "", "Itinerary", 1],
       ["RESERVATION_VOUCHER", "", "Reservation voucher", 1],
@@ -76,11 +78,11 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
       ["SERVICE_VOUCHER", "transport", "Service voucher: driver and vehicle", 1],
     ]);
     for (const d of docs) {
-      const pdf = await getDocumentPdf(agent.user, id, d.latest.id);
+      const pdf = await getDocumentPdf(manager.user, id, d.latest.id);
       expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
       expect(pdf!.bytes.length).toBeGreaterThan(2500);
     }
-    const first = await getDocumentPdf(agent.user, id, docs[0]!.latest.id);
+    const first = await getDocumentPdf(manager.user, id, docs[0]!.latest.id);
     expect(first!.filename).toMatch(/^QT-\d{4}-0001-Itinerary\.pdf$/);
   });
 
@@ -158,13 +160,21 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
     expect(Object.keys(ctx.guests[0]!).sort()).toEqual(["kind", "name", "nationality"]);
   });
 
-  it("only people who may see the quotation can list or download them", async () => {
+  it("the Manager sees all of them; the Agent sees only the Itinerary, and can download only that (ADR 0027)", async () => {
     const id = await confirmed();
-    const docs = await listDocuments(agent.user, id);
-    expect((await listDocuments(manager.user, id)).length).toBe(7); // the team's Manager
+    const docs = await listDocuments(manager.user, id);
+    expect(docs.length).toBe(7); // the team's Manager sees every document
+    expect((await listDocuments(manager.user, id)).map((d) => d.kind)).toEqual(expect.arrayContaining(["ITINERARY", "RESERVATION_VOUCHER", "SERVICE_VOUCHER"]));
+
+    const seenByAgent = await listDocuments(agent.user, id);
+    expect(seenByAgent.map((d) => d.kind)).toEqual(["ITINERARY"]);
+    const voucher = docs.find((d) => d.kind !== "ITINERARY")!;
+    expect(await getDocumentPdf(agent.user, id, voucher.latest.id)).toBeNull(); // not even by guessing a voucher's id
+    expect((await getDocumentPdf(agent.user, id, seenByAgent[0]!.latest.id))!.filename).toMatch(/Itinerary\.pdf$/);
+
     expect((await fails(listDocuments(otherAgent.user, id))).code).toBe("not_found");
     expect((await fails(getDocumentPdf(otherAgent.user, id, docs[0]!.latest.id))).code).toBe("not_found");
-    expect(await getDocumentPdf(agent.user, id, 999999)).toBeNull();
+    expect(await getDocumentPdf(manager.user, id, 999999)).toBeNull();
   });
 });
 
@@ -174,10 +184,10 @@ describe("issuing the documents again (FR-12.6)", () => {
     expect((await fails(reissueDocuments(agent.user, id, "Hotel changed phone"))).code).toBe("forbidden");
     expect((await fails(reissueDocuments(manager.user, id, " "))).code).toBe("invalid");
     expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 7 });
-    const docs = await listDocuments(agent.user, id);
+    const docs = await listDocuments(manager.user, id);
     expect(docs.every((d) => d.latest.version === 2 && d.latest.note === "Driver changed" && d.earlier.map((e) => e.version).join() === "1")).toBe(true);
-    const old = await getDocumentPdf(agent.user, id, docs[0]!.earlier[0]!.id);
-    const latest = await getDocumentPdf(agent.user, id, docs[0]!.latest.id);
+    const old = await getDocumentPdf(manager.user, id, docs[0]!.earlier[0]!.id);
+    const latest = await getDocumentPdf(manager.user, id, docs[0]!.latest.id);
     expect(old!.filename).toMatch(/Itinerary\.pdf$/);
     expect(latest!.filename).toMatch(/Itinerary-v2\.pdf$/);
     expect(old!.bytes.length).toBeGreaterThan(2500); // the old one is still there, intact
@@ -185,9 +195,11 @@ describe("issuing the documents again (FR-12.6)", () => {
 
   it("only for a confirmed booking", async () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
-    await finalizeQuotation(agent.user, id);
-    await convertToReservation(agent.user, id, guests);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
+    await agentConfirm(agent.user, id);
+    await convertToReservation(manager.user, id, guests);
     expect((await fails(reissueDocuments(manager.user, id, "Too early"))).code).toBe("state");
-    expect(await listDocuments(agent.user, id)).toEqual([]); // nothing is issued before confirmation
+    expect(await listDocuments(manager.user, id)).toEqual([]); // nothing is issued before confirmation
   });
 });

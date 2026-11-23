@@ -48,7 +48,7 @@ export { getItineraryForClient, isShareable } from "./client-view";
 export type { ClientItinerary } from "./client-view";
 export { pictureSubjects } from "./picture-subjects";
 export type { PictureSubjects } from "./picture-subjects";
-export { LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
+export { agentConfirm, LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
 export type { MovedQuotation } from "./lifecycle";
 export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";
 export type { TeamPolicyView } from "./policy";

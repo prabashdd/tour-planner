@@ -1,0 +1,2 @@
+ALTER TABLE "quotation"."quotation" DROP CONSTRAINT "quotation_status";--> statement-breakpoint
+ALTER TABLE "quotation"."quotation" ADD CONSTRAINT "quotation_status" CHECK ("quotation"."quotation"."status" in ('DRAFT', 'SUBMITTED', 'FINALIZED', 'AGENT_CONFIRMED', 'CONVERTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED'));
