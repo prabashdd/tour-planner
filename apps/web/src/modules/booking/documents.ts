@@ -9,7 +9,7 @@ import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { buildContext, documentSpecs, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
 import { tripPictures } from "./pictures";
-import { document, reservation, reservationGuest } from "./schema";
+import { document, hotelConfirmation, reservation, reservationGuest } from "./schema";
 import { issuedWritten } from "./written-store";
 
 /** What the documents are built from: the frozen quotation (never recomputed) and the reservation. */
@@ -41,9 +41,10 @@ async function documentPictures(db: DbOrTx, source: DocumentSource, vehicleId: n
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [written, guestRows, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer] = await Promise.all([
+  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo]= await Promise.all([
     issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
+    db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, reservationId)),
     fleetForBooking(db),
     driversForBooking(db),
     hotelContacts(source.plan.stays.map((s) => s.propertyId), db),
@@ -54,11 +55,12 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     getSetting("company.email", db),
     getSetting("company.website", db),
     getSetting("company.document_footer", db),
+    getSetting("company.vat_registration_no", db),
   ]);
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
   return buildContext({
-    company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer) },
+    company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim() },
     reference: source.reference,
     plan: source.plan,
     priced: source.priced,
@@ -71,6 +73,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     hotels,
     attractions,
     pictures: await documentPictures(db, source, res.vehicleId ?? null),
+    hotelConfirmations: new Map(confirmations.map((c) => [c.position, { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn }])),
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
     written,
   });

@@ -8,11 +8,10 @@ import { Card, PageHeader } from "@/components/ui/layout";
 import { StatusBadge } from "@/components/status-badge";
 import { UserStatus } from "@/components/user-status";
 import { displayName, PERMISSIONS, ROLE_LABELS, ROLES, type UserView } from "@/modules/identity";
-import { getTeam, getUser, listCompanies, listManagers, requirePagePermission } from "@/modules/identity/server";
+import { getUser, listCompanies, requirePagePermission } from "@/modules/identity/server";
 import { isDomainError } from "@/modules/shared";
 import {
   assignCompanyAction,
-  assignManagerAction,
   changeRoleAction,
   sendResetLinkAction,
   setActiveAction,
@@ -38,11 +37,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
   const user = await loadUser(actor, id);
   const isSelf = user.id === actor.id;
 
-  const [managers, companies, team] = await Promise.all([
-    user.role === "AGENT" ? listManagers(actor) : Promise.resolve([]),
-    user.role === "AGENT" ? listCompanies(actor, { pageSize: 100 }) : Promise.resolve(null),
-    user.role === "MANAGER" ? getTeam(actor, user.id) : Promise.resolve([]),
-  ]);
+  const companies = user.role === "AGENT" ? await listCompanies(actor, { pageSize: 100 }) : null;
 
   return (
     <>
@@ -133,24 +128,6 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
 
         {user.role === "AGENT" ? (
           <>
-            <Card title="Manager" description="The Manager who reviews this Agent's quotations.">
-              <ActionForm action={assignManagerAction}>
-                <input type="hidden" name="id" value={user.id} />
-                <SelectField label="Manager" name="managerId" defaultValue={user.managerId ?? ""}>
-                  <option value="">No manager</option>
-                  {managers.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <div>
-                  <SubmitButton variant="secondary" pendingLabel="Saving…">
-                    Save manager
-                  </SubmitButton>
-                </div>
-              </ActionForm>
-            </Card>
             <Card title="Company" description="The partner company this Agent works for.">
               <ActionForm action={assignCompanyAction}>
                 <input type="hidden" name="id" value={user.id} />
@@ -171,25 +148,6 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
               </ActionForm>
             </Card>
           </>
-        ) : null}
-
-        {user.role === "MANAGER" ? (
-          <Card title="Team" description="Agents who report to this Manager. Assign them from each Agent's page.">
-            {team.length === 0 ? (
-              <p className="text-sm text-muted">No agents yet.</p>
-            ) : (
-              <ul className="flex flex-col gap-2 text-sm">
-                {team.map((agent) => (
-                  <li key={agent.id}>
-                    <Link href={`/admin/users/${agent.id}`} className="font-semibold text-link hover:text-link-hover">
-                      {displayName(agent)}
-                    </Link>{" "}
-                    <span className="text-muted">{agent.companyName}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
         ) : null}
 
         <Card title="Details" className="lg:col-span-2">

@@ -119,23 +119,6 @@ export const quotationMiscCost = quotationSchema.table(
   (t) => [index("quotation_misc_idx").on(t.quotationId), check("quotation_misc_kind", sql`${t.kind} in ('MISC', 'GUIDE_ACCOMMODATION')`)],
 );
 
-/**
- * Whether a team's quotations need a Manager's review (FR-10.1). One row per Manager (a team is the Manager's Agents).
- * RULE = review when the markup is below the threshold (default: the setting, 8%); ALWAYS; NEVER.
- */
-export const teamPolicy = quotationSchema.table(
-  "team_policy",
-  {
-    managerId: uuid("manager_id").primaryKey(),
-    reviewMode: text("review_mode").notNull().default("RULE"),
-    /** Own threshold for RULE; blank = the company setting. */
-    thresholdPercent: numeric("threshold_percent", { precision: 5, scale: 2 }),
-    updatedBy: text("updated_by").notNull(),
-    updatedAt: stamp("updated_at").notNull().defaultNow(),
-  },
-  (t) => [check("team_policy_mode", sql`${t.reviewMode} in ('RULE', 'ALWAYS', 'NEVER')`)],
-);
-
 /** Per-year counters for the quotation reference. */
 /**
  * My Packages (FR-15): a completed plan kept as a starting point for a new quotation. The plan has the client's name, the dates and the

@@ -19,6 +19,7 @@ import {
   reissueInvoice,
   revokeClientLink,
   saveGuestDetails,
+  saveHotelConfirmation,
   setSettled,
   type GuestDetails,
 } from "@/modules/booking/server";
@@ -82,6 +83,17 @@ const optionalId = (fd: FormData, name: string): number | null => {
   const raw = text(fd, name);
   return raw === "" ? null : Number(raw);
 };
+
+export async function hotelConfirmationAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  try {
+    await saveHotelConfirmation(actor, id, Number(text(formData, "position")), { hotelContact: text(formData, "hotelContact"), reference: text(formData, "reference"), confirmedOn: text(formData, "confirmedOn") });
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "The hotel's confirmation is recorded. Issue the documents again to put it on the voucher.");
+}
 
 export async function assignAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);

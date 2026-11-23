@@ -8,12 +8,9 @@ import { createSession, validateSession } from "./sessions";
 import { users } from "./schema";
 import {
   assignCompany,
-  assignManager,
   changeUserRole,
   countPendingVerifications,
   createUser,
-  getTeam,
-  listManagers,
   listUsers,
   sendPasswordResetLink,
   setUserActive,
@@ -85,19 +82,7 @@ describe("creating users", () => {
   });
 });
 
-describe("roles, managers and companies", () => {
-  it("assigns a manager only to an Agent, and only a Manager can be assigned", async () => {
-    const admin = await makeUser("ADMIN");
-    const manager = await makeUser("MANAGER");
-    const otherAgent = await makeUser("AGENT");
-    const agent = await makeUser("AGENT");
-
-    expect((await assignManager(admin.user, agent.id, manager.id)).managerName).toContain("MANAGER");
-    expect((await fails(assignManager(admin.user, agent.id, otherAgent.id))).code).toBe("VALIDATION");
-    expect((await fails(assignManager(admin.user, manager.id, manager.id))).code).toBe("VALIDATION");
-    expect((await assignManager(admin.user, agent.id, null)).managerId).toBeNull();
-  });
-
+describe("roles and companies", () => {
   it("assigns a company only to an Agent, and only an existing one", async () => {
     const admin = await makeUser("ADMIN");
     const manager = await makeUser("MANAGER");
@@ -108,20 +93,11 @@ describe("roles, managers and companies", () => {
     expect((await fails(assignCompany(admin.user, agent.id, "9b6a6a40-0000-4000-8000-000000000000"))).fieldErrors).toHaveProperty("companyId");
   });
 
-  it("clears the manager and company when an Agent becomes a Manager, and releases a demoted Manager's team", async () => {
+  it("clears the company when an Agent becomes a Manager", async () => {
     const admin = await makeUser("ADMIN");
-    const manager = await makeUser("MANAGER");
     const agent = await makeUser("AGENT");
-    await assignManager(admin.user, agent.id, manager.id);
-
     const promoted = await changeUserRole(admin.user, agent.id, "MANAGER");
-    expect(promoted).toMatchObject({ role: "MANAGER", managerId: null, companyId: null });
-
-    const worker = await makeUser("AGENT");
-    await assignManager(admin.user, worker.id, manager.id);
-    await changeUserRole(admin.user, manager.id, "AGENT");
-    const [after] = await getDb().select().from(users).where(eq(users.id, worker.id));
-    expect(after!.managerId).toBeNull();
+    expect(promoted).toMatchObject({ role: "MANAGER", companyId: null });
   });
 
   it("protects your own account", async () => {
@@ -155,22 +131,6 @@ describe("deactivation", () => {
     expect((await setUserActive(admin.user, agent.id, true)).active).toBe(true);
     const { token: again } = await createSession(getDb(), agent.id, {});
     expect(await validateSession(again)).not.toBeNull();
-  });
-});
-
-describe("teams", () => {
-  it("can be read by Head Office and by that Manager only", async () => {
-    const admin = await makeUser("ADMIN");
-    const manager = await makeUser("MANAGER");
-    const rival = await makeUser("MANAGER");
-    const agent = await makeUser("AGENT");
-    await assignManager(admin.user, agent.id, manager.id);
-
-    expect((await getTeam(admin.user, manager.id)).map((u) => u.id)).toEqual([agent.id]);
-    expect((await getTeam(manager.user, manager.id)).map((u) => u.id)).toEqual([agent.id]);
-    expect((await fails(getTeam(rival.user, manager.id))).code).toBe("FORBIDDEN");
-    expect((await fails(getTeam(admin.user, agent.id))).code).toBe("VALIDATION"); // not a Manager
-    expect((await listManagers(admin.user)).map((m) => m.id).sort()).toEqual([manager.id, rival.id].sort());
   });
 });
 

@@ -36,13 +36,8 @@ async function main() {
     const horizons = await company("New Horizons Travel (demo)", false);
 
     const have = async (username: string) => (await identity.listUsers(actor, { q: username, pageSize: 50 })).items.find((u) => u.username === username);
-    const manager =
-      (await have("manager")) ??
-      (await identity.createUser(actor, { username: "manager", email: "manager@serene.test", firstName: "Mala", lastName: "Manager", role: "MANAGER", password: DEV_PASSWORD }));
-    const agent =
-      (await have("agent")) ??
-      (await identity.createUser(actor, { username: "agent", email: "agent@serene.test", firstName: "Asela", lastName: "Agent", role: "AGENT", companyId: island.id, password: DEV_PASSWORD }));
-    await identity.assignManager(actor, agent.id, manager.id);
+    if (!(await have("manager"))) await identity.createUser(actor, { username: "manager", email: "manager@serene.test", firstName: "Mala", lastName: "Manager", role: "MANAGER", password: DEV_PASSWORD });
+    if (!(await have("agent"))) await identity.createUser(actor, { username: "agent", email: "agent@serene.test", firstName: "Asela", lastName: "Agent", role: "AGENT", companyId: island.id, password: DEV_PASSWORD });
 
     if (!(await have("pending.agent"))) {
       const created = await identity.createUser(actor, { username: "pending.agent", email: "pending@serene.test", firstName: "Piumi", lastName: "Pending", role: "AGENT", companyId: horizons.id, password: DEV_PASSWORD });

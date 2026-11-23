@@ -83,7 +83,6 @@ export async function validateSession(token: string, db: DbOrTx = getDb()): Prom
     firstName: row.user.firstName,
     lastName: row.user.lastName,
     role: row.user.role,
-    managerId: row.user.managerId,
     companyId: row.user.companyId,
     permissions,
   };

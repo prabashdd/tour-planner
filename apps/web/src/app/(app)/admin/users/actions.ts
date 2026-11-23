@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { notifySoon } from "@/lib/notify";
 import {
   assignCompany,
-  assignManager,
   changeUserRole,
   createUser,
   requirePermission,
@@ -71,16 +70,6 @@ export async function changeRoleAction(_previous: FormState, formData: FormData)
     return toFormState(error);
   }
   return { ok: true, message: "The role was changed." };
-}
-
-export async function assignManagerAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.USERS_MANAGE);
-  try {
-    await assignManager(actor, text(formData, "id"), optionalText(formData, "managerId") ?? null);
-  } catch (error) {
-    return toFormState(error);
-  }
-  return { ok: true, message: "The manager was updated." };
 }
 
 export async function assignCompanyAction(_previous: FormState, formData: FormData): Promise<FormState> {

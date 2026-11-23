@@ -7,7 +7,7 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
-import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, listDocuments, reissueDocuments, type GuestDetails } from "./server";
+import { assignResources, confirmReservation, convertToReservation, getBooking, getDocumentPdf, listDocuments, reissueDocuments, saveHotelConfirmation, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
@@ -44,7 +44,7 @@ beforeEach(async () => {
   await resetDatabase();
   w = await buildWorld();
   manager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
+  agent = await makeUser("AGENT");
   otherAgent = await makeUser("AGENT");
   const db = getDb();
   await db.update(md.property).set({ phone: "+94 81 222 3333", website: "www.hillhotel.example", address: "12 Lake Road, Kandy" }).where(eq(md.property.id, w.rooms["Hill Hotel"]!.propertyId));
@@ -65,16 +65,15 @@ async function confirmed(): Promise<number> {
 }
 
 describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
-  it("confirming makes the Itinerary, the Reservation Voucher, the driver's voucher, the guide's, one voucher per hotel and one per activity", async () => {
+  it("confirming makes the Itinerary, a Reservation Voucher for each hotel, the driver's voucher, the guide's and one voucher per activity (ADR 0028)", async () => {
     const id = await confirmed();
     const docs = await listDocuments(manager.user, id);
     expect(docs.map((d) => [d.kind, d.subject, d.title, d.latest.version])).toEqual([
       ["ITINERARY", "", "Itinerary", 1],
-      ["RESERVATION_VOUCHER", "", "Reservation voucher", 1],
+      ["RESERVATION_VOUCHER", "stay:0", "Reservation voucher: Hill Hotel", 1],
+      ["RESERVATION_VOUCHER", "stay:1", "Reservation voucher: Rock Hotel", 1],
       ["SERVICE_VOUCHER", expect.stringMatching(/^activity:/), "Service voucher: Temple of the Tooth", 1],
       ["SERVICE_VOUCHER", "guide", "Service voucher: guide", 1],
-      ["SERVICE_VOUCHER", "stay:0", "Service voucher: Hill Hotel", 1],
-      ["SERVICE_VOUCHER", "stay:1", "Service voucher: Rock Hotel", 1],
       ["SERVICE_VOUCHER", "transport", "Service voucher: driver and vehicle", 1],
     ]);
     for (const d of docs) {
@@ -163,7 +162,7 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
   it("the Manager sees all of them; the Agent sees only the Itinerary, and can download only that (ADR 0027)", async () => {
     const id = await confirmed();
     const docs = await listDocuments(manager.user, id);
-    expect(docs.length).toBe(7); // the team's Manager sees every document
+    expect(docs.length).toBe(6); // the team's Manager sees every document
     expect((await listDocuments(manager.user, id)).map((d) => d.kind)).toEqual(expect.arrayContaining(["ITINERARY", "RESERVATION_VOUCHER", "SERVICE_VOUCHER"]));
 
     const seenByAgent = await listDocuments(agent.user, id);
@@ -178,12 +177,48 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
   });
 });
 
+describe("who at the hotel confirmed, and which Manager took it (ADR 0030)", () => {
+  it("a Manager records it for each hotel; it shows in the booking and on that hotel's voucher only", async () => {
+    const id = await confirmed();
+    const before = (await getBooking(manager.user, id)).booking!;
+    expect(before.hotels.map((h) => [h.property, h.confirmation])).toEqual([["Hill Hotel", null], ["Rock Hotel", null]]);
+    expect(before.can.hotels).toBe(true); // also after the booking is Confirmed
+
+    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02" });
+    const after = (await getBooking(manager.user, id)).booking!;
+    expect(after.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02", managerName: expect.stringContaining(manager.user.firstName) });
+    expect(after.hotels[1]!.confirmation).toBeNull();
+
+    // changing it replaces the one row; the voucher reads it on the next issue
+    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal, reservations", confirmedOn: "2027-01-03" });
+    expect((await getBooking(manager.user, id)).booking!.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, reservations", reference: "" });
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
+    expect(ctx.stays[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, reservations" });
+    expect(ctx.stays[1]!.confirmation).toBeNull();
+    const [hill, rock] = documentSpecs(ctx).filter((x) => x.kind === "RESERVATION_VOUCHER");
+    for (const spec of [hill!, rock!]) expect((await renderDocument(spec, ctx)).subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await reissueDocuments(manager.user, id, "Hotel confirmation recorded")).issued).toBe(6);
+  });
+
+  it("only a Manager or Head Office, for a real hotel stay, with a name", async () => {
+    const id = await confirmed();
+    const ok = { hotelContact: "Kamal", confirmedOn: "2027-01-02" };
+    expect((await fails(saveHotelConfirmation(agent.user, id, 0, ok))).code).toBe("forbidden");
+    expect((await fails(saveHotelConfirmation(manager.user, id, 5, ok))).code).toBe("not_found");
+    expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, hotelContact: " " }))).fieldErrors).toHaveProperty("hotelContact");
+    expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, confirmedOn: "soon" }))).fieldErrors).toHaveProperty("confirmedOn");
+    expect((await getBooking(agent.user, id)).booking!.hotels).toEqual([]); // an Agent does not see it
+  });
+});
+
 describe("issuing the documents again (FR-12.6)", () => {
   it("adds version 2 of every document and keeps version 1", async () => {
     const id = await confirmed();
     expect((await fails(reissueDocuments(agent.user, id, "Hotel changed phone"))).code).toBe("forbidden");
     expect((await fails(reissueDocuments(manager.user, id, " "))).code).toBe("invalid");
-    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 7 });
+    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 6 });
     const docs = await listDocuments(manager.user, id);
     expect(docs.every((d) => d.latest.version === 2 && d.latest.note === "Driver changed" && d.earlier.map((e) => e.version).join() === "1")).toBe(true);
     const old = await getDocumentPdf(manager.user, id, docs[0]!.earlier[0]!.id);

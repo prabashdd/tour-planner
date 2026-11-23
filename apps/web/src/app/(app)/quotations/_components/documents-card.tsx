@@ -7,7 +7,7 @@ import { reissueDocumentsAction } from "../booking-actions";
 
 const KIND_HELP: Record<string, string> = {
   ITINERARY: "For the client: the day-by-day plan, where they stay, links to photos and maps.",
-  RESERVATION_VOUCHER: "For the client, the driver and the hotels to follow. No prices.",
+  RESERVATION_VOUCHER: "For one hotel: the stay, the rooms and the guests. No prices.",
   SERVICE_VOUCHER: "For one supplier of a service. No prices.",
 };
 

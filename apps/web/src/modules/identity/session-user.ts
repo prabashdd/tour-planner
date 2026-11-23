@@ -21,7 +21,6 @@ export async function loadSessionUser(userId: string, db: DbOrTx = getDb()): Pro
     firstName: row.user.firstName,
     lastName: row.user.lastName,
     role: row.user.role,
-    managerId: row.user.managerId,
     companyId: row.user.companyId,
     permissions: await loadPermissions(db, row.user.role),
   };

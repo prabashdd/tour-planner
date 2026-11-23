@@ -24,7 +24,6 @@ describe("setting definitions", () => {
   it("carries the business values from the FRS", () => {
     expect(def("pricing.guest_entry_tax_percent").default).toBe(18);
     expect(def("pricing.outside_meal_extra_km").default).toBe(15);
-    expect(def("pricing.markup_review_threshold_percent").default).toBe(8);
   });
 });
 

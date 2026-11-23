@@ -93,7 +93,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <th className={TH}>Name</th>
               <th className={TH}>Role</th>
               <th className={TH}>Company</th>
-              <th className={TH}>Manager</th>
               <th className={TH}>Status</th>
             </tr>
           </thead>
@@ -112,7 +111,6 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                   <StatusBadge status={user.role === "ADMIN" ? "progress" : user.role === "MANAGER" ? "finalized" : "draft"} label={ROLE_LABELS[user.role]} />
                 </td>
                 <td className={TD}>{user.companyName ?? <span className="text-muted">-</span>}</td>
-                <td className={TD}>{user.managerName ?? <span className="text-muted">-</span>}</td>
                 <td className={TD}>
                   <UserStatus user={user} />
                 </td>

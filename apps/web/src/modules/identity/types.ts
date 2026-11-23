@@ -9,7 +9,6 @@ export type SessionUser = {
   firstName: string;
   lastName: string;
   role: Role;
-  managerId: string | null;
   companyId: string | null;
   permissions: readonly Permission[];
 };
@@ -26,8 +25,6 @@ export type UserView = {
   verified: boolean;
   /** Independent of verified: Head Office can deactivate someone who has left. */
   active: boolean;
-  managerId: string | null;
-  managerName: string | null;
   companyId: string | null;
   companyName: string | null;
   companyVerified: boolean | null;

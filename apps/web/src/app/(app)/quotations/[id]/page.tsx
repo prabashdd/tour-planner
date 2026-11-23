@@ -116,7 +116,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         ) : null}
         {q.status === "SUBMITTED" ? (
           <Alert tone="info">
-            Submitted for review{q.managerName ? ` to ${q.managerName}` : " to Head Office"}. The itinerary and price cannot be changed while it is being reviewed.
+            Submitted for review: any Manager can pick it up. The itinerary and price cannot be changed while it is being reviewed.
           </Alert>
         ) : null}
         {q.shownStatus === "FINALIZED" ? (
@@ -153,7 +153,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
               ["Guide", guideLabel],
               ["Distance", priced.summary.totalKm ? `${priced.summary.totalKm} km` : null],
               ["Agent", q.agentName],
-              ["Manager", q.managerName],
+              ["Reviewed by", q.managerName],
               ["Notes", plan.notes],
             ]}
           />

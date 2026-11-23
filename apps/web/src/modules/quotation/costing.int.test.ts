@@ -103,7 +103,7 @@ beforeEach(async () => {
   await resetDatabase();
   w = await buildWorld();
   manager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
+  agent = await makeUser("AGENT");
   admin = await makeUser("ADMIN");
 });
 
@@ -227,15 +227,15 @@ describe("pricing on the sheet", () => {
 });
 
 describe("the review rule and the workflow", () => {
-  it("a Manager's sheet quotation is reviewed whatever the markup: by Head Office (ADR 0027)", async () => {
+  it("a Manager's own sheet quotation needs no approval, whatever the markup (ADR 0032)", async () => {
     const id = await managerSheetDraft();
-    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(true);
+    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(false);
     const view = await getCostingSheet(manager.user, id);
     await saveCostingSheet(manager.user, id, { ...view.sheet, markupPercent: 5 });
-    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(true);
+    expect((await getQuotation(manager.user, id)).reviewRequired).toBe(false);
   });
 
-  it("a Manager's sheet quotation goes to Head Office, which approves it and locks the price and the sheet", async () => {
+  it("a Manager's sheet quotation can still be sent to Head Office, which approves it and locks the price and the sheet", async () => {
     const id = await managerSheetDraft();
     await submitForReview(manager.user, id);
     await fails(approveQuotation(manager.user, id)); // nobody but Head Office approves their own
@@ -302,6 +302,7 @@ describe("the review rule and the workflow", () => {
     expect(back.priced.totalCents).toBe(planTotal);
     expect(back.events.map((e) => e.kind)).toContain("SHEET_OFF");
     // the sheet is still there for the next review
+    await submitForReview(agent.user, id);
     const view = await getCostingSheet(manager.user, id);
     expect(view.derived).toBe(false);
     expect(view.sheet.othersPp).toBe(50);
@@ -352,6 +353,7 @@ async function agentPlan(kidAges: number[] = [], owner: { user: Parameters<typeo
 describe("reviewing an Agent's quotation in the sheet's layout", () => {
   it("builds the sheet from the plan: a row per day with the hotel, its rates and the day's kilometres, and leaves the quotation alone", async () => {
     const id = await agentPlan();
+    await submitForReview(agent.user, id); // a Draft is the Agent's until it is submitted
     const before = await getQuotation(agent.user, id);
     const view = await getCostingSheet(manager.user, id);
     expect(view.derived).toBe(true);

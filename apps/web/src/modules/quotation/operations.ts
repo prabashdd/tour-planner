@@ -58,6 +58,10 @@ export async function saveTrip(actor: SessionUser, id: number, input: TripInput)
     id,
     (plan) => {
       const dates = new Set(tripDates({ startDate: v.startDate, endDate: v.endDate }));
+      // Moving the trip moves what is planned on each day with it (meals, activities, day notes, extra distance), as a package does; whatever then
+      // falls outside the new dates goes, so nothing is left on a day that no longer exists (and out of the Agent's sight).
+      const delta = plan.startDate ? daysBetween(plan.startDate, v.startDate) : 0;
+      const move = (d: string) => (delta ? addDaysIso(d, delta) : d);
       return {
         ...plan,
         clientName: v.clientName,
@@ -71,9 +75,10 @@ export async function saveTrip(actor: SessionUser, id: number, input: TripInput)
         adults: v.adults,
         kidAges: [...v.kidAges].sort((a, b) => a - b),
         infants: v.infants,
-        // a date change moves the nights, so meals and distances for dates that no longer exist go
-        days: plan.days.filter((d) => dates.has(d.date)),
-        transport: { ...plan.transport, extraKm: plan.transport.extraKm.filter((e) => dates.has(e.date)) },
+        days: plan.days.map((d) => ({ ...d, date: move(d.date) })).filter((d) => dates.has(d.date)),
+        activities: plan.activities.map((a) => ({ ...a, date: move(a.date) })).filter((a) => dates.has(a.date)),
+        dayNotes: plan.dayNotes.map((n) => ({ ...n, date: move(n.date) })).filter((n) => dates.has(n.date)),
+        transport: { ...plan.transport, extraKm: plan.transport.extraKm.map((e) => ({ ...e, date: move(e.date) })).filter((e) => dates.has(e.date)) },
       };
     },
     { step: 2 },

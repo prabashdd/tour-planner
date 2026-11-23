@@ -77,6 +77,31 @@ export const reservationRoom = bookingSchema.table(
   (t) => [index("reservation_room_idx").on(t.roomId, t.checkIn, t.checkOut), index("reservation_room_res_idx").on(t.reservationId)],
 );
 
+/**
+ * ADR 0030: who at a hotel confirmed the room, and which of our Managers took the confirmation. One row per hotel stay of a reservation (`position` is the
+ * stay's place in the quotation). The Manager's name is kept as it was, so a document issued later reads the same.
+ */
+export const hotelConfirmation = bookingSchema.table(
+  "hotel_confirmation",
+  {
+    id: serial("id").primaryKey(),
+    reservationId: integer("reservation_id")
+      .notNull()
+      .references(() => reservation.id, { onDelete: "cascade" }),
+    position: smallint("position").notNull(),
+    /** The person at the hotel who confirmed (reservations desk, front office...). */
+    hotelContact: text("hotel_contact").notNull(),
+    /** The hotel's own confirmation number, when it gave one. */
+    reference: text("reference").notNull().default(""),
+    /** The Manager who took the confirmation (a user id of the identity module) and their name at the time. */
+    managerId: text("manager_id").notNull(),
+    managerName: text("manager_name").notNull(),
+    confirmedOn: date("confirmed_on", { mode: "string" }).notNull(),
+    recordedAt: stamp("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("hotel_confirmation_stay_idx").on(t.reservationId, t.position)],
+);
+
 /** FR-11.3: a clash accepted by a Manager or Head Office, with the reason, who and when. Cleared automatically only by fixing the cause. */
 export const clashOverride = bookingSchema.table(
   "clash_override",
@@ -116,7 +141,7 @@ export const invoice = bookingSchema.table(
 
 /**
  * FR-12.1, FR-12.3, FR-12.6: the Itinerary, the Reservation Voucher and the Service Vouchers of a confirmed booking (ADR 0013). A row is one version of one document;
- * a re-issue adds rows with the next version and keeps the old ones. `subject` is "" for a single document, "transport" or "stay:<position>" for a Service Voucher.
+ * a re-issue adds rows with the next version and keeps the old ones. `subject` is "" for a single document, "stay:<position>" for a hotel's Reservation Voucher, "transport", "guide" or "activity:<id>" for a Service Voucher.
  */
 export const document = bookingSchema.table(
   "document",

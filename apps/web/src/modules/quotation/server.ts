@@ -50,7 +50,5 @@ export { pictureSubjects } from "./picture-subjects";
 export type { PictureSubjects } from "./picture-subjects";
 export { agentConfirm, LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
 export type { MovedQuotation } from "./lifecycle";
-export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";
-export type { TeamPolicyView } from "./policy";
 export type { MiscRow } from "./pricing";
 export * from "./schema";

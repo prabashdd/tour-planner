@@ -16,15 +16,12 @@ export {
 } from "./session";
 export {
   assignCompany,
-  assignManager,
   changeUserRole,
   contactsFor,
   countPendingVerifications,
   createUser,
   getOwnProfile,
-  getTeam,
   getUser,
-  listManagers,
   listUsers,
   namesForQuotations,
   sendPasswordResetLink,

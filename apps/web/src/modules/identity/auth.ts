@@ -77,7 +77,6 @@ export async function login(input: { identifier: string; password: string; ip: s
       firstName: user.firstName,
       lastName: user.lastName,
       role: user.role,
-      managerId: user.managerId,
       companyId: user.companyId,
       permissions: await loadPermissions(db, user.role),
     },

@@ -50,7 +50,7 @@ beforeEach(async () => {
   ai.reply = { intro: "Welcome to Sri Lanka.", closing: "Safe travels.", days: [1, 2, 3, 4, 5].map((n) => ({ day: n, heading: `Heading ${n}`, summary: `Story of day ${n}.` })) };
   w = await buildWorld();
   manager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
+  agent = await makeUser("AGENT");
   const db = getDb();
   const [car] = await db.insert(md.vehicle).values({ registrationNo: "CAR-1", typeId: w.car.id, seatingCapacity: 3 }).returning();
   const [driver] = await db.insert(md.driver).values({ name: "Nimal", phone: "+94 77 000 1111", role: "DRIVER" }).returning();

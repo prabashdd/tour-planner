@@ -18,6 +18,7 @@ import {
   chooseStay,
   createQuotation,
   duplicateQuotation,
+  agentConfirm,
   finalizeQuotation,
   getQuotation,
   listQuotations,
@@ -33,7 +34,6 @@ import {
   savePricing,
   saveTransport,
   saveTrip,
-  setTeamPolicy,
   otherHotelOptions,
   stayOptions,
   activityChoices,
@@ -144,8 +144,8 @@ beforeEach(async () => {
   w = await buildWorld();
   manager = await makeUser("MANAGER");
   otherManager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
-  otherAgent = await makeUser("AGENT", { managerId: otherManager.id });
+  agent = await makeUser("AGENT");
+  otherAgent = await makeUser("AGENT");
   admin = await makeUser("ADMIN");
 });
 
@@ -360,9 +360,9 @@ describe("pricing a whole plan (FR-9)", () => {
     expect(after.plan.transport.costs).toHaveLength(1);
     expect(after.plan.transport.extraKm).toEqual([{ date: "2027-01-11", km: 30 }]);
 
-    // another Manager, and the quotation once it is no longer under review, cannot add them
+    // any Manager can add them while it is under review (ADR 0029), but nobody once it is no longer under review
     await submitForReview(agent.user, id);
-    await fails(addTransportCost(otherManager.user, id, { kind: "PARKING", label: "", amountCents: 100 }));
+    await addTransportCost(otherManager.user, id, { kind: "PARKING", label: "", amountCents: 100 });
     await approveQuotation(manager.user, id);
     await fails(addTransportCost(manager.user, id, { kind: "PARKING", label: "", amountCents: 100 }));
   });
@@ -722,39 +722,33 @@ describe("FR-10: the review workflow", () => {
     expect((await getQuotation(agent.user, id)).status).toBe("DRAFT");
   });
 
-  it("only the team's Manager (or Head Office) reviews, and nobody approves their own", async () => {
+  it("any Manager (or Head Office) reviews, nobody approves their own, and the Manager who approves is recorded (ADR 0029)", async () => {
     const id = await completeDraft(agent.user, { markup: 5 });
     await submitForReview(agent.user, id);
-    await fails(approveQuotation(otherManager.user, id)); // another team: cannot even see it
     await fails(approveQuotation(agent.user, id));
-    await fails(returnToAgent(otherManager.user, id, "no"));
-    await approveQuotation(admin.user, id);
-    expect((await getQuotation(agent.user, id)).status).toBe("FINALIZED");
+    await returnToAgent(otherManager.user, id, "Please check the hotel"); // not the Agent's own Manager: any Manager can
+    expect((await getQuotation(agent.user, id)).managerName).toBeTruthy();
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
+    const q = await getQuotation(agent.user, id);
+    expect(q.status).toBe("FINALIZED");
+    expect(q.managerId).toBe(manager.id);
   });
 
-  it("an Agent with no Manager sends it to Head Office", async () => {
+  it("a submitted quotation waits in one pool: every Manager and Head Office see it, whoever the Agent is", async () => {
     const lone = await makeUser("AGENT");
     const id = await completeDraft(lone.user, { markup: 5 });
     await submitForReview(lone.user, id);
-    expect((await listQuotations(admin.user, { awaitingMyReview: true })).items.map((i) => i.id)).toEqual([id]);
-    expect((await listQuotations(manager.user, { awaitingMyReview: true })).items).toHaveLength(0);
+    for (const reviewer of [admin, manager, otherManager]) expect((await listQuotations(reviewer.user, { awaitingMyReview: true })).items.map((i) => i.id)).toEqual([id]);
   });
 
-  it("FR-10.1, ADR 0027: every team is reviewed by default; Head Office can change the rule, but an Agent still never finalizes", async () => {
-    const id = await completeDraft(agent.user, { markup: 30 });
-    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(true); // the default is always
-    await setTeamPolicy(admin.user, manager.id, { mode: "RULE", thresholdPercent: 12 });
-    expect((await getQuotation(agent.user, id)).reviewRequired).toBe(false);
-    await setTeamPolicy(admin.user, manager.id, { mode: "NEVER", thresholdPercent: null });
-    const low = await completeDraft(agent.user, { markup: 0 });
-    expect((await getQuotation(agent.user, low)).reviewRequired).toBe(false);
-    for (const q of [id, low]) {
-      expect((await getQuotation(agent.user, q)).can.finalize).toBe(false); // whatever the team's rule says
-      expect((await fails(finalizeQuotation(agent.user, q))).code).toBe("review_required");
+  it("FR-10.1, ADR 0027, ADR 0029: every quotation is reviewed whatever the markup, and an Agent never finalizes", async () => {
+    for (const markup of [30, 0]) {
+      const id = await completeDraft(agent.user, { markup });
+      expect((await getQuotation(agent.user, id)).reviewRequired).toBe(true);
+      expect((await getQuotation(agent.user, id)).can.finalize).toBe(false);
+      expect((await fails(finalizeQuotation(agent.user, id))).code).toBe("review_required");
     }
-    await setTeamPolicy(admin.user, manager.id, { mode: "ALWAYS", thresholdPercent: null });
-    expect((await getQuotation(agent.user, low)).reviewRequired).toBe(true);
-    await fails(setTeamPolicy(manager.user, manager.id, { mode: "NEVER", thresholdPercent: null })); // Head Office only
   });
 });
 
@@ -794,12 +788,12 @@ describe("FR-18, FR-6.6: costs the Manager adds", () => {
     expect((await getQuotation(manager.user, id)).priced.lines.find((l) => l.section === "MISC")?.detail).toContain("entered by hand");
   });
 
-  it("only during review, only for the reviewer: not the Agent, not another team", async () => {
+  it("only during review, and only for a reviewer: not the Agent (any Manager may)", async () => {
     const id = await completeDraft(agent.user, { markup: 5 });
     await fails(addMiscCost(manager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" })); // still a Draft
     await submitForReview(agent.user, id);
     await fails(addMiscCost(agent.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" }));
-    await fails(addMiscCost(otherManager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" }));
+    await addMiscCost(otherManager.user, id, { miscTypeId: w.parking.id, quantity: 1, amountUsd: "", note: "" }); // ADR 0029: any Manager
   });
 
   it("FR-6.6, FR-6.7: National Guide accommodation, its own line at the configured nightly rate", async () => {
@@ -921,26 +915,43 @@ describe("a Manager planning a tour of their own", () => {
     expect((await getQuotation(manager.user, id)).status).toBe("FINALIZED");
   });
 
-  it("does not let a Manager edit an Agent's Draft, and the team still sees it", async () => {
+  it("needs no approval: a Manager's or Head Office's own quotation is finalized by them (ADR 0032)", async () => {
+    for (const owner of [manager, admin]) {
+      const id = await completeDraft(owner.user, { markup: 5 });
+      const q = await getQuotation(owner.user, id);
+      expect(q.reviewRequired).toBe(false);
+      expect(q.can.finalize).toBe(true);
+      await finalizeQuotation(owner.user, id);
+      expect((await getQuotation(owner.user, id)).status).toBe("FINALIZED");
+      await agentConfirm(owner.user, id); // they confirm as the owner, then the booking goes on as usual
+      expect((await getQuotation(owner.user, id)).status).toBe("AGENT_CONFIRMED");
+    }
+  });
+
+  it("does not let a Manager edit an Agent's Draft, and does not show it: it is the Agent's until submitted", async () => {
     const id = await completeDraft(agent.user);
     await fails(setManagerExtraKm(manager.user, id, { km: 5, note: "" })); // a Draft of someone else's
+    expect((await listQuotations(manager.user)).items).toHaveLength(0);
+    await submitForReview(agent.user, id);
     expect((await listQuotations(manager.user)).items.map((i) => i.id)).toEqual([id]);
   });
 });
 
 describe("who sees what (FR-1.2 to FR-1.4)", () => {
-  it("an Agent sees their own, a Manager their team's, Head Office all", async () => {
+  it("an Agent sees their own; every Manager sees what Agents have submitted, not their Drafts; Head Office all (ADR 0029)", async () => {
     const mine = await completeDraft(agent.user);
     const theirs = await completeDraft(otherAgent.user);
     const ids = async (u: SessionUser) => (await listQuotations(u)).items.map((i) => i.id).sort();
     expect(await ids(agent.user)).toEqual([mine]);
     expect(await ids(otherAgent.user)).toEqual([theirs]);
-    expect(await ids(manager.user)).toEqual([mine]);
-    expect(await ids(otherManager.user)).toEqual([theirs]);
+    expect(await ids(manager.user)).toEqual([]); // Drafts are the Agent's own
+    await fails(getQuotation(manager.user, mine));
     expect(await ids(admin.user)).toEqual([mine, theirs].sort());
+    await submitForReview(agent.user, mine);
+    expect(await ids(manager.user)).toEqual([mine]);
+    expect(await ids(otherManager.user)).toEqual([mine]);
     await fails(getQuotation(otherAgent.user, mine));
-    await fails(getQuotation(otherManager.user, mine));
-    await getQuotation(manager.user, mine);
+    await getQuotation(otherManager.user, mine);
     await getQuotation(admin.user, mine);
   });
 
@@ -991,6 +1002,43 @@ describe("cancelling and copying", () => {
     expect(q.plan.destinations).toHaveLength(2);
     expect(q.clientName).toContain("(copy)");
     expect(q.reference).not.toBe((await getQuotation(agent.user, id)).reference);
+  });
+});
+
+describe("copying and moving a trip", () => {
+  it("a copy leaves the Manager's driver costs and extra touring distance behind, and the original keeps them (ADR 0026)", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, id);
+    await addTransportCost(manager.user, id, { kind: "DRIVER_ALLOWANCE", label: "4 days", amountCents: 6000 });
+    await setDayExtraKm(manager.user, id, [{ date: "2027-01-11", km: 30 }]);
+    await approveQuotation(manager.user, id);
+    const original = await getQuotation(agent.user, id);
+    expect(original.plan.transport.costs).toHaveLength(1);
+    expect(original.plan.transport.extraKm).toHaveLength(1);
+
+    const copy = await getQuotation(agent.user, (await duplicateQuotation(agent.user, id)).id);
+    expect(copy.plan.transport.costs).toEqual([]);
+    expect(copy.plan.transport.extraKm).toEqual([]);
+    expect(copy.can.transportExtras).toBe(false); // and the Agent could not have removed them
+    expect((await getQuotation(agent.user, id)).plan.transport.costs).toHaveLength(1);
+  });
+
+  it("moving the trip moves its meals and activities with it, and drops what falls outside the new dates", async () => {
+    const id = await completeDraft(agent.user, { markup: 10 });
+    await addActivity(agent.user, id, { date: "2027-01-13", attractionId: w.rock.id, packageId: null, tukTuk: "WALK" });
+    const meal = (date: string) => ({ date, mealPlan: "HB", outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null });
+    await saveMeals(agent.user, id, [meal("2027-01-10"), meal("2027-01-11")]);
+    const trip = { clientName: "Smith", notes: "", tripType: "ROUND_TOUR" as const, nationality: "GB", arrivalFlight: "", arrivalTime: "09:00", departureFlight: "", departureTime: "22:00", adults: 2, kidAges: [], infants: 0 };
+
+    await saveTrip(agent.user, id, { ...trip, startDate: "2027-01-20", endDate: "2027-01-24" }); // the same five days, ten days later
+    let plan = (await getQuotation(agent.user, id)).plan;
+    expect(plan.activities.map((a) => a.date).sort()).toEqual(["2027-01-21", "2027-01-23"]); // the trip's own 11 Jan activity and the one added for 13 Jan
+    expect(plan.days.map((d) => [d.date, d.mealPlan])).toEqual([["2027-01-20", "HB"], ["2027-01-21", "HB"]]);
+
+    await saveTrip(agent.user, id, { ...trip, startDate: "2027-01-20", endDate: "2027-01-22" }); // shortened to two nights: the activity on 23 Jan is no longer on a day of the trip
+    plan = (await getQuotation(agent.user, id)).plan;
+    expect(plan.activities.map((a) => a.date)).toEqual(["2027-01-21"]); // the one on 23 Jan is gone, not left where the Agent cannot see or remove it
+    expect(plan.days.map((d) => d.date)).toEqual(["2027-01-20", "2027-01-21"]);
   });
 });
 

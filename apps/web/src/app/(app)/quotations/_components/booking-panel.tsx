@@ -15,6 +15,7 @@ import {
   cancelReservationAction,
   confirmReservationAction,
   convertAction,
+  hotelConfirmationAction,
   reissueAction,
   saveGuestsAction,
   settleAction,
@@ -227,6 +228,46 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
           </details>
         ) : null}
       </Card>
+
+      {b.hotels.length && (b.can.hotels || b.hotels.some((h) => h.confirmation)) ? (
+        <Card
+          title="Hotel confirmations"
+          description="For each hotel: who at the hotel confirmed the rooms. Your name is recorded as the Manager who took the confirmation. It is printed on that hotel's Reservation Voucher when the documents are issued."
+        >
+          <ul className="flex flex-col gap-4">
+            {b.hotels.map((h) => (
+              <li key={h.position} className="rounded-md border border-line p-3 text-sm">
+                <p className="font-semibold">{h.property}</p>
+                <p className="text-xs text-muted">
+                  {h.destination} · {shortDate(h.checkIn)} to {shortDate(h.checkOut)}
+                </p>
+                {h.confirmation ? (
+                  <p className="mt-2">
+                    Confirmed by <strong>{h.confirmation.hotelContact}</strong>
+                    {h.confirmation.reference ? `, no. ${h.confirmation.reference}` : ""} on {shortDate(h.confirmation.confirmedOn)}, taken by {h.confirmation.managerName}.
+                  </p>
+                ) : (
+                  <p className="mt-2 text-muted">Not recorded yet.</p>
+                )}
+                {b.can.hotels ? (
+                  <ActionForm
+                    key={`${h.position}|${h.confirmation?.hotelContact ?? ""}|${h.confirmation?.reference ?? ""}|${h.confirmation?.confirmedOn ?? ""}`}
+                    action={hotelConfirmationAction}
+                    className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_10rem_auto] sm:items-end"
+                  >
+                    <input type="hidden" name="quotationId" value={q.id} />
+                    <input type="hidden" name="position" value={h.position} />
+                    <TextField label="Who at the hotel confirmed" name="hotelContact" defaultValue={h.confirmation?.hotelContact ?? ""} required autoComplete="off" />
+                    <TextField label="Their confirmation number" name="reference" defaultValue={h.confirmation?.reference ?? ""} autoComplete="off" />
+                    <TextField label="Date" name="confirmedOn" type="date" defaultValue={h.confirmation?.confirmedOn ?? new Date().toISOString().slice(0, 10)} required />
+                    <SubmitButton variant="secondary">{h.confirmation ? "Update" : "Record"}</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       {b.needsTransport ? (
         <Card

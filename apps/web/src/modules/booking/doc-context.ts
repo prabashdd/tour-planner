@@ -30,6 +30,8 @@ export type StayInfo = {
   checkInTime: string | null;
   checkOutTime: string | null;
   mapsLink: string;
+  /** Who at the hotel confirmed the stay and which Manager took it (ADR 0030); null until recorded. */
+  confirmation: { hotelContact: string; reference: string; managerName: string; confirmedOn: string } | null;
 };
 
 /** One planned activity of the trip: what a supplier of it needs to know (Phase 6). */
@@ -54,7 +56,7 @@ export type DocumentPictures = { days: Record<number, { data: Buffer; label: str
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
 
 export type DocumentContext = {
-  company: { name: string; address: string; phone: string; email: string; website: string; footer: string };
+  company: { name: string; address: string; phone: string; email: string; website: string; footer: string; vatNo: string };
   reference: string;
   clientName: string;
   lead: { name: string; email: string; phone: string };
@@ -92,6 +94,8 @@ export type RawInputs = {
   hotels: ReadonlyMap<number, { address: string | null; phone: string | null; website: string | null; checkInTime: string | null; checkOutTime: string | null }>;
   attractions: ReadonlyMap<number, { name: string; destination: string }>;
   pictures?: DocumentPictures;
+  /** By stay position. */
+  hotelConfirmations?: ReadonlyMap<number, StayInfo["confirmation"] & object>;
   confirmedOn: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
   written: WrittenItinerary | null;
@@ -137,6 +141,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
       checkInTime: hotel?.checkInTime ?? null,
       checkOutTime: hotel?.checkOutTime ?? null,
       mapsLink: mapsLink(s.property, s.destination),
+      confirmation: raw.hotelConfirmations?.get(s.position) ?? null,
     };
   });
 
@@ -208,15 +213,15 @@ export function buildContext(raw: RawInputs): DocumentContext {
 export type DocumentKind = "ITINERARY" | "RESERVATION_VOUCHER" | "SERVICE_VOUCHER";
 export type DocumentSpec = { kind: DocumentKind; subject: string; title: string };
 
-/** The documents a confirmed booking gets: the Itinerary, the Reservation Voucher, the driver's voucher (when there is transport), the guide's (when a guide is booked), one voucher per hotel stay and one per planned activity. */
+/**
+ * The documents a confirmed booking gets: the Itinerary, one Reservation Voucher for each hotel stay (ADR 0028), the driver's service voucher (when there
+ * is transport), the guide's (when a guide is booked) and one service voucher per planned activity.
+ */
 export function documentSpecs(ctx: DocumentContext): DocumentSpec[] {
-  const specs: DocumentSpec[] = [
-    { kind: "ITINERARY", subject: "", title: "Itinerary" },
-    { kind: "RESERVATION_VOUCHER", subject: "", title: "Reservation voucher" },
-  ];
+  const specs: DocumentSpec[] = [{ kind: "ITINERARY", subject: "", title: "Itinerary" }];
+  for (const s of ctx.stays) specs.push({ kind: "RESERVATION_VOUCHER", subject: `stay:${s.position}`, title: `Reservation voucher: ${s.property}` });
   if (ctx.transport) specs.push({ kind: "SERVICE_VOUCHER", subject: "transport", title: "Service voucher: driver and vehicle" });
   if (ctx.transport?.guide) specs.push({ kind: "SERVICE_VOUCHER", subject: "guide", title: "Service voucher: guide" });
-  for (const s of ctx.stays) specs.push({ kind: "SERVICE_VOUCHER", subject: `stay:${s.position}`, title: `Service voucher: ${s.property}` });
   for (const a of ctx.activities) specs.push({ kind: "SERVICE_VOUCHER", subject: `activity:${a.id}`, title: `Service voucher: ${a.name}` });
   return specs;
 }

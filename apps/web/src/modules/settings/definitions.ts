@@ -66,6 +66,7 @@ export const SETTING_DEFINITIONS = [
   { key: "company.phone", group: "company", label: "Phone", type: "phone", default: "" },
   { key: "company.email", group: "company", label: "Contact email", type: "email", default: "" },
   { key: "company.website", group: "company", label: "Website", type: "url", default: "" },
+  { key: "company.vat_registration_no", group: "company", label: "VAT registration number", type: "text", default: "", maxLength: 40, help: "Printed on the hotel Reservation Vouchers, so that a hotel's invoice carries it." },
   { key: "company.document_footer", group: "company", label: "Voucher and invoice footer", type: "textarea", default: "", maxLength: 600, help: "A short line printed at the bottom of every PDF." },
 
   // ---- Pricing
@@ -73,7 +74,6 @@ export const SETTING_DEFINITIONS = [
   { key: "pricing.guest_entry_tax_percent", group: "pricing", label: "Tax on guest entry fees", type: "percent", default: 18, required: true, min: 0, max: 100, unit: "%", help: "Applies to guest entry fees only, not to the guide's own fee (FR-7.3, FR-7.4)." },
   { key: "pricing.outside_meal_extra_km", group: "pricing", label: "Extra distance when meals are bought outside the hotel", type: "integer", default: 15, required: true, min: 0, max: 200, unit: "km", help: "Added to the day's tour distance for Half Board or Bed & Breakfast days where the box is ticked (FR-4.7, FR-4.8)." },
   { key: "pricing.outside_meal_rate_per_km_lkr", group: "pricing", label: "Rate for that extra distance", type: "decimal", default: 0, required: true, min: 0, max: 100000, unit: "LKR per km", help: "FR-5.5. Not supplied by the business yet: until it is entered, the extra distance is costed at zero and flagged." },
-  { key: "pricing.markup_review_threshold_percent", group: "pricing", label: "Manager review required below this markup", type: "percent", default: 8, required: true, min: 0, max: 100, unit: "%", help: "A quotation with less markup than this must be reviewed by the Manager (confirmed business rule, FRS 6.1 item 1)." },
   { key: "pricing.default_markup_percent", group: "pricing", label: "Default markup on a new quotation", type: "percent", default: 10, required: true, min: 0, max: 500, unit: "%", help: "Starting value; the Agent can change it per quotation. A starting figure to confirm with the business." },
 
   // ---- The Managers' costing sheet (starting values for a new sheet; every one can be changed on the sheet itself)

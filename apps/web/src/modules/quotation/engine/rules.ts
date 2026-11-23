@@ -126,15 +126,14 @@ export const mealPlanOf = (day: { mealPlan: string | null } | undefined): string
 // FR-10: review
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type ReviewMode = "RULE" | "ALWAYS" | "NEVER";
-
-/** FR-10.1 and the confirmed rule: review is required below the markup threshold (8% unless the team sets its own), or always/never by team policy. */
-export function reviewDecision(input: { mode: ReviewMode; markupPercent: number; thresholdPercent: number }): { required: boolean; reason: string } {
-  if (input.mode === "ALWAYS") return { required: true, reason: "This team's quotations are always reviewed by the Manager." };
-  if (input.mode === "NEVER") return { required: false, reason: "This team's quotations do not need a review." };
-  return input.markupPercent < input.thresholdPercent
-    ? { required: true, reason: `The markup (${input.markupPercent}%) is below ${input.thresholdPercent}%, so the Manager must review it.` }
-    : { required: false, reason: `The markup (${input.markupPercent}%) is ${input.thresholdPercent}% or more, so no review is needed.` };
+/**
+ * ADR 0027, ADR 0031, ADR 0032: every Agent's quotation is reviewed by a Manager or Head Office, whatever the markup. A Manager's or Head Office's own
+ * quotation needs no approval: they are the reviewers, so they finalize it themselves.
+ */
+export function reviewDecision(ownerRole: string): { required: boolean; reason: string } {
+  return ownerRole === "AGENT"
+    ? { required: true, reason: "A Manager reviews every quotation an Agent sends before it is finalized." }
+    : { required: false, reason: "A Manager's or Head Office's own quotation needs no approval." };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

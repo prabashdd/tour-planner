@@ -9,7 +9,7 @@ import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
 import { issueDocuments } from "./documents";
 import { issueInvoice } from "./invoicing";
-import { clashOverride, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
+import { clashOverride, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Input
@@ -71,6 +71,15 @@ const forbidden = () => new DomainError("forbidden", "You do not have permission
 // What a booking looks like
 // ---------------------------------------------------------------------------------------------------------------------
 
+export type HotelStay = {
+  position: number;
+  property: string;
+  destination: string;
+  checkIn: string;
+  checkOut: string;
+  confirmation: { hotelContact: string; reference: string; managerName: string; confirmedOn: string } | null;
+};
+
 export type VehicleOption = { id: number; label: string; /** Why its papers do not cover the trip; choosing it then needs a Manager to accept the clash. */ warning: string | null };
 export type DriverOption = { id: number; name: string };
 
@@ -88,6 +97,8 @@ export type BookingView = {
   vehicle: { id: number; label: string } | null;
   driver: { id: number; name: string } | null;
   clashes: (Clash & { overrideBy: string | null })[];
+  /** Each hotel stay, with who at the hotel confirmed it and which Manager took the confirmation (ADR 0030). */
+  hotels: HotelStay[];
   /** What stops Confirmed: open clashes and missing details, in words. */
   blockers: string[];
   freeVehicles: VehicleOption[];
@@ -100,7 +111,7 @@ export type BookingView = {
   } | null;
   convertedAt: Date;
   confirmedAt: Date | null;
-  can: { edit: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean };
+  can: { edit: boolean; hotels: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean };
 };
 
 /** `office` is true for the Manager and Head Office, who run the booking; an Agent gets a read-only view of the status, vehicle and driver (ADR 0027). */
@@ -159,7 +170,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   const seatsNeeded = q.priced.summary.seats ?? null;
   const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
   const { availability } = await availabilityFor(db, res, seatsNeeded);
-  const [guestRows, invoiceRows, fleet, drivers] = await Promise.all([
+  const [guestRows, invoiceRows, fleet, drivers, confirmationRows] = await Promise.all([
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, res.id)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db
       .select({ version: invoice.version, issuedAt: invoice.issuedAt, totalCents: invoice.totalCents, note: invoice.note })
@@ -168,6 +179,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       .orderBy(desc(invoice.version)),
     fleetForBooking(db),
     driversForBooking(db),
+    db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, res.id)),
   ]);
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
@@ -201,6 +213,12 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       vehicle: vehicle ? { id: vehicle.id, label: vehicleLabel(vehicle) } : null,
       driver: driver ? { id: driver.id, name: driver.name } : null,
       // ADR 0027: an Agent sees the status and the vehicle and driver, read-only; the working detail and the invoice are the office's.
+      hotels: operator
+        ? q.priced.stays.map((s) => {
+            const c = confirmationRows.find((x) => x.position === s.position);
+            return { position: s.position, property: s.property, destination: s.destination, checkIn: s.checkIn, checkOut: s.checkOut, confirmation: c ? { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn } : null };
+          })
+        : [],
       clashes: operator ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
       blockers: operator ? blockers : [],
       freeVehicles: operator ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
@@ -210,6 +228,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       confirmedAt: res.confirmedAt,
       can: {
         edit: status === "CONVERTED" && operator,
+        hotels: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && operator,
         assign: status === "CONVERTED" && operator,
         override: status === "CONVERTED" && operator,
         confirm: status === "CONVERTED" && operator,
@@ -290,6 +309,34 @@ export async function saveGuestDetails(actor: SessionUser, quotationId: number, 
     await tx.update(reservation).set({ leadName: details.leadName, leadEmail: details.leadEmail, leadPhone: details.leadPhone, requests: details.requests, updatedAt: new Date() }).where(eq(reservation.id, res.id));
     await writeGuests(tx, res.id, details);
     await audit(tx, { actor: actor.id, action: "booking.guests_saved", subjectType: "quotation", subjectId: String(quotationId) });
+  });
+}
+
+const hotelConfirmationSchema = z.object({
+  hotelContact: z.string().trim().min(1, "Enter who at the hotel confirmed").max(120),
+  reference: z.string().trim().max(60).default(""),
+  confirmedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date the hotel confirmed"),
+});
+
+/**
+ * ADR 0030: a Manager or Head Office records who at the hotel confirmed the stay, and (automatically) which Manager took the confirmation. It can be
+ * recorded or corrected from Converted on, so a confirmation that comes after the booking is Confirmed can still be written down.
+ */
+export async function saveHotelConfirmation(actor: SessionUser, quotationId: number, position: number, input: { hotelContact: string; reference?: string; confirmedOn: string }): Promise<void> {
+  if (!canOperate(actor)) throw forbidden();
+  const parsed = hotelConfirmationSchema.safeParse(input);
+  if (!parsed.success) throw new DomainError("invalid", "Check the hotel's confirmation.", zodFieldErrors(parsed.error));
+  await getDb().transaction(async (tx) => {
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    if (!["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "A hotel's confirmation is recorded on a reservation that is not yet cancelled or completed.");
+    if (!q.priced.stays.some((s) => s.position === position)) throw new DomainError("not_found", "This quotation has no such hotel stay.");
+    const managerName = `${actor.firstName} ${actor.lastName}`.trim() || actor.email;
+    const values = { hotelContact: parsed.data.hotelContact, reference: parsed.data.reference, confirmedOn: parsed.data.confirmedOn, managerId: actor.id, managerName, recordedAt: new Date() };
+    await tx
+      .insert(hotelConfirmation)
+      .values({ reservationId: res.id, position, ...values })
+      .onConflictDoUpdate({ target: [hotelConfirmation.reservationId, hotelConfirmation.position], set: values });
+    await audit(tx, { actor: actor.id, action: "booking.hotel_confirmed", subjectType: "quotation", subjectId: String(quotationId), detail: { position, hotelContact: parsed.data.hotelContact, reference: parsed.data.reference } });
   });
 }
 

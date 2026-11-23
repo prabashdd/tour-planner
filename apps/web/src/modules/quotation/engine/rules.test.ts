@@ -155,21 +155,13 @@ describe("FR-4.6 to FR-4.8: meals outside the hotel add 15 km", () => {
   });
 });
 
-describe("FR-10.1: when a review is needed", () => {
-  it("below 8% markup needs a review", () => {
-    expect(reviewDecision({ mode: "RULE", markupPercent: 7.99, thresholdPercent: 8 }).required).toBe(true);
+describe("FR-10.1, ADR 0027, ADR 0032: who needs a review", () => {
+  it("every Agent's quotation, whatever the markup", () => {
+    expect(reviewDecision("AGENT").required).toBe(true);
   });
-  it("8% exactly does not", () => {
-    expect(reviewDecision({ mode: "RULE", markupPercent: 8, thresholdPercent: 8 }).required).toBe(false);
-  });
-  it("a team can always require a review", () => {
-    expect(reviewDecision({ mode: "ALWAYS", markupPercent: 30, thresholdPercent: 8 }).required).toBe(true);
-  });
-  it("a team can switch review off", () => {
-    expect(reviewDecision({ mode: "NEVER", markupPercent: 0, thresholdPercent: 8 }).required).toBe(false);
-  });
-  it("a team can have its own threshold", () => {
-    expect(reviewDecision({ mode: "RULE", markupPercent: 9, thresholdPercent: 12 }).required).toBe(true);
+  it("not a Manager's or Head Office's own", () => {
+    expect(reviewDecision("MANAGER").required).toBe(false);
+    expect(reviewDecision("ADMIN").required).toBe(false);
   });
 });
 

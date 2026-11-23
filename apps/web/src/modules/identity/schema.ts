@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import {
-  type AnyPgColumn,
   boolean,
   check,
   index,
@@ -30,7 +29,7 @@ export const company = identitySchema.table("company", {
 /**
  * Every person who can sign in. Roles ADMIN (Head Office), MANAGER, AGENT.
  * An account can sign in only while verified AND active AND (no company, or the company is verified).
- * manager_id is meaningful only for AGENT users; company_id only for AGENT users.
+ * company_id is meaningful only for AGENT users (the partner company they work for).
  */
 export const users = identitySchema.table(
   "users",
@@ -45,7 +44,6 @@ export const users = identitySchema.table(
     role: text("role").notNull(),
     verified: boolean("verified").notNull().default(false),
     active: boolean("active").notNull().default(true),
-    managerId: uuid("manager_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     companyId: uuid("company_id").references(() => company.id, { onDelete: "restrict" }),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
@@ -56,7 +54,6 @@ export const users = identitySchema.table(
     check("users_role_check", sql`${table.role} in ('ADMIN', 'MANAGER', 'AGENT')`),
     check("users_username_lower", sql`${table.username} = lower(${table.username})`),
     check("users_email_lower", sql`${table.email} = lower(${table.email})`),
-    index("users_manager_idx").on(table.managerId),
     index("users_company_idx").on(table.companyId),
   ],
 );

@@ -5,8 +5,8 @@ import { SystemStatus, SystemStatusSkeleton } from "@/components/system-status";
 import { StatusBadge } from "@/components/status-badge";
 import { Card, PageHeader } from "@/components/ui/layout";
 import { LinkButton } from "@/components/ui/button";
-import { displayName, hasPermission, PERMISSIONS, ROLE_LABELS } from "@/modules/identity";
-import { countPendingVerifications, getTeam, requireUser } from "@/modules/identity/server";
+import { hasPermission, PERMISSIONS, ROLE_LABELS } from "@/modules/identity";
+import { countPendingVerifications, requireUser } from "@/modules/identity/server";
 import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
 import { listQuotations, quotationCounts } from "@/modules/quotation/server";
 
@@ -29,7 +29,6 @@ export default async function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {isAdmin ? <PendingCard actor={user} /> : null}
-        {user.role === "MANAGER" ? <TeamCard actor={user} /> : null}
         {hasQuotations ? <QuotationsCard actor={user} /> : null}
         {isAdmin ? (
           <Card title="System status" description="The environment and the database.">
@@ -61,26 +60,6 @@ async function PendingCard({ actor }: { actor: Awaited<ReturnType<typeof require
           </Link>
         </li>
       </ul>
-    </Card>
-  );
-}
-
-async function TeamCard({ actor }: { actor: Awaited<ReturnType<typeof requireUser>> }) {
-  const team = await getTeam(actor, actor.id);
-  return (
-    <Card title="Your team" description="Agents whose quotations you review.">
-      {team.length === 0 ? (
-        <p className="text-sm text-muted">No agents have been assigned to you yet. Head Office assigns them.</p>
-      ) : (
-        <ul className="flex flex-col gap-3 text-sm">
-          {team.map((agent) => (
-            <li key={agent.id} className="flex items-center justify-between gap-3">
-              <span className="font-semibold">{displayName(agent)}</span>
-              <span className="text-muted">{agent.companyName}</span>
-            </li>
-          ))}
-        </ul>
-      )}
     </Card>
   );
 }

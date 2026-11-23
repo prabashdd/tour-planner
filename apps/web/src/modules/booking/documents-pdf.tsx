@@ -231,86 +231,72 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The Reservation Voucher (for the client, the driver and the hotels)
+// The Reservation Voucher: one per hotel, for that hotel (ADR 0028)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function ReservationVoucherDocument({ ctx }: { ctx: DocumentContext }) {
+export function ReservationVoucherDocument({ ctx, stay }: { ctx: DocumentContext; stay: StayInfo }) {
   return (
-    <Doc title="Reservation voucher" ctx={ctx}>
+    <Doc title={`Reservation voucher: ${stay.property}`} ctx={ctx}>
       <Page size="A4" style={kit.page}>
-        <Band title="RESERVATION VOUCHER" lines={[ctx.reference, `Confirmed ${ctx.confirmedOn}`]} />
+        <Band title="RESERVATION VOUCHER" lines={[stay.property, `${ctx.reference}/H${stay.position + 1}`, `Confirmed ${ctx.confirmedOn}`]} />
         <View style={kit.body}>
+          <Text style={kit.eyebrow}>Reservation at</Text>
+          <Text style={kit.h1}>{stay.property}</Text>
+          <Text style={{ fontSize: 11, color: MUTED, marginTop: 3, marginBottom: 12 }}>
+            {stay.destination} · {longDate(stay.checkIn)} to {longDate(stay.checkOut)} ({stay.nights} night{stay.nights === 1 ? "" : "s"})
+          </Text>
           <View style={[kit.row, { gap: 24 }]}>
+            <View style={{ flex: 1 }}>
+              <Field label="Check-in">{`${weekdayDate(stay.checkIn)}${stay.checkInTime ? `, from ${stay.checkInTime}` : ""}`}</Field>
+              <Field label="Check-out">{`${weekdayDate(stay.checkOut)}${stay.checkOutTime ? `, by ${stay.checkOutTime}` : ""}`}</Field>
+              <Field label="Meal plan">{stay.mealPlan || "As booked"}</Field>
+            </View>
             <View style={{ flex: 1 }}>
               <Field label="Lead guest">{ctx.lead.name}</Field>
               <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
-              <Field label="Travel dates">{`${longDate(ctx.startDate)} to ${longDate(ctx.endDate)}${ctx.nights !== null ? ` (${ctx.nights} nights)` : ""}`}</Field>
-            </View>
-            <View style={{ flex: 1 }}>
               <Field label="Party">{ctx.party}</Field>
-              <Field label="Arrival">{[ctx.arrival.flight, ctx.arrival.time ? `lands ${ctx.arrival.time}` : ""].filter(Boolean).join(", ")}</Field>
-              <Field label="Departure">{[ctx.departure.flight, ctx.departure.time ? `leaves ${ctx.departure.time}` : ""].filter(Boolean).join(", ")}</Field>
             </View>
           </View>
 
-          <Text style={[kit.h2, { marginTop: 6, marginBottom: 5 }]}>Travellers</Text>
+          <Text style={[kit.h2, { marginTop: 6, marginBottom: 5 }]}>Rooms</Text>
+          <Text style={kit.strong}>{stay.roomType}</Text>
+          {stay.rooms.map((r) => (
+            <Text key={r}>{r}</Text>
+          ))}
+          {stay.inclusions.length ? <Field label="Hotel inclusions">{stay.inclusions.join(", ")}</Field> : null}
+          {stay.dietary.length ? <Field label="Dietary needs">{stay.dietary.join("; ")}</Field> : null}
+
+          <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Guests</Text>
           <Text>{ctx.guests.map((g) => `${g.name} (${KIND[g.kind]})`).join(", ")}</Text>
+          {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
 
-          <Text style={[kit.h2, { marginTop: 14, marginBottom: 5 }]}>Hotels</Text>
-          <View style={[kit.row, { borderBottomWidth: 1, borderBottomColor: INK, paddingBottom: 3 }]}>
-            <Text style={[kit.label, { flex: 2 }]}>Hotel and room</Text>
-            <Text style={[kit.label, { flex: 1.3 }]}>Check-in</Text>
-            <Text style={[kit.label, { flex: 1.3 }]}>Check-out</Text>
-            <Text style={[kit.label, { flex: 1.2 }]}>Meals</Text>
+          {stay.confirmation ? (
+            <>
+              <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Confirmation</Text>
+              <Field label="Confirmed by the hotel">{`${stay.confirmation.hotelContact}${stay.confirmation.reference ? `, confirmation no. ${stay.confirmation.reference}` : ""}`}</Field>
+              <Field label={`Taken by ${ctx.company.name}`}>{`${stay.confirmation.managerName}, ${longDate(stay.confirmation.confirmedOn)}`}</Field>
+            </>
+          ) : null}
+
+          <Text style={[kit.h2, { marginTop: 12, marginBottom: 5 }]}>Terms of this reservation</Text>
+          <View wrap={false}>
+            <Text style={{ marginBottom: 4 }}>Please reserve and confirm the above arrangements. Clients will arrive for the given meal against the day.</Text>
+            <Text style={{ marginBottom: 4 }}>
+              Payment by {ctx.company.name} for above accommodation in standard rooms (unless specified otherwise) and meals on buffet or set menu. Any other meals or extras will have to be settled by clients.
+            </Text>
+            <Text style={{ marginBottom: 4 }}>
+              {ctx.company.vatNo ? `Your Invoice must include our VAT Registration No: ${ctx.company.vatNo} and All bills to be addressed under ${ctx.company.name}` : `All bills to be addressed under ${ctx.company.name}`}
+            </Text>
+            <Text style={{ marginBottom: 4 }}>
+              We take note that our Terms and Conditions of business are read and understood from your end and the assigned services will be provided complying with the same.
+            </Text>
+            <Text>Please return duplicate duly signed as confirmation, and triplicate along with your bill.</Text>
           </View>
-          {ctx.stays.map((s) => (
-            <View key={s.position} style={[kit.row, { paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: LINE }]} wrap={false}>
-              <View style={{ flex: 2 }}>
-                <Text style={kit.strong}>{s.property}</Text>
-                <Text style={kit.small}>
-                  {s.destination} · {s.roomType}
-                  {s.rooms.length > 1 ? ` · ${s.rooms.length} rooms` : ""}
-                </Text>
-              </View>
-              <Text style={{ flex: 1.3 }}>
-                {longDate(s.checkIn)}
-                {s.checkInTime ? `, ${s.checkInTime}` : ""}
-              </Text>
-              <Text style={{ flex: 1.3 }}>
-                {longDate(s.checkOut)}
-                {s.checkOutTime ? `, ${s.checkOutTime}` : ""}
-              </Text>
-              <Text style={{ flex: 1.2 }}>{s.mealPlan || "As booked"}</Text>
-            </View>
-          ))}
 
-          {ctx.transport ? (
-            <>
-              <Text style={[kit.h2, { marginTop: 14, marginBottom: 5 }]}>Transport</Text>
-              <Text>
-                {[ctx.transport.vehicleType, ctx.transport.registration, ctx.transport.driverName ? `driver ${ctx.transport.driverName}${ctx.transport.driverPhone ? ` (${ctx.transport.driverPhone})` : ""}` : "", ctx.transport.guide].filter(Boolean).join(" · ")}
-              </Text>
-            </>
-          ) : null}
-
-          <Text style={[kit.h2, { marginTop: 14, marginBottom: 5 }]}>Day by day</Text>
-          {ctx.days.map((d) => (
-            <View key={d.date} style={[kit.row, { marginBottom: 2 }]} wrap={false}>
-              <Text style={{ width: 70 }}>{weekdayDate(d.date)}</Text>
-              <Text style={{ flex: 1 }}>
-                Day {d.dayNumber}: {d.title}
-              </Text>
-            </View>
-          ))}
-
-          {ctx.requests ? (
-            <>
-              <Text style={[kit.h2, { marginTop: 14, marginBottom: 5 }]}>Special requests</Text>
-              <Text>{ctx.requests}</Text>
-            </>
-          ) : null}
           <View style={[kit.rule, { marginTop: 18, paddingTop: 7 }]} wrap={false}>
-            <Text style={kit.small}>Please present this voucher on arrival. It shows no prices; every service on it is booked through {ctx.company.name}.</Text>
+            <Text style={kit.small}>
+              Please present this voucher on arrival. Booked through {ctx.company.name}{ctx.company.phone ? ` (${ctx.company.phone})` : ""}. Reference {ctx.reference}. This voucher shows no prices.
+            </Text>
           </View>
         </View>
         <Footer company={ctx.company.name} note={ctx.company.footer} />
@@ -367,54 +353,6 @@ export function TransportVoucherDocument({ ctx }: { ctx: DocumentContext }) {
           {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
           <View style={[kit.rule, { marginTop: 16, paddingTop: 7 }]} wrap={false}>
             <Text style={kit.small}>Questions about this service: {ctx.company.name}{ctx.company.phone ? ` on ${ctx.company.phone}` : ""}. This voucher shows no prices.</Text>
-          </View>
-        </View>
-        <Footer company={ctx.company.name} note={ctx.company.footer} />
-      </Page>
-    </Doc>
-  );
-}
-
-export function StayVoucherDocument({ ctx, stay }: { ctx: DocumentContext; stay: StayInfo }) {
-  return (
-    <Doc title={`Service voucher: ${stay.property}`} ctx={ctx}>
-      <Page size="A4" style={kit.page}>
-        <Band title="SERVICE VOUCHER" lines={[stay.property, `${ctx.reference}/H${stay.position + 1}`]} />
-        <View style={kit.body}>
-          <Text style={kit.eyebrow}>Service to provide</Text>
-          <Text style={kit.h1}>Accommodation at {stay.property}</Text>
-          <Text style={{ fontSize: 11, color: MUTED, marginTop: 3, marginBottom: 12 }}>
-            {stay.destination} · {longDate(stay.checkIn)} to {longDate(stay.checkOut)} ({stay.nights} night{stay.nights === 1 ? "" : "s"})
-          </Text>
-          <View style={[kit.row, { gap: 24 }]}>
-            <View style={{ flex: 1 }}>
-              <Field label="Check-in">{`${weekdayDate(stay.checkIn)}${stay.checkInTime ? `, from ${stay.checkInTime}` : ""}`}</Field>
-              <Field label="Check-out">{`${weekdayDate(stay.checkOut)}${stay.checkOutTime ? `, by ${stay.checkOutTime}` : ""}`}</Field>
-              <Field label="Meal plan">{stay.mealPlan || "As booked"}</Field>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Field label="Lead guest">{ctx.lead.name}</Field>
-              <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
-              <Field label="Arrival">{[ctx.arrival.flight, ctx.arrival.time ? `lands ${ctx.arrival.time}` : ""].filter(Boolean).join(", ")}</Field>
-            </View>
-          </View>
-
-          <Text style={[kit.h2, { marginTop: 6, marginBottom: 5 }]}>Rooms</Text>
-          <Text style={kit.strong}>{stay.roomType}</Text>
-          {stay.rooms.map((r) => (
-            <Text key={r}>{r}</Text>
-          ))}
-          {stay.inclusions.length ? <Field label="Hotel inclusions">{stay.inclusions.join(", ")}</Field> : null}
-          {stay.dietary.length ? <Field label="Dietary needs">{stay.dietary.join("; ")}</Field> : null}
-
-          <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Guests</Text>
-          <Text>{ctx.guests.map((g) => `${g.name} (${KIND[g.kind]})`).join(", ")}</Text>
-          {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
-
-          <View style={[kit.rule, { marginTop: 18, paddingTop: 7 }]} wrap={false}>
-            <Text style={kit.small}>
-              Booked through {ctx.company.name}{ctx.company.phone ? ` (${ctx.company.phone})` : ""}. Reference {ctx.reference}. This voucher shows no prices.
-            </Text>
           </View>
         </View>
         <Footer company={ctx.company.name} note={ctx.company.footer} />
@@ -533,7 +471,6 @@ export function ActivityVoucherDocument({ ctx, activity }: { ctx: DocumentContex
 /** One document as PDF bytes. */
 export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext): Promise<Buffer> {
   if (spec.kind === "ITINERARY") return renderToBuffer(<ItineraryDocument ctx={ctx} />);
-  if (spec.kind === "RESERVATION_VOUCHER") return renderToBuffer(<ReservationVoucherDocument ctx={ctx} />);
   if (spec.subject === "transport") return renderToBuffer(<TransportVoucherDocument ctx={ctx} />);
   if (spec.subject === "guide") return renderToBuffer(<GuideVoucherDocument ctx={ctx} />);
   if (spec.subject.startsWith("activity:")) {
@@ -544,5 +481,5 @@ export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext): 
   const position = Number(spec.subject.replace("stay:", ""));
   const stay = ctx.stays.find((s) => s.position === position);
   if (!stay) throw new Error(`No stay for ${spec.subject}`);
-  return renderToBuffer(<StayVoucherDocument ctx={ctx} stay={stay} />);
+  return renderToBuffer(<ReservationVoucherDocument ctx={ctx} stay={stay} />);
 }

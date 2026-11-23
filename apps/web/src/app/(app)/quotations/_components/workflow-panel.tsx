@@ -88,7 +88,7 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
               <ActionForm action={submitAction} className="flex flex-col gap-2">
                 <input type="hidden" name="quotationId" value={quotation.id} />
                 <SubmitButton variant={quotation.reviewRequired || !can.finalize ? "primary" : "secondary"} className={!can.submit ? "pointer-events-none opacity-50" : ""}>
-                  {quotation.managerId ? "Submit to Manager" : "Submit to Head Office"}
+                  Submit to Manager
                 </SubmitButton>
               </ActionForm>
               {!quotation.reviewRequired && can.finalize ? (
@@ -102,7 +102,7 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
         ) : null}
         {can.withdraw ? (
           <ActionForm action={withdrawAction} className="flex flex-col gap-2">
-            <p className="text-sm text-muted">Waiting for {quotation.managerName ?? "Head Office"} to review. You can take it back to change it.</p>
+            <p className="text-sm text-muted">Waiting for a Manager to review it. You can take it back to change it.</p>
             <input type="hidden" name="quotationId" value={quotation.id} />
             <div>
               <SubmitButton variant="secondary">Take it back to edit</SubmitButton>

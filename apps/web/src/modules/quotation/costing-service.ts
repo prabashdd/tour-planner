@@ -11,7 +11,7 @@ import { canSeeSheet, canUseSheet, canView, forbidden, notFound } from "./access
 import { seedSheetFromPlan, startingSheet } from "./costing";
 import type { PricedQuotation } from "./engine/types";
 import { planSchema, type Plan } from "./plan";
-import { evaluateReview } from "./policy";
+import { reviewDecision } from "./engine/rules";
 import { quotation } from "./schema";
 import { columnsFor, createQuotation, loadAdditions, lockRow, priceAndCorrect, recordEvent } from "./service";
 import { sheetSchema, type Sheet } from "./sheet";
@@ -101,14 +101,13 @@ async function reprice(tx: Tx, actor: SessionUser, row: Row, sheetUsed: Sheet | 
   const plan = planSchema.parse(row.plan);
   const { plan: corrected, priced } = await priceAndCorrect(tx, plan, await loadAdditions(tx, row.id), sheetUsed);
   const draft = row.status === "DRAFT";
-  const review = draft ? await evaluateReview(actor.managerId, priced.markupPercent, tx) : null;
+  const review = draft ? reviewDecision(actor.role) : null;
   await tx
     .update(quotation)
     .set({
       plan: corrected,
       priced,
       ...columnsFor(corrected, priced),
-      ...(draft && row.agentId === actor.id ? { managerId: actor.managerId } : {}),
       ...(review ? { reviewRequired: review.required } : {}),
       updatedAt: new Date(),
       version: row.version + 1,

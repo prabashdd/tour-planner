@@ -1,5 +1,4 @@
 import { and, asc, count, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { issueResetLink, minPasswordLength } from "./auth";
@@ -16,8 +15,6 @@ function assertPermission(actor: SessionUser, permission: Permission): void {
   if (!hasPermission(actor, permission)) throw forbidden();
 }
 
-const manager = alias(users, "manager");
-
 const viewColumns = {
   id: users.id,
   username: users.username,
@@ -28,9 +25,6 @@ const viewColumns = {
   role: users.role,
   verified: users.verified,
   active: users.active,
-  managerId: users.managerId,
-  managerFirst: manager.firstName,
-  managerLast: manager.lastName,
   companyId: users.companyId,
   companyName: company.name,
   companyVerified: company.verified,
@@ -40,7 +34,7 @@ const viewColumns = {
 
 type ViewRow = {
   id: string; username: string; email: string; firstName: string; lastName: string; phone: string | null; role: string;
-  verified: boolean; active: boolean; managerId: string | null; managerFirst: string | null; managerLast: string | null;
+  verified: boolean; active: boolean;
   companyId: string | null; companyName: string | null; companyVerified: boolean | null; createdAt: Date; lastLoginAt: Date | null;
 };
 
@@ -55,8 +49,6 @@ function toView(row: ViewRow): UserView {
     role: isRole(row.role) ? row.role : "AGENT",
     verified: row.verified,
     active: row.active,
-    managerId: row.managerId,
-    managerName: row.managerFirst ? `${row.managerFirst} ${row.managerLast ?? ""}`.trim() : null,
     companyId: row.companyId,
     companyName: row.companyName,
     companyVerified: row.companyVerified,
@@ -69,7 +61,6 @@ function viewQuery(db: DbOrTx) {
   return db
     .select(viewColumns)
     .from(users)
-    .leftJoin(manager, eq(users.managerId, manager.id))
     .leftJoin(company, eq(users.companyId, company.id));
 }
 
@@ -119,28 +110,6 @@ export async function getUser(actor: SessionUser, id: string): Promise<UserView>
   const [row] = await viewQuery(getDb()).where(eq(users.id, id)).limit(1);
   if (!row) throw notFound("That user");
   return toView(row);
-}
-
-/** Managers, for the "assign manager" list. */
-export async function listManagers(actor: SessionUser): Promise<{ id: string; name: string }[]> {
-  assertPermission(actor, PERMISSIONS.USERS_MANAGE);
-  const rows = await getDb()
-    .select({ id: users.id, first: users.firstName, last: users.lastName })
-    .from(users)
-    .where(and(eq(users.role, "MANAGER"), eq(users.active, true)))
-    .orderBy(asc(users.firstName));
-  return rows.map((r) => ({ id: r.id, name: `${r.first} ${r.last}`.trim() }));
-}
-
-/** The agents on a manager's team: Head Office, or that manager. */
-export async function getTeam(actor: SessionUser, managerId: string): Promise<UserView[]> {
-  if (!(actor.id === managerId && actor.role === "MANAGER") && !hasPermission(actor, PERMISSIONS.USERS_MANAGE)) throw forbidden();
-  const db = getDb();
-  const [m] = await db.select({ role: users.role }).from(users).where(eq(users.id, managerId)).limit(1);
-  if (!m) throw notFound("That user");
-  if (m.role !== "MANAGER") throw new IdentityError("VALIDATION", "That user is not a Manager.");
-  const rows = await viewQuery(db).where(eq(users.managerId, managerId)).orderBy(asc(users.firstName));
-  return rows.map(toView);
 }
 
 /** What Head Office has waiting: unverified users and companies. For the dashboard badge. */
@@ -252,8 +221,8 @@ export async function setUserActive(actor: SessionUser, id: string, active: bool
 }
 
 /**
- * Change someone's role. A user who is no longer an Agent loses their manager and company (they only make sense for Agents);
- * a Manager who is demoted releases their team. You cannot change your own role, nor demote the last Head Office user.
+ * Change someone's role. A user who is no longer an Agent loses their company (it only makes sense for Agents).
+ * You cannot change your own role, nor demote the last Head Office user.
  */
 export async function changeUserRole(actor: SessionUser, id: string, role: Role): Promise<UserView> {
   assertPermission(actor, PERMISSIONS.USERS_MANAGE);
@@ -267,30 +236,12 @@ export async function changeUserRole(actor: SessionUser, id: string, role: Role)
     }
     const patch: Partial<typeof users.$inferInsert> = { role, updatedAt: new Date() };
     if (role !== "AGENT") {
-      patch.managerId = null;
       patch.companyId = null;
     }
     await tx.update(users).set(patch).where(eq(users.id, id));
-    if (target.role === "MANAGER") await tx.update(users).set({ managerId: null }).where(eq(users.managerId, id));
     await audit(tx, { actor: actor.id, action: "user.role_changed", subjectType: "user", subjectId: id, detail: { from: target.role, to: role } });
   });
   return getUser(actor, id);
-}
-
-/** Put an Agent in a Manager's team (null clears it). Only Agents have a manager, and only a Manager can be one. */
-export async function assignManager(actor: SessionUser, agentId: string, managerId: string | null): Promise<UserView> {
-  assertPermission(actor, PERMISSIONS.USERS_MANAGE);
-  await getDb().transaction(async (tx) => {
-    const agent = await loadUser(tx, agentId);
-    if (agent.role !== "AGENT") throw new IdentityError("VALIDATION", "Only Agents can be assigned a manager.");
-    if (managerId) {
-      const target = await loadUser(tx, managerId);
-      if (target.role !== "MANAGER") throw new IdentityError("VALIDATION", "That user is not a Manager.");
-    }
-    await tx.update(users).set({ managerId, updatedAt: new Date() }).where(eq(users.id, agentId));
-    await audit(tx, { actor: actor.id, action: "user.manager_assigned", subjectType: "user", subjectId: agentId, detail: { from: agent.managerId, to: managerId } });
-  });
-  return getUser(actor, agentId);
 }
 
 /** Move an Agent to another company (null clears it). Only Agents work for a partner company. */

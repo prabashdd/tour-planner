@@ -59,8 +59,8 @@ beforeEach(async () => {
   w = await buildWorld();
   manager = await makeUser("MANAGER");
   otherManager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
-  otherAgent = await makeUser("AGENT", { managerId: otherManager.id });
+  agent = await makeUser("AGENT");
+  otherAgent = await makeUser("AGENT");
   admin = await makeUser("ADMIN");
   const db = getDb();
   const vehicles = await db
@@ -120,17 +120,16 @@ describe("converting a Finalized quotation (FR-11.1, FR-11.4)", () => {
     expect(state.canConvert).toBe(false);
   });
 
-  it("only an Agent-confirmed quotation, only by the team's Manager or Head Office, never by the Agent, and not twice (ADR 0027)", async () => {
+  it("only an Agent-confirmed quotation, by any Manager or Head Office, never by the Agent, and not twice (ADR 0027)", async () => {
     const { createQuotation } = await import("@/modules/quotation/server");
     const { id: draft } = await createQuotation(agent.user);
-    expect((await fails(convertToReservation(manager.user, draft, guests()))).code).toBe("state");
+    expect((await fails(convertToReservation(manager.user, draft, guests()))).code).toBe("not_found");
 
     const waiting = await approved(); // H/O confirmed, but the Agent has not yet confirmed that the client accepted
     expect((await fails(convertToReservation(manager.user, waiting, guests()))).code).toBe("state");
 
     const id = await finalized();
     expect((await fails(convertToReservation(agent.user, id, guests()))).code).toBe("forbidden"); // the Agent never converts
-    expect((await fails(convertToReservation(otherManager.user, id, guests()))).code).toBe("not_found"); // another team's Manager cannot even see it
     await convertToReservation(manager.user, id, guests());
     expect((await fails(convertToReservation(manager.user, id, guests()))).code).toBe("state");
 
@@ -221,9 +220,8 @@ describe("room clashes and who may accept them (FR-11.2, FR-11.3)", () => {
 
     // FR-11.3: not confirmable while the clash stands
     expect((await fails(confirmReservation(otherManager.user, second))).message).toContain("availability clash");
-    // an Agent cannot accept it; a Manager of another team cannot even see it; the team's Manager can
+    // an Agent cannot accept it; a Manager can (any Manager, ADR 0029)
     expect((await fails(acceptClash(otherAgent.user, second, b.clashes[0]!.key, "The hotel confirmed by phone"))).code).toBe("forbidden");
-    expect((await fails(acceptClash(manager.user, second, b.clashes[0]!.key, "The hotel confirmed by phone"))).code).toBe("not_found");
     expect((await fails(acceptClash(otherManager.user, second, b.clashes[0]!.key, "ok"))).code).toBe("invalid"); // a reason is required
     await acceptClash(otherManager.user, second, b.clashes[0]!.key, "The hotel confirmed another room by phone");
 
@@ -276,11 +274,11 @@ describe("confirming and the invoice (FR-11.5, FR-12.2 to FR-12.6)", () => {
   it("only the Manager and Head Office who may see the booking can download its invoice", async () => {
     const id = await converted();
     await confirmReservation(manager.user, id);
-    expect(await getInvoicePdf(manager.user, id)).not.toBeNull(); // the team's Manager
+    expect(await getInvoicePdf(manager.user, id)).not.toBeNull();
     expect(await getInvoicePdf(admin.user, id)).not.toBeNull();
     expect(await getInvoicePdf(agent.user, id)).toBeNull(); // an Agent never sees an invoice (ADR 0027)
     expect((await fails(getInvoicePdf(otherAgent.user, id))).code).toBe("not_found");
-    expect((await fails(getInvoicePdf(otherManager.user, id))).code).toBe("not_found");
+    expect(await getInvoicePdf(otherManager.user, id)).not.toBeNull(); // any Manager (ADR 0029)
   });
 
   it("FR-12.5: a Manager or Head Office marks the invoice Settled or Not settled; an Agent cannot", async () => {
@@ -329,7 +327,6 @@ describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
     const id = await converted();
     await confirmReservation(manager.user, id);
     expect((await fails(cancelReservation(manager.user, id, " "))).code).toBe("invalid");
-    expect((await fails(cancelReservation(otherManager.user, id, "No longer needed"))).code).toBe("not_found");
     await cancelReservation(manager.user, id, "The client withdrew");
     const q = await getQuotation(agent.user, id);
     expect(q.status).toBe("CANCELLED");

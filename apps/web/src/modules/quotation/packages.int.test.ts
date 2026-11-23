@@ -24,7 +24,7 @@ beforeEach(async () => {
   await resetDatabase();
   w = await buildWorld();
   manager = await makeUser("MANAGER");
-  agent = await makeUser("AGENT", { managerId: manager.id });
+  agent = await makeUser("AGENT");
   otherAgent = await makeUser("AGENT");
   admin = await makeUser("ADMIN");
 });

@@ -13,7 +13,7 @@ import type { ItineraryDay } from "./engine/itinerary";
 import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
 import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
-import { evaluateReview } from "./policy";
+import { reviewDecision } from "./engine/rules";
 import { buildQuotation, NO_ADDITIONS, type ManagerAdditions, type MiscRow } from "./pricing";
 import { priceFromSheet, pricingSheet } from "./sheet-pricing";
 import type { Sheet } from "./sheet";
@@ -174,7 +174,7 @@ export async function createQuotation(actor: SessionUser, initial: Partial<Plan>
     const { priced } = await priceAndCorrect(tx, plan, NO_ADDITIONS);
     const [row] = await tx
       .insert(quotation)
-      .values({ reference, agentId: actor.id, managerId: actor.managerId, status: "DRAFT", plan, priced, ...columnsFor(plan, priced) })
+      .values({ reference, agentId: actor.id, managerId: null, status: "DRAFT", reviewRequired: reviewDecision(actor.role).required, plan, priced, ...columnsFor(plan, priced) })
       .returning({ id: quotation.id });
     await recordEvent(tx, row!.id, actor.id, "CREATED");
     await audit(tx, { actor: actor.id, action: "quotation.created", subjectType: "quotation", subjectId: String(row!.id), detail: { reference } });
@@ -195,14 +195,13 @@ export async function savePlan(actor: SessionUser, id: number, change: (plan: Pl
     const edited = planSchema.parse(await change(structuredClone(before), tx));
     const additions = await loadAdditions(tx, id);
     const { plan, priced } = await priceAndCorrect(tx, edited, additions, pricingSheet(row));
-    const review = await evaluateReview(actor.managerId, priced.markupPercent, tx);
+    const review = reviewDecision(actor.role);
     await tx
       .update(quotation)
       .set({
         plan,
         priced,
         ...columnsFor(plan, priced),
-        managerId: actor.managerId,
         reviewRequired: review.required,
         step: Math.max(row.step, options.step ?? 1),
         updatedAt: new Date(),
@@ -227,7 +226,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
 
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
-  const review = await evaluateReview(row.managerId, priced.markupPercent, db);
+  const reviewNeeded = row.reviewRequired;
   const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
   const owner = isOwner(actor, row);
   const editable = canEdit(actor, row);
@@ -247,8 +246,8 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     frozen,
     pricingBasis: row.pricingBasis === "SHEET" ? "SHEET" : "PLAN",
     step: row.step,
-    reviewRequired: row.status === "DRAFT" ? review.required : row.reviewRequired,
-    reviewReason: review.reason,
+    reviewRequired: reviewNeeded,
+    reviewReason: reviewNeeded ? reviewDecision("AGENT").reason : reviewDecision("MANAGER").reason,
     lastComment: row.lastComment,
     validUntil: row.validUntil,
     validityDays: Number(validityDays),
@@ -262,7 +261,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       edit: editable,
       submit: editable && priced.complete,
       // ADR 0027: an Agent never finalizes: the reviewer approves. Only a Manager or Head Office planning their own trip can, where no review is needed.
-      finalize: editable && priced.complete && !review.required && actor.role !== "AGENT",
+      finalize: editable && priced.complete && !reviewNeeded && actor.role !== "AGENT",
       // ADR 0027: after the reviewer's approval ("H/O confirmed") the owner gives the final confirmation that the client accepted, within the validity.
       agentConfirm: owner && row.status === "FINALIZED" && effectiveStatus(row.status as QuotationStatus, row.validUntil, todayIso()) === "FINALIZED" && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),
       review: canReview(actor, row),
@@ -303,7 +302,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
     filters.awaitingMyReview
       ? and(
           eq(quotation.status, "SUBMITTED"),
-          hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) ? undefined : eq(quotation.managerId, actor.id),
+          undefined,
         )
       : undefined,
   );
@@ -348,16 +347,16 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
   const scope = visibilityFilter(actor);
   const today = todayIso();
   const rows = await db
-    .select({ status: quotation.status, validUntil: quotation.validUntil, managerId: quotation.managerId, n: count() })
+    .select({ status: quotation.status, validUntil: quotation.validUntil, n: count() })
     .from(quotation)
     .where(scope)
-    .groupBy(quotation.status, quotation.validUntil, quotation.managerId);
+    .groupBy(quotation.status, quotation.validUntil);
   const out = { draft: 0, submitted: 0, finalized: 0, agentConfirmed: 0, expired: 0, awaitingReview: 0, converted: 0, confirmed: 0, inProgress: 0, completed: 0 };
   for (const r of rows) {
     if (r.status === "DRAFT") out.draft += r.n;
     else if (r.status === "SUBMITTED") {
       out.submitted += r.n;
-      if (canReviewScope(actor, r.managerId)) out.awaitingReview += r.n;
+      if (canReviewAny(actor)) out.awaitingReview += r.n;
     } else if (r.status === "FINALIZED") {
       if (r.validUntil !== null && r.validUntil < today) out.expired += r.n;
       else out.finalized += r.n;
@@ -370,9 +369,9 @@ export async function quotationCounts(actor: SessionUser): Promise<{ draft: numb
   return out;
 }
 
-function canReviewScope(actor: SessionUser, managerId: string | null): boolean {
-  if (!hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW)) return false;
-  return hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL) || managerId === actor.id;
+/** ADR 0029: a submitted quotation waits in one pool; every Manager and Head Office can review it. */
+function canReviewAny(actor: SessionUser): boolean {
+  return hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -388,7 +387,7 @@ function assertComplete(result: { priced: PricedQuotation }) {
   if (first) throw new DomainError("incomplete", `This quotation is not complete yet: ${first.message}`);
 }
 
-/** FR-10.2: the Agent sends a complete Draft to their Manager (or to Head Office when they have no Manager). */
+/** FR-10.2: the Agent sends a complete Draft for review. It waits in the pool for any Manager (ADR 0029). */
 export async function submitForReview(actor: SessionUser, id: number): Promise<void> {
   await getDb().transaction(async (tx) => {
     const row = await lockRow(tx, id);
@@ -396,7 +395,7 @@ export async function submitForReview(actor: SessionUser, id: number): Promise<v
     if (!canEdit(actor, row)) throw new DomainError("locked", "Only the Agent who owns a Draft can submit it.");
     const priced = await priceFor(tx, row);
     assertComplete(priced);
-    const review = await evaluateReview(actor.managerId, priced.priced.markupPercent, tx);
+    const review = reviewDecision(actor.role);
     await tx
       .update(quotation)
       .set({
@@ -404,7 +403,7 @@ export async function submitForReview(actor: SessionUser, id: number): Promise<v
         priced: priced.priced,
         ...columnsFor(priced.plan, priced.priced),
         status: "SUBMITTED",
-        managerId: actor.managerId,
+        managerId: null,
         reviewRequired: review.required,
         submittedAt: new Date(),
         updatedAt: new Date(),
@@ -455,7 +454,7 @@ export async function returnToAgent(actor: SessionUser, id: number, comment: str
     const row = await lockRow(tx, id);
     if (!canView(actor, row)) throw notFound();
     if (!canReview(actor, row)) throw forbidden();
-    await tx.update(quotation).set({ status: "DRAFT", lastComment: text, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
+    await tx.update(quotation).set({ status: "DRAFT", lastComment: text, managerId: actor.id, updatedAt: new Date(), version: row.version + 1 }).where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "RETURNED", text);
     await publishEvent(tx, {
       type: "quotation.returned",
@@ -482,6 +481,7 @@ async function lockFinalized(tx: Tx, row: Row, actor: SessionUser, kind: "APPROV
       priced: result.priced,
       ...columnsFor(result.plan, result.priced),
       status: "FINALIZED",
+      managerId: kind === "APPROVED" ? actor.id : row.managerId, // the Manager who approved it
       lockedAt: now,
       finalizedAt: now,
       validUntil: until,
@@ -518,10 +518,9 @@ export async function finalizeQuotation(actor: SessionUser, id: number): Promise
     if (!canView(actor, row)) throw notFound();
     if (!canEdit(actor, row)) throw new DomainError("locked", "Only the Agent who owns a Draft can finalize it.");
     if (actor.role === "AGENT") throw new DomainError("review_required", "Send this to your Manager: the Manager approves every quotation.");
-    const priced = await priceFor(tx, row);
-    const review = await evaluateReview(actor.managerId, priced.priced.markupPercent, tx);
+    const review = reviewDecision(actor.role);
     if (review.required) throw new DomainError("review_required", `Send this to your Manager first. ${review.reason}`);
-    await lockFinalized(tx, { ...row, managerId: actor.managerId }, actor, "FINALIZED", null);
+    await lockFinalized(tx, row, actor, "FINALIZED", null);
   });
 }
 
@@ -544,7 +543,8 @@ export async function duplicateQuotation(actor: SessionUser, id: number): Promis
   const [row] = await db.select().from(quotation).where(eq(quotation.id, id)).limit(1);
   if (!row || !canView(actor, row)) throw notFound();
   const plan = planSchema.parse(row.plan);
-  const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null });
+  // The Manager's driver costs, trip expenses and extra touring distance belong to that review and are the reviewer's to set (ADR 0026): a copy starts without them.
+  const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null, transport: { ...plan.transport, costs: [], extraKm: [] } });
   await recordEvent(db, copy.id, actor.id, "COPIED", `Copied from ${row.reference}`);
   // A quotation priced on the costing sheet keeps its sheet in the copy (for those who may use it).
   if (row.pricingBasis === "SHEET" && row.costing && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET)) {
