@@ -3,17 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Photo = { name: string; widthPx: number; heightPx: number; author: string | null };
-type Found = { status: "idle" } | { status: "loading" } | { status: "none" } | { status: "ready"; place: string; photos: Photo[] };
+type Source = "GOOGLE" | "UPLOAD";
+type Found = { status: "idle" } | { status: "loading" } | { status: "none" } | { status: "ready"; place: string; source: Source; photos: Photo[] };
 
 const imageUrl = (name: string, width: number) => `/place-photos/image?name=${encodeURIComponent(name)}&w=${width}`;
 
 const ICON = { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
 /**
- * A "Photos" button for a chosen destination or attraction. Google is asked only when the button is pressed (each look costs money), and the gallery opens in a modal
+ * A "Photos" button for a chosen destination, attraction, vehicle type or vehicle. Google is asked only when the button is pressed (each look costs money), and the gallery opens in a modal
  * when there are photos; with none, the button says so. Nothing is saved. The server decides who may see it (Agents).
  */
-export function PlacePhotos({ kind, id, name }: { kind: "destination" | "attraction"; id: number; name: string }) {
+export function PlacePhotos({ kind, id, name }: { kind: "destination" | "attraction" | "vehicle_type" | "vehicle"; id: number; name: string }) {
   const [found, setFound] = useState<Found>({ status: "idle" });
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,9 +29,9 @@ export function PlacePhotos({ kind, id, name }: { kind: "destination" | "attract
     controller.current = new AbortController();
     fetch(`/place-photos?kind=${kind}&id=${id}`, { signal: controller.current.signal })
       .then((r) => (r.ok ? r.json() : { photos: [] }))
-      .then((d: { place?: string | null; photos?: Photo[] }) => {
+      .then((d: { place?: string | null; source?: Source | null; photos?: Photo[] }) => {
         if (d.photos?.length) {
-          setFound({ status: "ready", place: d.place ?? name, photos: d.photos });
+          setFound({ status: "ready", place: d.place ?? name, source: d.source ?? "GOOGLE", photos: d.photos });
           setOpen(true);
         } else setFound({ status: "none" });
       })
@@ -71,13 +72,13 @@ export function PlacePhotos({ kind, id, name }: { kind: "destination" | "attract
         aria-label={`Photos of ${name}`}
         className="m-auto w-[min(96vw,60rem)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
       >
-        {open && found.status === "ready" ? <Gallery name={name} photos={found.photos} onClose={() => setOpen(false)} /> : null}
+        {open && found.status === "ready" ? <Gallery name={name} source={found.source} photos={found.photos} onClose={() => setOpen(false)} /> : null}
       </dialog>
     </>
   );
 }
 
-function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onClose: () => void }) {
+function Gallery({ name, source, photos, onClose }: { name: string; source: Source; photos: Photo[]; onClose: () => void }) {
   const [index, setIndex] = useState(0);
   const [loaded, setLoaded] = useState<Record<string, "ok" | "failed">>({});
   const touchStart = useRef<number | null>(null);
@@ -104,7 +105,7 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
         <div className="min-w-0">
           <h2 className="truncate text-base font-bold">{name}</h2>
           <p className="text-xs text-muted">
-            Photo {index + 1} of {count} · from Google, for reference only
+            Photo {index + 1} of {count} · {source === "GOOGLE" ? "from Google, for reference only" : "uploaded by Head Office"}
           </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close photos" className="rounded-md p-1.5 text-ink-2 hover:bg-brand-tint hover:text-brand-ink">
@@ -127,7 +128,7 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
       >
         {state !== "ok" && state !== "failed" ? <div className="absolute inset-0 animate-pulse bg-white/10" aria-hidden="true" /> : null}
         {state === "failed" ? <p className="px-6 text-center text-sm text-white/80">This photo could not be loaded.</p> : null}
-        {/* eslint-disable-next-line @next/next/no-img-element -- the picture is passed through from Google and never saved, so the image optimizer has nothing to cache */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- the picture comes from our own route (Google's passed through, never saved, or an upload), so the image optimizer has nothing to cache */}
         <img
           key={photo.name}
           src={imageUrl(photo.name, 1280)}
@@ -177,7 +178,7 @@ function Gallery({ name, photos, onClose }: { name: string; photos: Photo[]; onC
 
       <footer className="border-t border-divider px-5 py-2.5 text-xs text-muted">
         {photo.author ? <>Photo by {photo.author}. </> : null}
-        Pictures are shown from Google Maps and are not saved by this system.
+        {source === "GOOGLE" ? "Pictures are shown from Google Maps and are not saved by this system." : "Pictures kept by Head Office."}
       </footer>
     </div>
   );

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { makeUser, resetDatabase } from "@/test/db";
@@ -121,6 +122,29 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
       expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
       expect(pdf.length).toBeGreaterThan(2500);
     }
+  });
+
+  it("the uploaded pictures of the trip go on the Itinerary and nowhere else (ADR 0025)", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
+    const before = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(before.pictures).toEqual({ days: {}, vehicle: null });
+    const png = await sharp({ create: { width: 1200, height: 800, channels: 3, background: "#aa3366" } }).png().toBuffer();
+    await md.addImage(manager.id, "destination", w.kandy.id, png, "");
+    await md.addImage(manager.id, "attraction", w.temple.id, png, "");
+    await md.addImage(manager.id, "vehicle_type", w.car.id, png, ""); // the booked vehicle is a Car: it has none of its own, so its type's shows
+    const after = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(Object.values(after.pictures.days).flat().map((p) => p.label)).toEqual(["Kandy", "Temple of the Tooth"]);
+    expect((await sharp(Object.values(after.pictures.days).flat()[0]!.data).metadata()).format).toBe("jpeg");
+    expect(after.pictures.vehicle?.label).toBe("Car");
+    const itinerarySpec = documentSpecs(after).find((x) => x.kind === "ITINERARY")!;
+    const [plain, withPictures] = [await renderDocument(itinerarySpec, before), await renderDocument(itinerarySpec, after)];
+    expect(withPictures.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(withPictures.length).toBeGreaterThan(plain.length);
+    const voucher = documentSpecs(after).find((x) => x.kind === "RESERVATION_VOUCHER")!;
+    expect((await renderDocument(voucher, after)).length).toBe((await renderDocument(voucher, before)).length); // the vouchers carry no pictures
   });
 
   it("no price, cost or margin gets into what a document is built from", async () => {

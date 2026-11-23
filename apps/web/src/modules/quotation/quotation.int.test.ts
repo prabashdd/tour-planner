@@ -12,6 +12,7 @@ import {
   addGuideAccommodation,
   addMiscCost,
   addTransportCost,
+  removeTransportCost,
   approveQuotation,
   cancelQuotation,
   chooseStay,
@@ -24,6 +25,7 @@ import {
   removeActivity,
   removeMiscCost,
   returnToAgent,
+  setDayExtraKm,
   setManagerExtraKm,
   saveDayNote,
   saveDestinations,
@@ -276,7 +278,7 @@ describe("pricing a whole plan (FR-9)", () => {
 
   it("FR-7.3, FR-7.4: guest entry fees carry the tax and the guide's own fee does not", async () => {
     const id = await completeDraft(agent.user, { markup: 0 });
-    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [], extraKm: [] });
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [] });
     const q = await getQuotation(agent.user, id);
     const guest = q.priced.lines.find((l) => l.label.endsWith("entry fee"))!;
     const guide = q.priced.lines.find((l) => l.label.includes("guide entry fee"))!;
@@ -308,13 +310,61 @@ describe("pricing a whole plan (FR-9)", () => {
     await fails(addActivity(agent.user, id, { date: "2027-01-11", attractionId: fort!.id, packageId: null, tukTuk: null }));
   });
 
-  it("FR-5.4: driver costs and trip expenses are their own lines", async () => {
+  it("FR-5.4: driver costs and trip expenses are their own lines, added by a Manager or Head Office on their own trip (ADR 0026)", async () => {
+    const id = await completeDraft(manager.user);
+    await addTransportCost(manager.user, id, { kind: "DRIVER_ALLOWANCE", label: "4 days", amountCents: 6000 });
+    await addTransportCost(manager.user, id, { kind: "PARKING", label: "", amountCents: 1500 });
+    const q = await getQuotation(manager.user, id);
+    expect(q.can.transportExtras).toBe(true);
+    expect(q.priced.lines.filter((l) => l.section === "DRIVER_COSTS").map((l) => l.costCents)).toEqual([6000, 1500]);
+    await removeTransportCost(manager.user, id, q.plan.transport.costs[0]!.id);
+    expect((await getQuotation(manager.user, id)).plan.transport.costs).toHaveLength(1);
+    const adminDraft = await completeDraft(admin.user);
+    await addTransportCost(admin.user, adminDraft, { kind: "OTHER", label: "", amountCents: 500 });
+  });
+
+  it("ADR 0026: an Agent can neither set nor edit driver costs, trip expenses or the extra touring distance on a day", async () => {
     const id = await completeDraft(agent.user);
-    await addTransportCost(agent.user, id, { kind: "DRIVER_ALLOWANCE", label: "4 days", amountCents: 6000 });
-    await addTransportCost(agent.user, id, { kind: "PARKING", label: "", amountCents: 1500 });
-    const q = await getQuotation(agent.user, id);
-    const costs = q.priced.lines.filter((l) => l.section === "DRIVER_COSTS");
-    expect(costs.map((l) => l.costCents)).toEqual([6000, 1500]);
+    const asAgent = await getQuotation(agent.user, id);
+    expect(asAgent.can.transportExtras).toBe(false);
+    expect((await fails(addTransportCost(agent.user, id, { kind: "DRIVER_ALLOWANCE", label: "", amountCents: 6000 }))).code).toBe("forbidden");
+    expect((await fails(removeTransportCost(agent.user, id, "anything"))).code).toBe("forbidden");
+    expect((await fails(setDayExtraKm(agent.user, id, [{ date: "2027-01-11", km: 40 }]))).code).toBe("forbidden");
+    // saving the transport step carries neither: it leaves what a reviewer set as it was
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [] });
+    expect((await getQuotation(agent.user, id)).plan.transport).toMatchObject({ costs: [], extraKm: [] });
+  });
+
+  it("ADR 0026: the reviewer adds them once the quotation is submitted; the Agent then sees them but still cannot change them", async () => {
+    const id = await completeDraft(agent.user, { markup: 5 });
+    await submitForReview(agent.user, id);
+    const before = (await getQuotation(manager.user, id)).priced;
+    await addTransportCost(manager.user, id, { kind: "DRIVER_ALLOWANCE", label: "Night out", amountCents: 7000 });
+    await setDayExtraKm(manager.user, id, [{ date: "2027-01-11", km: 30 }, { date: "2027-01-12", km: 0 }, { date: "2030-01-01", km: 99 }]); // 0 and a day outside the trip are dropped
+    const reviewed = await getQuotation(manager.user, id);
+    expect(reviewed.plan.transport.extraKm).toEqual([{ date: "2027-01-11", km: 30 }]);
+    expect(reviewed.priced.lines.some((l) => l.section === "DRIVER_COSTS" && l.costCents === 7000)).toBe(true);
+    expect(reviewed.priced.summary.totalKm).toBe(before.summary.totalKm + 30);
+    expect(reviewed.priced.totalCents).toBeGreaterThan(before.totalCents);
+    expect(reviewed.events.map((e) => e.kind)).toEqual(expect.arrayContaining(["TRANSPORT_COST_ADDED", "DAY_EXTRA_KM"]));
+
+    await returnToAgent(manager.user, id, "Please check");
+    const asAgent = await getQuotation(agent.user, id);
+    expect(asAgent.plan.transport.costs).toHaveLength(1); // seen
+    expect(asAgent.plan.transport.extraKm).toEqual([{ date: "2027-01-11", km: 30 }]);
+    expect(asAgent.can.transportExtras).toBe(false); // but not editable, even in the returned Draft
+    await fails(removeTransportCost(agent.user, id, asAgent.plan.transport.costs[0]!.id));
+    await fails(setDayExtraKm(agent.user, id, []));
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [] }); // the Agent can keep working on the rest
+    const after = await getQuotation(agent.user, id);
+    expect(after.plan.transport.costs).toHaveLength(1);
+    expect(after.plan.transport.extraKm).toEqual([{ date: "2027-01-11", km: 30 }]);
+
+    // another Manager, and the quotation once it is no longer under review, cannot add them
+    await submitForReview(agent.user, id);
+    await fails(addTransportCost(otherManager.user, id, { kind: "PARKING", label: "", amountCents: 100 }));
+    await approveQuotation(manager.user, id);
+    await fails(addTransportCost(manager.user, id, { kind: "PARKING", label: "", amountCents: 100 }));
   });
 
   it("flags a missing road distance and accepts the Agent's own figure", async () => {
@@ -323,7 +373,7 @@ describe("pricing a whole plan (FR-9)", () => {
     let q = await getQuotation(agent.user, id);
     expect(q.priced.issues.filter((i) => i.code.startsWith("leg_")).length).toBe(3);
     expect(q.priced.complete).toBe(false);
-    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [`${w.airport.id}-${w.kandy.id}`, `${w.kandy.id}-${w.sigiriya.id}`, `${w.sigiriya.id}-${w.airport.id}`].map((key) => ({ key, km: 100 })), extraKm: [] });
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [`${w.airport.id}-${w.kandy.id}`, `${w.kandy.id}-${w.sigiriya.id}`, `${w.sigiriya.id}-${w.airport.id}`].map((key) => ({ key, km: 100 })) });
     q = await getQuotation(agent.user, id);
     expect(q.priced.complete).toBe(true);
     expect(q.priced.summary.totalKm).toBe(300);
@@ -398,7 +448,7 @@ describe("FR-5 and FR-6: vehicle and guide", () => {
 
   it("FR-5.3: a vehicle too small for guests and guide is refused at submission", async () => {
     const id = await completeDraft(agent.user);
-    await saveTransport(agent.user, id, { vehicleTypeId: w.car.id, guideType: "CHAUFFEUR", legKm: [], extraKm: [] });
+    await saveTransport(agent.user, id, { vehicleTypeId: w.car.id, guideType: "CHAUFFEUR", legKm: [] });
     const q = await getQuotation(agent.user, id);
     expect(q.priced.issues.map((i) => i.code)).toContain("vehicle_too_small");
     expect(q.priced.complete).toBe(false);
@@ -411,7 +461,7 @@ describe("FR-5 and FR-6: vehicle and guide", () => {
     const [big] = await getDb().insert(md.vehicleType).values({ name: "Big Van", minCapacity: 10, maxCapacity: 14, guideRule: "OPTIONAL", sort: 4 }).returning();
     await md.setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: big!.id, amount: "110", currency: "LKR", effectiveFrom: "2026-01-01" });
     await saveTrip(agent.user, id, { clientName: "Group", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 8, kidAges: [5, 6, 7, 8], infants: 0 });
-    await saveTransport(agent.user, id, { vehicleTypeId: big!.id, guideType: "CHAUFFEUR", legKm: [], extraKm: [] });
+    await saveTransport(agent.user, id, { vehicleTypeId: big!.id, guideType: "CHAUFFEUR", legKm: [] });
     const q = await getQuotation(agent.user, id);
     const issue = q.priced.issues.find((i) => i.code === "chauffeur_limit");
     expect(issue?.severity).toBe("warning");
@@ -436,7 +486,7 @@ describe("FR-5 and FR-6: vehicle and guide", () => {
     const q = await getQuotation(agent.user, id);
     expect(q.priced.complete).toBe(true);
     expect(q.priced.lines.every((l) => l.section === "ACCOMMODATION")).toBe(true);
-    await fails(saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [], extraKm: [] }));
+    await fails(saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [] }));
   });
 });
 
@@ -747,7 +797,7 @@ describe("FR-18, FR-6.6: costs the Manager adds", () => {
 
   it("FR-6.6, FR-6.7: National Guide accommodation, its own line at the configured nightly rate", async () => {
     const id = await completeDraft(agent.user, { markup: 5 });
-    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [], extraKm: [] });
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [] });
     await submitForReview(agent.user, id);
     await addGuideAccommodation(manager.user, id, { destinationId: w.kandy.id, nights: 2, amountUsd: "" });
     const line = (await getQuotation(manager.user, id)).priced.lines.find((l) => l.label.startsWith("National Guide accommodation"))!;

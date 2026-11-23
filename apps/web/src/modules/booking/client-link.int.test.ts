@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { makeUser, resetDatabase } from "@/test/db";
+import * as md from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import { cancelQuotation, createQuotation, finalizeQuotation } from "@/modules/quotation/server";
-import { createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
+import { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
 import { clientLink } from "./schema";
 
 async function fails(promise: Promise<unknown>) {
@@ -104,5 +106,43 @@ describe("the client's itinerary link (FR-14.1)", () => {
     for (let i = 0; i < 60; i++) expect((await viewSharedItinerary(link.token, "9.9.9.9")).ok).toBe(true);
     expect(await viewSharedItinerary(link.token, "9.9.9.9")).toEqual({ ok: false, reason: "limited" });
     expect((await viewSharedItinerary(link.token, "8.8.8.8")).ok).toBe(true); // another address is not affected
+  });
+});
+
+describe("uploaded pictures on the client link (ADR 0025)", () => {
+  const jpeg = () => sharp({ create: { width: 800, height: 500, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+
+  it("shows the pictures Head Office uploaded for the trip's places and vehicle, and nothing when there are none", async () => {
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    const none = await viewSharedItinerary(link.token, "1.2.3.4");
+    expect(none.ok && none.pictures).toEqual({ days: {}, vehicle: null });
+
+    await md.addImage(admin.id, "destination", w.kandy.id, await jpeg(), "The lake");
+    await md.addImage(admin.id, "attraction", w.temple.id, await jpeg(), "");
+    await md.addImage(admin.id, "vehicle_type", w.car.id, await jpeg(), "");
+    const seen = await viewSharedItinerary(link.token, "1.2.3.4");
+    if (!seen.ok) throw new Error("not ok");
+    const labels = Object.values(seen.pictures.days).flat().map((p) => p.label);
+    expect(labels).toEqual(["Kandy", "Temple of the Tooth"]); // the destination once, on its first day, then the attraction
+    expect(seen.pictures.vehicle?.label).toBe("Car");
+    expect(JSON.stringify(seen.itinerary)).not.toMatch(/sellCents|costCents|markup/); // still no prices
+  });
+
+  it("serves only a picture the trip shows, to a live link", async () => {
+    const id = await finalized();
+    const link = await createClientLink(agent.user, id);
+    const [galle] = await getDb().insert(md.destination).values({ name: "Galle" }).returning();
+    const own = await md.addImage(admin.id, "destination", w.kandy.id, await jpeg(), "");
+    const stranger = await md.addImage(admin.id, "destination", galle!.id, await jpeg(), ""); // not on this trip
+
+    const shown = await clientPicture(link.token, "1.2.3.4", own.id, "full");
+    expect(shown?.contentType).toBe("image/jpeg");
+    expect((await sharp(shown!.bytes).metadata()).format).toBe("jpeg");
+    expect((await sharp((await clientPicture(link.token, "1.2.3.4", own.id, "thumb"))!.bytes).metadata()).width).toBe(360);
+    expect(await clientPicture(link.token, "1.2.3.4", stranger.id, "full")).toBeNull();
+    expect(await clientPicture("not-a-token", "1.2.3.4", own.id, "full")).toBeNull();
+    await revokeClientLink(agent.user, id, link.id);
+    expect(await clientPicture(link.token, "1.2.3.4", own.id, "full")).toBeNull();
   });
 });

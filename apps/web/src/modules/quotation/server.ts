@@ -19,11 +19,9 @@ export {
   addCityTour,
   setCityTourStops,
   setCityTourTexts,
-  addTransportCost,
   chooseStay,
   removeActivity,
   removeStay,
-  removeTransportCost,
   saveDayNote,
   saveDestinations,
   saveMeals,
@@ -33,8 +31,9 @@ export {
   saveTrip,
   setTukTuk,
 } from "./operations";
-export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportCostInput, TransportInput, TripInput } from "./operations";
-export { addGuideAccommodation, addMiscCost, removeMiscCost, setManagerExtraKm } from "./misc";
+export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportInput, TripInput } from "./operations";
+export { addGuideAccommodation, addMiscCost, addTransportCost, removeMiscCost, removeTransportCost, setDayExtraKm, setManagerExtraKm } from "./misc";
+export type { TransportCostInput } from "./misc";
 export { activityChoices, otherHotelOptions, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, CityTourChoice, CityTourStopChoice, DayChoices, StayOptions } from "./options";
 export { buildCostingWorkbook } from "./export-sheet";
@@ -47,6 +46,8 @@ export { applyPackage, deletePackage, listPackages, savePackage, shiftPlan, temp
 export type { PackageView } from "./packages";
 export { getItineraryForClient, isShareable } from "./client-view";
 export type { ClientItinerary } from "./client-view";
+export { pictureSubjects } from "./picture-subjects";
+export type { PictureSubjects } from "./picture-subjects";
 export { LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
 export type { MovedQuotation } from "./lifecycle";
 export { evaluateReview, getTeamPolicy, listTeamPolicies, setTeamPolicy } from "./policy";

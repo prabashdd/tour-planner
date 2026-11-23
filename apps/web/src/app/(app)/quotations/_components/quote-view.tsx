@@ -99,7 +99,9 @@ function Total({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** `details`: show each city tour's mini itinerary (ADR 0016) in place of its list of stops. Only for a confirmed quotation. */
-export function ItineraryView({ days, details = false, written, photoLinks }: { days: ItineraryDay[]; details?: boolean; /** The Agent's page only (ADR 0023): which destination (by name) and which planned activity (by id) can show Google photos, by their ids in master data. */ photoLinks?: { destinations: Record<string, number>; activities: Record<string, number> }; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
+export function ItineraryView({ days, details = false, written, photoLinks, pictures }: { days: ItineraryDay[]; details?: boolean; /** The Agent's page only (ADR 0023): which destination (by name) and which planned activity (by id) can show Google photos, by their ids in master data. */ photoLinks?: { destinations: Record<string, number>; activities: Record<string, number> };
+  /** Pictures Head Office uploaded for a day's place and attractions, by day number (ADR 0025), for the client's page: each with the address to load it from. */
+  pictures?: Record<number, { src: string; label: string }[]>; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
   if (!days.length) return <p className="text-sm text-muted">The itinerary appears once the dates and destinations are set.</p>;
   return (
     <ol className="flex flex-col gap-4">
@@ -115,6 +117,17 @@ export function ItineraryView({ days, details = false, written, photoLinks }: { 
             </span>
           </div>
           {written?.days.find((x) => x.dayNumber === d.dayNumber)?.summary ? <p className="mt-2 text-sm leading-6 text-ink-2">{written.days.find((x) => x.dayNumber === d.dayNumber)!.summary}</p> : null}
+          {pictures?.[d.dayNumber]?.length ? (
+            <div className="mt-3 flex gap-3 overflow-x-auto print:hidden">
+              {pictures[d.dayNumber]!.map((p) => (
+                <figure key={p.src} className="w-56 shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- served by our own route from file storage, already resized */}
+                  <img src={p.src} alt={p.label} loading="lazy" width={224} height={150} className="h-36 w-56 rounded-md border border-line object-cover" />
+                  <figcaption className="mt-1 truncate text-xs text-muted">{p.label}</figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : null}
           <ul className="mt-3 flex flex-col gap-1.5 text-sm">
             {d.timeline.map((t, i) => (
               <li key={i} className="flex gap-3">

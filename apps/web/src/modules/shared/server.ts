@@ -10,5 +10,6 @@ export type { AppEnv, Env } from "./env";
 export { publishEvent } from "./events";
 export type { DomainEventInput } from "./events";
 export { queueEmail } from "./mail";
+export { deleteFiles, fileKey, getFile, putFile, storageReady } from "./storage";
 export type { OutgoingEmail } from "./mail";
 export { auditLog, domainEvent, emailOutbox, sharedSchema } from "./schema";

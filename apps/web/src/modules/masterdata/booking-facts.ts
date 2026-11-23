@@ -85,6 +85,13 @@ export async function hotelWebsiteLink(propertyId: number, db: DbOrTx = getDb())
   return websiteLink(row?.website);
 }
 
+/** The names of destinations, to match a day's place to its destination (the pictures of the Itinerary). */
+export async function destinationNames(ids: readonly number[], db: DbOrTx = getDb()): Promise<{ id: number; name: string }[]> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return [];
+  return db.select({ id: t.destination.id, name: t.destination.name }).from(t.destination).where(inArray(t.destination.id, wanted));
+}
+
 export type PlaceName = { id: number; name: string; destination: string };
 
 /** An attraction's name and where it is, for the "photos and map" link in the Itinerary. */

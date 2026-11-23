@@ -48,6 +48,9 @@ export type ActivityInfo = {
   mapsLink: string;
 };
 
+/** The pictures Head Office uploaded for the trip (ADR 0025), as JPEG bytes: by day number, and the vehicle's. They go on the Itinerary only. */
+export type DocumentPictures = { days: Record<number, { data: Buffer; label: string }[]>; vehicle: { data: Buffer; label: string } | null };
+
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
 
 export type DocumentContext = {
@@ -67,6 +70,8 @@ export type DocumentContext = {
   stays: StayInfo[];
   places: PlaceLink[];
   activities: ActivityInfo[];
+  /** Uploaded pictures of the trip's places and vehicle (ADR 0025). */
+  pictures: DocumentPictures;
   transport: { vehicleType: string | null; seats: number | null; registration: string | null; driverName: string | null; driverPhone: string | null; guide: string | null; totalKm: number } | null;
   confirmedOn: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
@@ -86,6 +91,7 @@ export type RawInputs = {
   driver: { name: string; phone: string | null } | null;
   hotels: ReadonlyMap<number, { address: string | null; phone: string | null; website: string | null; checkInTime: string | null; checkOutTime: string | null }>;
   attractions: ReadonlyMap<number, { name: string; destination: string }>;
+  pictures?: DocumentPictures;
   confirmedOn: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
   written: WrittenItinerary | null;
@@ -182,6 +188,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
     stays,
     places,
     activities,
+    pictures: raw.pictures ?? { days: {}, vehicle: null },
     transport: hasTransport
       ? {
           vehicleType: raw.vehicle?.typeName ?? priced.summary.vehicle,

@@ -1,6 +1,6 @@
 # ADR 0023: Google photos for destinations, and on the Agent's itinerary
 
-Status: accepted and built (2026-11-23). The product owner asked to use the Google images feature for destinations, attractions and itineraries, after hotel photos were removed (ADR 0022).
+Status: accepted and built (2026-11-23). Extended by ADR 0024 (uploaded pictures as the fallback, and vehicles). The product owner asked to use the Google images feature for destinations, attractions and itineraries, after hotel photos were removed (ADR 0022).
 
 ## Decision
 

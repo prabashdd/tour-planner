@@ -59,7 +59,7 @@ export type QuotationView = {
   /** Extra distance the Manager added, and the note with it. */
   extraKm: { km: number; note: string | null };
   events: QuotationEvent[];
-  can: { sheet: boolean; seeSheet: boolean; edit: boolean; submit: boolean; setExtraKm: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
+  can: { sheet: boolean; seeSheet: boolean; edit: boolean; submit: boolean; setExtraKm: boolean; /** Driver costs, trip expenses and the extra touring distance on a day: the reviewer, or a Manager or Head Office on their own Draft; never the Agent (ADR 0026). */ transportExtras: boolean; finalize: boolean; review: boolean; addMisc: boolean; cancel: boolean; withdraw: boolean; duplicate: boolean };
   createdAt: Date;
   updatedAt: Date;
   finalizedAt: Date | null;
@@ -265,6 +265,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
       review: canReview(actor, row),
       addMisc: canAddMisc(actor, row) && row.pricingBasis !== "SHEET",
       setExtraKm: canAddMisc(actor, row), // on a sheet-priced quotation the sheet counts it in its kilometres
+      transportExtras: canAddMisc(actor, row),
       cancel: canCancel(actor, row),
       withdraw: owner && row.status === "SUBMITTED",
       duplicate: owner && hasPermission(actor, PERMISSIONS.QUOTATION_CREATE),

@@ -1,13 +1,14 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { attractionPlaces, driversForBooking, fleetForBooking, hotelContacts } from "@/modules/masterdata/server";
+import { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
 import type { PricedQuotation, Plan } from "@/modules/quotation";
-import { getQuotation } from "@/modules/quotation/server";
+import { getQuotation, pictureSubjects } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
-import { buildContext, documentSpecs, type DocumentContext, type DocumentKind, type DocumentSpec } from "./doc-context";
+import { buildContext, documentSpecs, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
+import { tripPictures } from "./pictures";
 import { document, reservation, reservationGuest } from "./schema";
 import { issuedWritten } from "./written-store";
 
@@ -15,6 +16,26 @@ import { issuedWritten } from "./written-store";
 export type DocumentSource = { reference: string; plan: Plan; priced: PricedQuotation; startDate: string; endDate: string };
 
 const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** The uploaded pictures of the trip's places and vehicle, as bytes. A picture that cannot be read leaves a gap, never a failed document. */
+async function documentPictures(db: DbOrTx, source: DocumentSource, vehicleId: number | null): Promise<DocumentPictures> {
+  try {
+    const subjects = pictureSubjects(source.plan, await destinationNames(source.plan.destinations.map((d) => d.destinationId), db), source.priced.summary.vehicle);
+    const found = await tripPictures(source.priced.itinerary, subjects, vehicleId, db);
+    const bytes = async (imageId: number, label: string) => {
+      const data = await imageBytes(imageId, "full", db).catch(() => null);
+      return data ? { data, label } : null;
+    };
+    const days: DocumentPictures["days"] = {};
+    for (const [day, list] of Object.entries(found.days)) {
+      const loaded = (await Promise.all(list.map((p) => bytes(p.imageId, p.label)))).filter((p): p is { data: Buffer; label: string } => p !== null);
+      if (loaded.length) days[Number(day)] = loaded;
+    }
+    return { days, vehicle: found.vehicle ? await bytes(found.vehicle.imageId, found.vehicle.label) : null };
+  } catch {
+    return { days: {}, vehicle: null };
+  }
+}
 
 /** Gather everything the documents say, as of now. Pure data in, so the result can be shown or tested without making a PDF. */
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
@@ -49,6 +70,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     driver: driver ? { name: driver.name, phone: driver.phone } : null,
     hotels,
     attractions,
+    pictures: await documentPictures(db, source, res.vehicleId ?? null),
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
     written,
   });

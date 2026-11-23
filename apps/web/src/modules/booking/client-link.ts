@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { consumeRateLimit } from "@/modules/identity/server";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { imageBytes } from "@/modules/masterdata/server";
 import { getItineraryForClient, type ClientItinerary } from "@/modules/quotation/server";
+import { pictureIds, tripPictures, type TripPictures } from "./pictures";
 import type { WrittenItinerary } from "./itinerary-prompt";
 import { issuedWrittenForQuotation } from "./written-store";
 import { getQuotation } from "@/modules/quotation/server";
@@ -57,7 +59,7 @@ export async function revokeClientLink(actor: SessionUser, quotationId: number, 
   await audit(getDb(), { actor: actor.id, action: "client_link.revoked", subjectType: "quotation", subjectId: String(quotationId), detail: { linkId } });
 }
 
-export type SharedView = { ok: true; itinerary: ClientItinerary; /** The written itinerary issued for this booking (ADR 0017), shown only once the booking is confirmed. */ written: WrittenItinerary | null } | { ok: false; reason: "invalid" | "limited" };
+export type SharedView = { ok: true; itinerary: ClientItinerary; /** The written itinerary issued for this booking (ADR 0017), shown only once the booking is confirmed. */ written: WrittenItinerary | null; /** The pictures Head Office uploaded for the trip's places and vehicle (ADR 0025), shown with the days. */ pictures: TripPictures } | { ok: false; reason: "invalid" | "limited" };
 
 /**
  * What the client sees at their link. `who` is the caller's address, for a limit on guesses (60 a minute): a token is 192 random bits, so guessing one is
@@ -74,6 +76,23 @@ export async function viewSharedItinerary(token: string, who: string): Promise<S
   if (!itinerary) return { ok: false, reason: "invalid" };
   await db.update(clientLink).set({ views: sql`${clientLink.views} + 1`, lastViewedAt: new Date() }).where(eq(clientLink.id, link.id));
   const confirmed = !["FINALIZED", "CONVERTED"].includes(itinerary.status);
-  const written = confirmed ? await issuedWrittenForQuotation(link.quotationId, db) : null;
-  return { ok: true, itinerary, written };
+  const [written, pictures] = await Promise.all([confirmed ? issuedWrittenForQuotation(link.quotationId, db) : null, tripPictures(itinerary.days, itinerary.pictureSubjects, null, db).catch((): TripPictures => ({ days: {}, vehicle: null }))]);
+  return { ok: true, itinerary, written, pictures };
+}
+
+/**
+ * One uploaded picture of the trip, for the client link. Only a picture that this trip shows can be asked for (so a link cannot be used to read any other
+ * picture), and a switched-off link answers like an unknown one. `size` thumb is the small copy.
+ */
+export async function clientPicture(token: string, who: string, imageId: number, size: "thumb" | "full"): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  if (!(await consumeRateLimit(`client-picture:${who}`, 240, 60))) return null;
+  if (!TOKEN.test(token) || !Number.isInteger(imageId) || imageId < 1) return null;
+  const db = getDb();
+  const [link] = await db.select().from(clientLink).where(and(eq(clientLink.token, token), isNull(clientLink.revokedAt))).limit(1);
+  if (!link) return null;
+  const itinerary = await getItineraryForClient(link.quotationId);
+  if (!itinerary) return null;
+  if (!pictureIds(await tripPictures(itinerary.days, itinerary.pictureSubjects, null, db)).has(imageId)) return null;
+  const bytes = await imageBytes(imageId, size, db);
+  return bytes ? { bytes: new Uint8Array(bytes), contentType: "image/jpeg" } : null;
 }

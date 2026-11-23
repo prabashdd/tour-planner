@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { canSeePlacePhotos } from "@/components/place-photos-button";
+import { photoButtonIds } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
@@ -21,6 +21,7 @@ import { DocumentsCard } from "../_components/documents-card";
 import { SavePackageCard } from "../_components/save-package-card";
 import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/quote-view";
 import { IssueList, Stepper } from "../_components/wizard-chrome";
+import { TransportExtras } from "../_components/transport-extras";
 import { ViewSwitch } from "../_components/view-switch";
 import { AgentActions, PricingPanel, ReviewPanel } from "../_components/workflow-panel";
 
@@ -36,6 +37,9 @@ const EVENT_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
   COPIED: "Started as a copy",
   EXTRA_KM: "Extra distance set by the Manager",
+  DAY_EXTRA_KM: "Extra touring distance on a day set by the Manager",
+  TRANSPORT_COST_ADDED: "Driver cost or trip expense added by the Manager",
+  TRANSPORT_COST_REMOVED: "Driver cost or trip expense removed by the Manager",
   MISC_ADDED: "Cost added by the Manager",
   MISC_REMOVED: "Cost removed by the Manager",
   SHEET_ON: "Priced on the Manager's costing sheet",
@@ -53,13 +57,16 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const { actor, quotation: q } = await loadQuotation(id);
   const { plan, priced } = q;
   const nationality = plan.nationality ? await getNationality(plan.nationality) : null;
-  // Photos of each day's destination and of the planned attractions, for the people who may see them (ADR 0023)
-  const photoLinks = (await canSeePlacePhotos())
-    ? {
-        destinations: Object.fromEntries((await listDestinations()).filter((d) => plan.destinations.some((x) => x.destinationId === d.id)).map((d) => [d.name, d.id])),
-        activities: Object.fromEntries(plan.activities.flatMap((a) => (a.attractionId ? [[a.id, a.attractionId] as const] : []))),
-      }
-    : undefined;
+  // Photos of each day's destination and of the planned attractions, for the people who may see them (ADR 0023, 0024)
+  const attractionIds = plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : []));
+  const [destinationsWithPhotos, attractionsWithPhotos] = await Promise.all([photoButtonIds("destination", plan.destinations.map((d) => d.destinationId)), photoButtonIds("attraction", attractionIds)]);
+  const photoLinks =
+    destinationsWithPhotos.size || attractionsWithPhotos.size
+      ? {
+          destinations: Object.fromEntries((await listDestinations()).filter((d) => destinationsWithPhotos.has(d.id)).map((d) => [d.name, d.id])),
+          activities: Object.fromEntries(plan.activities.flatMap((a) => (a.attractionId && attractionsWithPhotos.has(a.attractionId) ? [[a.id, a.attractionId] as const] : []))),
+        }
+      : undefined;
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
@@ -197,6 +204,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
             <StayNotes priced={priced} websites />
           </section>
         ) : null}
+
+        {!q.can.transportExtras ? <TransportExtras quotation={q} /> : null}
 
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-extrabold">Itinerary</h2>

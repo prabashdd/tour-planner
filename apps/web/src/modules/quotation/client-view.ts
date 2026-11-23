@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
+import { destinationNames } from "@/modules/masterdata/server";
 import { getDb } from "@/modules/shared/server";
 import type { ItineraryDay } from "./engine/itinerary";
 import type { PricedQuotation } from "./engine/types";
+import { pictureSubjects, type PictureSubjects } from "./picture-subjects";
 import { planSchema } from "./plan";
 import { quotation } from "./schema";
 
@@ -15,7 +17,9 @@ export type ClientItinerary = {
   nights: number | null;
   guests: string;
   days: ItineraryDay[];
-  hotels: { /** The hotel in master data, for its photos; absent on older snapshots. */ propertyId: number | null; destination: string; property: string; roomType: string; checkIn: string; checkOut: string; nights: number }[];
+  hotels: { destination: string; property: string; roomType: string; checkIn: string; checkOut: string; nights: number }[];
+  /** What the trip has pictures for (ADR 0025); the booking module looks them up. */
+  pictureSubjects: PictureSubjects;
 };
 
 /** Quotations that have been Finalized and not cancelled: a Draft is still being changed and a cancelled one is no longer on offer. */
@@ -48,11 +52,12 @@ export async function getItineraryForClient(quotationId: number): Promise<Client
     days: priced.itinerary.map((d) => ({
       ...d,
       // what only the planner needs: timing warnings and the "may not fit" flags
-      timeline: d.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details && CONFIRMED.has(row.status) ? { title: t.title, details: t.details } : {}) })),
+      timeline: d.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.activity ? { activity: t.activity } : {}), ...(t.details && CONFIRMED.has(row.status) ? { title: t.title, details: t.details } : {}) })),
       notFitting: [],
       warnings: [],
       fits: true,
     })),
-    hotels: priced.stays.map((s) => ({ propertyId: plan.stays.find((x) => x.position === s.position)?.propertyId ?? null, destination: s.destination, property: s.property, roomType: s.roomType, checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights })),
+    pictureSubjects: pictureSubjects(plan, await destinationNames(plan.destinations.map((d) => d.destinationId)), priced.summary.vehicle),
+    hotels: priced.stays.map((s) => ({ destination: s.destination, property: s.property, roomType: s.roomType, checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights })),
   };
 }

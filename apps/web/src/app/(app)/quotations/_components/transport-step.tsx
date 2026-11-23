@@ -1,12 +1,13 @@
 import { ActionForm } from "@/components/action-form";
 import { Alert, Card } from "@/components/ui/layout";
-import { SubmitButton } from "@/components/ui/submit-button";
-import { formatUsd } from "@/modules/shared";
-import { CHAUFFEUR_GUIDE_LIMIT, GUIDE_TYPE_LABEL, TRANSPORT_COST_LABEL, TRANSPORT_COST_KINDS, tripDates, type GuideType } from "@/modules/quotation";
+import { CHAUFFEUR_GUIDE_LIMIT, GUIDE_TYPE_LABEL, type GuideType } from "@/modules/quotation";
 import type { QuotationView, transportFacts } from "@/modules/quotation/server";
-import { addTransportCostAction, removeTransportCostAction, saveTransportAction } from "../actions";
+import { saveTransportAction } from "../actions";
 import { LiveDistanceButton } from "@/components/live-distance-button";
+import { PlacePhotos } from "@/components/place-photos";
+import { photoButtonIds } from "@/components/place-photos-button";
 import { StepButtons } from "./step-buttons";
+import { TransportExtras } from "./transport-extras";
 import { ExtraKmForm } from "./workflow-panel";
 import { weekdayDate } from "./quote-view";
 
@@ -18,12 +19,28 @@ const GUIDE_HELP: Record<GuideType, string> = {
   NATIONAL: "A licensed guide for a group of any size, at any place. Optional for a Car or Van; compulsory from a Mini Coach up.",
 };
 
-/** Step 5: vehicle, guide and the trip's driver costs (FR-5, FR-6). */
-export function TransportStep({ quotation, facts, extraKm }: { quotation: QuotationView; facts: Facts; extraKm: number }) {
+/** Pictures of the vehicle types that have some uploaded (ADR 0024), for the Agent to show the client; nothing when there are none. */
+async function VehiclePhotos({ types }: { types: { id: number; name: string }[] }) {
+  const ids = await photoButtonIds("vehicle_type", types.map((t) => t.id));
+  const shown = types.filter((t) => ids.has(t.id));
+  if (!shown.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <span className="font-semibold text-ink-2">Pictures of</span>
+      {shown.map((t) => (
+        <span key={t.id} className="inline-flex items-center gap-2">
+          {t.name}
+          <PlacePhotos kind="vehicle_type" id={t.id} name={t.name} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Step 5: vehicle and guide (FR-5, FR-6); a Manager or Head Office planning their own trip also sets the driver costs and extra distance here (ADR 0026). */
+export function TransportStep({ quotation, facts }: { quotation: QuotationView; facts: Facts }) {
   const { plan, priced } = quotation;
   const r = facts.resolution;
-  const dates = tripDates(plan).slice(0, -1);
-  const costs = plan.transport.costs;
   return (
     <>
       <Alert tone="info">
@@ -47,6 +64,7 @@ export function TransportStep({ quotation, facts, extraKm }: { quotation: Quotat
             </select>
             <span className="text-xs font-normal text-muted">A vehicle too small for the guests and the guide is refused.</span>
           </label>
+          <VehiclePhotos types={facts.vehicles.map((v) => ({ id: v.vehicleTypeId, name: v.name }))} />
 
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-1 text-sm font-semibold text-ink-2">Guide</legend>
@@ -110,20 +128,6 @@ export function TransportStep({ quotation, facts, extraKm }: { quotation: Quotat
                 </table>
               </div>
             )}
-            {dates.length ? (
-              <details>
-                <summary className="cursor-pointer text-sm font-semibold text-ink-2">Extra touring distance on a day (optional)</summary>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                  {dates.map((d) => (
-                    <label key={d} className="flex flex-col gap-1 text-xs font-semibold text-muted">
-                      {weekdayDate(d)}
-                      <input name={`xkm.${d}`} inputMode="decimal" defaultValue={plan.transport.extraKm.find((e) => e.date === d)?.km ?? ""} placeholder="0 km" className="h-10 rounded-md border border-line-input bg-surface px-3 text-sm font-normal text-ink focus:border-brand focus:outline-none" />
-                    </label>
-                  ))}
-                </div>
-                <p className="mt-2 text-xs text-muted">Distance beyond the drives above, for example local sightseeing. The {extraKm} km for meals outside the hotel is added from the Meals step.</p>
-              </details>
-            ) : null}
           </fieldset>
           <StepButtons back={`/quotations/${quotation.id}/plan/${plan.tripType === "TRANSPORT_ONLY" ? "destinations" : "meals"}`} />
         </ActionForm>
@@ -140,50 +144,7 @@ export function TransportStep({ quotation, facts, extraKm }: { quotation: Quotat
         </Card>
       ) : null}
 
-      <Card title="Driver costs and trip expenses" description="Driver allowance, a helper, the guide's own fee, parking and tolls you know of (FR-5.4). The Manager adds other costs during review.">
-        {costs.length ? (
-          <ul className="mb-4 flex flex-col divide-y divide-divider rounded-lg border border-line">
-            {costs.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
-                <span>
-                  <strong>{TRANSPORT_COST_LABEL[c.kind]}</strong>
-                  {c.label ? `: ${c.label}` : ""}
-                </span>
-                <span className="flex items-center gap-3">
-                  <span className="font-semibold tabular-nums">{formatUsd(c.amountCents)}</span>
-                  <ActionForm action={removeTransportCostAction} className="inline">
-                    <input type="hidden" name="quotationId" value={quotation.id} />
-                    <input type="hidden" name="costId" value={c.id} />
-                    <SubmitButton variant="ghost">Remove</SubmitButton>
-                  </ActionForm>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <ActionForm action={addTransportCostAction} className="grid items-end gap-3 sm:grid-cols-[12rem_minmax(0,1fr)_9rem_auto]">
-          <input type="hidden" name="quotationId" value={quotation.id} />
-          <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-            Kind
-            <select name="kind" className="h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
-              {TRANSPORT_COST_KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {TRANSPORT_COST_LABEL[k]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-            Note
-            <input name="label" maxLength={80} placeholder="Optional" className="h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal" />
-          </label>
-          <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-            Amount (USD)
-            <input name="amount" inputMode="decimal" placeholder="0.00" className="h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal" />
-          </label>
-          <SubmitButton variant="secondary">Add</SubmitButton>
-        </ActionForm>
-      </Card>
+      <TransportExtras quotation={quotation} />
     </>
   );
 }

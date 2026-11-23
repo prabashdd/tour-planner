@@ -666,3 +666,30 @@ export const rateSyncRun = masterdataSchema.table(
   },
   (t) => [index("rate_sync_run_started_idx").on(t.startedAt)],
 );
+
+/** What a picture can belong to (ADR 0024). */
+export const IMAGE_SUBJECTS = ["destination", "attraction", "vehicle_type", "vehicle"] as const;
+export type ImageSubject = (typeof IMAGE_SUBJECTS)[number];
+
+/**
+ * Pictures Head Office uploads for a destination, an attraction, a vehicle type or a vehicle, shown to Agents when Google's photos are off or have nothing
+ * (ADR 0024), and to the client on the link and the PDFs. The picture itself is a resized JPEG in file storage (`file_key`) with a small copy for the screen
+ * (`thumb_key`): the database keeps no picture bytes (ADR 0025). `subject_id` points at the subject's table by `subject`, so there is no foreign key.
+ */
+export const image = masterdataSchema.table(
+  "image",
+  {
+    id: serial("id").primaryKey(),
+    subject: text("subject").notNull(),
+    subjectId: integer("subject_id").notNull(),
+    sort: integer("sort").notNull().default(0),
+    caption: text("caption").notNull().default(""),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    fileKey: text("file_key").notNull(),
+    thumbKey: text("thumb_key").notNull(),
+    createdAt: createdAt(),
+    createdBy: text("created_by"),
+  },
+  (t) => [index("image_subject_idx").on(t.subject, t.subjectId), check("image_subject", sql`${t.subject} in ('destination', 'attraction', 'vehicle_type', 'vehicle')`)],
+);

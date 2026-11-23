@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { getDriver, getVehicle, listFleet, type ExpiryState } from "@/modules/masterdata/server";
+import { ImagesCard } from "../images-card";
 import { numParam, one, SubNav } from "../ui";
 import { saveDriverAction, saveVehicleAction, saveVehicleTypeAction } from "./actions";
 
@@ -65,6 +66,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
             />
           </Card>
         ) : null}
+        {canWrite && type ? <ImagesCard subject="vehicle_type" subjectId={type.id} name={type.name} canWrite={canWrite} /> : null}
 
         <Card
           title="Vehicle types"
@@ -135,6 +137,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
             />
           </Card>
         ) : null}
+        {canWrite && vehicle ? <ImagesCard subject="vehicle" subjectId={vehicle.id} name={vehicle.registrationNo} canWrite={canWrite} /> : null}
 
         <Card title={`Vehicles (${vehicles.length})`} description={alerts ? `${alerts} active vehicle${alerts === 1 ? " has" : "s have"} a document that is expired or due soon.` : "No document is expired or due soon."}>
           {canWrite ? (

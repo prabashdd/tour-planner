@@ -21,7 +21,7 @@ export function DestinationsForm({
   tripNights,
   needsPoints,
   tripType,
-  photos = false,
+  photoIds = [],
 }: {
   action: (previous: FormState, formData: FormData) => Promise<FormState>;
   quotationId: number;
@@ -32,8 +32,8 @@ export function DestinationsForm({
   tripNights: number | null;
   needsPoints: boolean;
   tripType: string;
-  /** Show the Photos button beside a chosen destination (Agents, when Google photos are set up; ADR 0023). */
-  photos?: boolean;
+  /** The destinations that show a Photos button (Agents, where Google has photos or Head Office uploaded some; ADR 0023, 0024). */
+  photoIds?: number[];
 }) {
   const [state, formAction] = useActionState(action, EMPTY_FORM);
   const errors = state.fieldErrors ?? {};
@@ -87,7 +87,7 @@ export function DestinationsForm({
                   <option value="">Choose…</option>
                   {options}
                 </SelectField>
-                {photos && row.destinationId ? (
+                {row.destinationId && photoIds.includes(Number(row.destinationId)) ? (
                   <div>
                     <PlacePhotos
                       key={row.destinationId}

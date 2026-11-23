@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { getAttraction, listAttractionsAdmin, listDestinations } from "@/modules/masterdata/server";
+import { ImagesCard } from "../images-card";
 import { numParam, one, SubNav } from "../ui";
 import { saveAttractionAction } from "./actions";
 
@@ -81,6 +82,11 @@ export default async function AttractionsPage({ searchParams }: PageProps<"/admi
               ]}
             />
           </Card>
+          {editing ? (
+            <div className="mt-6">
+              <ImagesCard subject="attraction" subjectId={editing.id} name={editing.name} canWrite={canWrite} />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

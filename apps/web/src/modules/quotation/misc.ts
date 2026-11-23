@@ -9,7 +9,7 @@ import { DomainError, parseUsd } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
 import { loadFacts } from "./facts";
-import { planSchema, tripDates } from "./plan";
+import { planSchema, TRANSPORT_COST_KINDS, tripDates, type Plan } from "./plan";
 import { columnsFor, loadAdditions, priceAndCorrect, recordEvent } from "./service";
 import { pricingSheet } from "./sheet-pricing";
 import { quotation, quotationMiscCost } from "./schema";
@@ -30,6 +30,15 @@ async function reprice(tx: Tx, row: Row) {
   await tx
     .update(quotation)
     .set({ priced, totalCents: priced.totalCents, ...(row.pricingBasis === "SHEET" ? columnsFor(plan, priced) : {}), updatedAt: new Date(), version: row.version + 1 })
+    .where(eq(quotation.id, row.id));
+}
+
+/** Like `reprice`, for a change to the plan itself (the reviewer's driver costs and extra touring distance): the plan is saved as well as the price. */
+async function repricePlan(tx: Tx, row: Row, plan: Plan) {
+  const { plan: corrected, priced } = await priceAndCorrect(tx, plan, await loadAdditions(tx, row.id), pricingSheet(row));
+  await tx
+    .update(quotation)
+    .set({ plan: corrected, priced, ...columnsFor(corrected, priced), updatedAt: new Date(), version: row.version + 1 })
     .where(eq(quotation.id, row.id));
 }
 
@@ -170,3 +179,56 @@ export async function removeMiscCost(actor: SessionUser, quotationId: number, co
   });
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Driver costs, trip expenses and the extra touring distance on a day: entered by the reviewer, not the Agent (ADR 0026)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type TransportCostInput = { kind: (typeof TRANSPORT_COST_KINDS)[number]; label: string; amountCents: number };
+
+let counter = 0;
+const newCostId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Driver allowance, a helper, the guide's own fee, parking, tolls (FR-5.4): added by the reviewer (or a Manager or Head Office planning their own trip). */
+export async function addTransportCost(actor: SessionUser, quotationId: number, input: TransportCostInput): Promise<void> {
+  if (!TRANSPORT_COST_KINDS.includes(input.kind)) throw new DomainError("invalid", "Choose the kind of expense.", { kind: "Choose one" });
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new DomainError("invalid", "Enter an amount above zero.", { amount: "Above zero" });
+  if (input.amountCents > 100_000_000) throw new DomainError("invalid", "That amount is too large.", { amount: "Too large" });
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport (FR-5.1).");
+    const label = input.label.trim().slice(0, 80);
+    const next: Plan = { ...plan, transport: { ...plan.transport, costs: [...plan.transport.costs, { id: newCostId(), kind: input.kind, label, amountCents: input.amountCents }] } };
+    await recordEvent(tx, quotationId, actor.id, "TRANSPORT_COST_ADDED", label || input.kind, { kind: input.kind, amountCents: input.amountCents });
+    await audit(tx, { actor: actor.id, action: "quotation.transport_cost_added", subjectType: "quotation", subjectId: String(quotationId), detail: { kind: input.kind, label, amountCents: input.amountCents } });
+    await repricePlan(tx, row, next);
+  });
+}
+
+export async function removeTransportCost(actor: SessionUser, quotationId: number, costId: string): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    const gone = plan.transport.costs.find((c) => c.id === costId);
+    if (!gone) throw notFound();
+    const next: Plan = { ...plan, transport: { ...plan.transport, costs: plan.transport.costs.filter((c) => c.id !== costId) } };
+    await recordEvent(tx, quotationId, actor.id, "TRANSPORT_COST_REMOVED", gone.label || gone.kind);
+    await audit(tx, { actor: actor.id, action: "quotation.transport_cost_removed", subjectType: "quotation", subjectId: String(quotationId), detail: { kind: gone.kind, amountCents: gone.amountCents } });
+    await repricePlan(tx, row, next);
+  });
+}
+
+/** The extra touring distance on each day of the trip, beyond the drives between destinations (for example local sightseeing). A day with 0 or no figure has none. */
+export async function setDayExtraKm(actor: SessionUser, quotationId: number, entries: { date: string; km: number }[]): Promise<void> {
+  for (const e of entries) if (!Number.isFinite(e.km) || e.km < 0 || e.km > 2000) throw new DomainError("invalid", "Enter a distance between 0 and 2,000 km for a day.");
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport (FR-5.1).");
+    const days = new Set(tripDates(plan));
+    const extraKm = entries.filter((e) => e.km > 0 && days.has(e.date)).map((e) => ({ date: e.date, km: Math.round(e.km * 10) / 10 }));
+    await recordEvent(tx, quotationId, actor.id, "DAY_EXTRA_KM", extraKm.length ? `${extraKm.reduce((s, e) => s + e.km, 0)} km over ${extraKm.length} day${extraKm.length === 1 ? "" : "s"}` : "Removed", { extraKm });
+    await audit(tx, { actor: actor.id, action: "quotation.day_extra_km_set", subjectType: "quotation", subjectId: String(quotationId), detail: { extraKm } });
+    await repricePlan(tx, row, { ...plan, transport: { ...plan.transport, extraKm } });
+  });
+}

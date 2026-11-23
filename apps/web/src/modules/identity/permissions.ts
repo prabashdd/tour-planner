@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   QUOTATION_VIEW_TEAM: "quotation_view_team_access",
   QUOTATION_VIEW_ALL: "quotation_view_all_access",
   QUOTATION_REVIEW: "quotation_review_access",
+  /** Miscellaneous costs, the extra distance, and the transport extras (driver costs, trip expenses, extra touring distance on a day): Managers and Head Office, never Agents (ADR 0026). */
   QUOTATION_MISC_COSTS: "quotation_misc_costs_access",
   /** The costing sheet view of a quotation (Managers and Head Office): create and review in the sheet's layout. */
   QUOTATION_COSTING_SHEET: "quotation_costing_sheet_access",

@@ -4,6 +4,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { formatUsd } from "@/modules/shared";
 import type { PromotionRef } from "@/modules/masterdata/server";
 import type { QuotationView } from "@/modules/quotation/server";
+import { TransportExtras } from "./transport-extras";
 import {
   addGuideAccommodationAction,
   addMiscCostAction,
@@ -159,6 +160,7 @@ export function ReviewPanel({
   const national = quotation.priced.summary.guideType === "National Guide";
   return (
     <div className="flex flex-col gap-6">
+      <TransportExtras quotation={quotation} />
       {quotation.can.addMisc ? (
         <Card title="Costs you add during review" description="Each is its own line on the quotation, separate from the Agent's own expenses. They are priced with the Agent's markup.">
           {manual.length ? (

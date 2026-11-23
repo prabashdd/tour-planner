@@ -1,4 +1,5 @@
 import { ActionForm } from "@/components/action-form";
+import { PlacePhotosButton } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card } from "@/components/ui/layout";
 import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
@@ -268,6 +269,11 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
               ]}
             />
           )}
+          {b.vehicle ? (
+            <div className="mt-3">
+              <PlacePhotosButton kind="vehicle" id={b.vehicle.id} name={b.vehicle.label} />
+            </div>
+          ) : null}
         </Card>
       ) : null}
 

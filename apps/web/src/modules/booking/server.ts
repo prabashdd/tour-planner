@@ -14,7 +14,7 @@ export {
   setSettled,
 } from "./service";
 export type { BookingState, BookingView, DriverOption, GuestDetails, VehicleOption } from "./service";
-export { createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./client-link";
+export { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./client-link";
 export type { ClientLinkView, SharedView } from "./client-link";
 export { getDocumentPdf, listDocuments, reissueDocuments } from "./documents";
 export type { DocumentGroup, DocumentItem } from "./documents";

@@ -85,7 +85,7 @@ export const quotationEvent = quotationSchema.table(
       .references(() => quotation.id, { onDelete: "cascade" }),
     at: stamp("at").notNull().defaultNow(),
     actorId: text("actor_id").notNull(),
-    /** CREATED, SUBMITTED, RETURNED, APPROVED, FINALIZED, CANCELLED, MISC_ADDED, MISC_REMOVED */
+    /** CREATED, SUBMITTED, RETURNED, APPROVED, FINALIZED, CANCELLED, MISC_ADDED, MISC_REMOVED, EXTRA_KM, DAY_EXTRA_KM, TRANSPORT_COST_ADDED, TRANSPORT_COST_REMOVED */
     kind: text("kind").notNull(),
     comment: text("comment"),
     detail: jsonb("detail"),

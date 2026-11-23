@@ -1,3 +1,4 @@
+import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { hashPassword } from "@/modules/identity/password";
 import { loadPermissions } from "@/modules/identity/sessions";
@@ -8,13 +9,14 @@ import { getDb } from "@/modules/shared/server";
 
 /** Empty every table the tests write to (role_permissions keeps its migration seed). */
 export async function resetDatabase(): Promise<void> {
+  if (process.env.UPLOADS_DIR) await rm(process.env.UPLOADS_DIR, { recursive: true, force: true }); // the uploaded pictures of the last test
   await getDb().execute(sql`
     truncate identity.users, identity.company, identity.sessions, identity.password_resets, identity.rate_limits,
              settings.setting, shared.audit_log, shared.email_outbox, shared.domain_event, notification.inbox, notification.log,
              masterdata.destination, masterdata.season, masterdata.nationality, masterdata.meal_plan, masterdata.dietary_category,
              masterdata.property_type, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
              masterdata.vehicle_type, masterdata.driver, masterdata.guide, masterdata.misc_cost_type, masterdata.rate,
-             masterdata.rate_sync_run, masterdata.site_tour_package, citytour.city_tour,
+             masterdata.rate_sync_run, masterdata.site_tour_package, masterdata.image, citytour.city_tour,
              quotation.quotation, quotation.team_policy, quotation.quotation_counter, quotation.package_template,
              booking.reservation, booking.invoice_counter, booking.client_link
     restart identity cascade

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { canSeePlacePhotos } from "@/components/place-photos-button";
+import { photoButtonIds } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import {
@@ -93,7 +93,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
               tripNights={tripNights(plan)}
               needsPoints={plan.tripType !== "ACCOMMODATION_ONLY"}
               tripType={plan.tripType}
-              photos={await canSeePlacePhotos()}
+              photoIds={[...(await photoButtonIds("destination", destinations.map((d) => d.id)))]}
             />
           </Card>
         );
@@ -176,7 +176,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
       }
       case 5: {
         const facts = await transportFacts(actor, id);
-        return <TransportStep quotation={q} facts={facts} extraKm={facts.extraKmFor} />;
+        return <TransportStep quotation={q} facts={facts} />;
       }
       case 6: {
         const choices = await activityChoices(actor, id);

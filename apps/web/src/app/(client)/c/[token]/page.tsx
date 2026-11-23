@@ -21,6 +21,9 @@ export default async function ClientItineraryPage({ params }: PageProps<"/c/[tok
     );
   }
   const it = result.itinerary;
+  // the pictures Head Office uploaded for the trip, each loaded through this link's own route
+  const src = (imageId: number) => `/c/${token}/image/${imageId}`;
+  const dayPictures = Object.fromEntries(Object.entries(result.pictures.days).map(([day, list]) => [Number(day), list.map((p) => ({ src: src(p.imageId), label: p.label }))]));
   const [company, phone, email] = await Promise.all([getSetting("company.name"), getSetting("company.phone"), getSetting("company.email")]);
   return (
     <div className="flex flex-col gap-6">
@@ -56,8 +59,18 @@ export default async function ClientItineraryPage({ params }: PageProps<"/c/[tok
         <h2 id="days" className="text-lg font-extrabold">
           Day by day
         </h2>
-        <ItineraryView days={it.days} details written={result.written} />
+        <ItineraryView days={it.days} details written={result.written} pictures={dayPictures} />
       </section>
+
+      {result.pictures.vehicle ? (
+        <Card title="Your vehicle">
+          <figure className="w-72 max-w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element -- served by our own route from file storage, already resized */}
+            <img src={src(result.pictures.vehicle.imageId)} alt={result.pictures.vehicle.label} loading="lazy" width={288} height={192} className="h-48 w-72 max-w-full rounded-md border border-line object-cover" />
+            <figcaption className="mt-1 text-xs text-muted">{result.pictures.vehicle.label}</figcaption>
+          </figure>
+        </Card>
+      ) : null}
 
       {result.written?.closing ? <p className="text-base leading-7 text-ink-2">{result.written.closing}</p> : null}
 

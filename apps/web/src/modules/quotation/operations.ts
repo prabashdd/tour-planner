@@ -11,7 +11,7 @@ import type { SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import type { Tx } from "@/modules/shared/server";
 import { eligiblePromotions } from "./facts";
-import { GUIDE_TYPES, TRANSPORT_COST_KINDS, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentsOf, tripDates, type Plan } from "./plan";
+import { GUIDE_TYPES, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentsOf, tripDates, type Plan } from "./plan";
 import { DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS } from "./engine/rules";
 import { savePlan } from "./service";
 
@@ -216,19 +216,16 @@ export type TransportInput = {
   vehicleTypeId: number | null;
   guideType: (typeof GUIDE_TYPES)[number] | null;
   legKm: { key: string; km: number }[];
-  extraKm: { date: string; km: number }[];
 };
 
 export async function saveTransport(actor: SessionUser, id: number, input: TransportInput): Promise<void> {
   if (input.vehicleTypeId !== null && !(await listVehicleChoices()).some((v) => v.vehicleTypeId === input.vehicleTypeId)) fail("Choose a vehicle type from the list.", "vehicleTypeId");
   for (const l of input.legKm) if (!Number.isFinite(l.km) || l.km < 0) fail("A distance cannot be negative.");
-  for (const e of input.extraKm) if (!Number.isFinite(e.km) || e.km < 0) fail("A distance cannot be negative.");
   await savePlan(
     actor,
     id,
     (plan) => {
       if (plan.tripType === "ACCOMMODATION_ONLY") fail("An Accommodation Only trip has no transport (FR-5.1).");
-      const dates = new Set(tripDates(plan));
       return {
         ...plan,
         transport: {
@@ -236,28 +233,11 @@ export async function saveTransport(actor: SessionUser, id: number, input: Trans
           vehicleTypeId: input.vehicleTypeId,
           guideType: input.guideType,
           legKm: input.legKm,
-          extraKm: input.extraKm.filter((e) => e.km > 0 && dates.has(e.date)),
         },
       };
     },
     { step: 6 },
   );
-}
-
-export type TransportCostInput = { kind: (typeof TRANSPORT_COST_KINDS)[number]; label: string; amountCents: number };
-
-export async function addTransportCost(actor: SessionUser, id: number, input: TransportCostInput): Promise<void> {
-  if (!TRANSPORT_COST_KINDS.includes(input.kind)) fail("Choose the kind of expense.", "kind");
-  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) fail("Enter an amount above zero.", "amount");
-  if (input.amountCents > 100_000_000) fail("That amount is too large.", "amount");
-  await savePlan(actor, id, (plan) => ({
-    ...plan,
-    transport: { ...plan.transport, costs: [...plan.transport.costs, { id: newId(), kind: input.kind, label: input.label.trim().slice(0, 80), amountCents: input.amountCents }] },
-  }));
-}
-
-export async function removeTransportCost(actor: SessionUser, id: number, costId: string): Promise<void> {
-  await savePlan(actor, id, (plan) => ({ ...plan, transport: { ...plan.transport, costs: plan.transport.costs.filter((c) => c.id !== costId) } }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { Document, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
 import type { ActivityInfo, DocumentContext, DocumentSpec, StayInfo } from "./doc-context";
 import { Anchor, Band, BRAND, Field, Footer, INK, kit, LINE, longDate, MUTED, SOFT, weekdayDate } from "./pdf-kit";
 
@@ -125,6 +125,17 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                     ))}
                   </View>
                 ))}
+                {ctx.pictures.days[d.dayNumber]?.length ? (
+                  <View style={{ flexDirection: "row", gap: 6, marginTop: 5 }}>
+                    {ctx.pictures.days[d.dayNumber]!.map((p, i) => (
+                      <View key={i} style={{ width: 150 }}>
+                        {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute */}
+                        <Image src={{ data: p.data, format: "jpg" }} style={{ width: 150, height: 100, objectFit: "cover" }} />
+                        <Text style={[kit.small, { marginTop: 1 }]}>{p.label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
                 {d.agentNote ? <Text style={[kit.small, { marginTop: 3 }]}>Note: {d.agentNote}</Text> : null}
                 <View style={[kit.row, { backgroundColor: SOFT, padding: 6, marginTop: 5, gap: 14, flexWrap: "wrap" }]}>
                   {d.mealNote ? <Text style={kit.small}>Meals: {d.mealNote}</Text> : null}
@@ -198,6 +209,10 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
               <Text>
                 {[ctx.transport.vehicleType, ctx.transport.registration, ctx.transport.driverName ? `driver ${ctx.transport.driverName}` : "", ctx.transport.guide].filter(Boolean).join(" · ")}
               </Text>
+              {ctx.pictures.vehicle ? (
+                // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute
+                <Image src={{ data: ctx.pictures.vehicle.data, format: "jpg" }} style={{ width: 180, height: 120, objectFit: "cover", marginTop: 5 }} />
+              ) : null}
             </View>
           ) : null}
           <View style={[kit.rule, { marginTop: 18, paddingTop: 8 }]} wrap={false}>

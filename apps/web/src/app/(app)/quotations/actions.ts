@@ -29,6 +29,7 @@ import {
   saveTransport,
   setCityTourStops,
   setCityTourTexts,
+  setDayExtraKm,
   setManagerExtraKm,
   saveTrip,
   setTukTuk,
@@ -196,10 +197,6 @@ export async function saveTransportAction(_previous: FormState, formData: FormDa
         .filter((k) => k.startsWith("leg."))
         .map((k) => ({ key: k.slice(4), km: numOrNull(formData, k) }))
         .filter((l): l is { key: string; km: number } => l.km !== null && !Number.isNaN(l.km)),
-      extraKm: [...formData.keys()]
-        .filter((k) => k.startsWith("xkm."))
-        .map((k) => ({ date: k.slice(4), km: numOrNull(formData, k) }))
-        .filter((l): l is { date: string; km: number } => l.km !== null && !Number.isNaN(l.km) && l.km > 0),
     });
   } catch (error) {
     return errorState(error, formData);
@@ -209,7 +206,7 @@ export async function saveTransportAction(_previous: FormState, formData: FormDa
 }
 
 export async function addTransportCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
   const id = quotationId(formData);
   try {
     let amountCents: number;
@@ -226,8 +223,28 @@ export async function addTransportCostAction(_previous: FormState, formData: For
   return OK("Added.");
 }
 
+/** The extra touring distance on each day of the trip: the reviewer only (ADR 0026). */
+export async function setDayExtraKmAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await setDayExtraKm(
+      actor,
+      id,
+      [...formData.keys()]
+        .filter((k) => k.startsWith("xkm."))
+        .map((k) => ({ date: k.slice(4), km: numOrNull(formData, k) }))
+        .filter((l): l is { date: string; km: number } => l.km !== null && !Number.isNaN(l.km)),
+    );
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved. The extra distance is in the total mileage and the price.");
+}
+
 export async function removeTransportCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
   const id = quotationId(formData);
   try {
     await removeTransportCost(actor, id, str(formData, "costId"));

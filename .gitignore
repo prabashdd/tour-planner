@@ -50,3 +50,6 @@ next-env.d.ts
 
 # LibreOffice lock files
 .~lock.*#
+
+# uploaded pictures kept on disk in local development (ADR 0025)
+/apps/web/.data/

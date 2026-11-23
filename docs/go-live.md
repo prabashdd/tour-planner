@@ -43,6 +43,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 ## 4. Known gaps
 
+- **File storage for uploaded pictures (ADR 0025):** create a Vercel Blob store per environment and set `BLOB_READ_WRITE_TOKEN`; without it, picture uploads (and the pictures on the Itinerary and client link) do not work in UAT or production.
 - **Running cost:** `docs/Serene-Travels-Full-Cost-Breakdown.xlsx` (hosting, email, domain at LKR 5,000 a year, ChatGPT itineraries, Google Routes and Places). Expected case about $182 a month, of which Google Place Photos is about $116 (after ADR 0019: places are found once, the Photos button asks Google only when pressed). Before go-live: set a Places budget alert and daily quota in the Google Cloud console, and check which SKU the photo requests are billed under in the billing report. Enable the Places API (New) and Routes API on each environment's Google Cloud project: until the APIs were enabled the development key returned no photos at all.
 - Changing a confirmed booking and re-costing it (FR-12.6); invoice and document re-issue exist, the amendment screen does not.
 - Real hotel availability: only this system's own bookings are compared.
