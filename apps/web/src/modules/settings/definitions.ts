@@ -91,6 +91,8 @@ export const SETTING_DEFINITIONS = [
 
   // ---- Quotations
   { key: "quotation.validity_days", group: "quotation", label: "Quotation validity", type: "integer", default: 14, required: true, min: 1, max: 365, unit: "days", help: "Printed on the quotation (FR-9.4). A starting figure to confirm with the business." },
+  { key: "quotation.assumed_arrival_time", group: "quotation", label: "Planning: assumed arrival time", type: "text", default: "12:00", required: true, maxLength: 5, help: "A time like 12:00. Used to plan the first day while the flight is not known yet (ADR 0035). It is never printed: the Agent enters the real flight when the client confirms." },
+  { key: "quotation.assumed_departure_time", group: "quotation", label: "Planning: assumed departure time", type: "text", default: "18:00", required: true, maxLength: 5, help: "A time like 18:00. Used to plan the last day while the flight is not known yet. Never printed." },
   { key: "quotation.payment_terms", group: "quotation", label: "Payment terms", type: "textarea", default: "", maxLength: 1000, help: "Printed on the quotation (FR-9.4). The system does not take payment." },
 
   // ---- Invoices

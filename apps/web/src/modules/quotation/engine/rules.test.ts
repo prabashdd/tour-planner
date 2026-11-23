@@ -198,9 +198,9 @@ describe("FR-2: what a plan needs", () => {
   it("FR-2.3: an end date before the start is rejected too", () => {
     expect(codes({ ...good(), endDate: "2027-01-05" })).toContain("dates_short");
   });
-  it("FR-2.5: flight times are needed for a round tour", () => {
-    expect(codes({ ...good(), arrival: { flight: "", time: null, pointId: null } })).toContain("arrival_time");
-    expect(codes({ ...good(), departure: { flight: "", time: null, pointId: null } })).toContain("departure_time");
+  it("FR-2.5 (ADR 0035): missing flight times are a warning for a round tour, not an error: they are asked for at confirmation", () => {
+    const issues = checkPlan({ ...good(), arrival: { flight: "", time: null, pointId: null }, departure: { flight: "", time: null, pointId: null } });
+    expect(issues.filter((i) => i.code === "arrival_time" || i.code === "departure_time").map((i) => i.severity)).toEqual(["warning", "warning"]);
   });
   it("FR-2.5: ... but not for Accommodation Only", () => {
     const p: Plan = { ...good(), tripType: "ACCOMMODATION_ONLY", arrival: { flight: "", time: null, pointId: null } };

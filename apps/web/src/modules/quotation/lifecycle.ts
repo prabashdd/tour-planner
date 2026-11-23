@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { DomainError } from "@/modules/shared";
+import { DomainError, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canView, forbidden, isOwner, notFound } from "./access";
+import { effectiveFlights, flightInputSchema, flightProblems, toFlightDetails, type FlightDetails, type FlightInput } from "./flights";
 import { planSchema, type Plan } from "./plan";
 import type { PricedQuotation } from "./engine/types";
 import { quotation, type QuotationStatus } from "./schema";
@@ -31,6 +32,8 @@ export type MovedQuotation = {
   priced: PricedQuotation;
   startDate: string | null;
   endDate: string | null;
+  /** The flights: entered at confirmation, else the plan's own (ADR 0035). */
+  flights: FlightDetails;
 };
 
 /** What the label says for a move, as the quotation's history shows it. */
@@ -47,13 +50,49 @@ const EVENT: Partial<Record<QuotationStatus, string>> = {
  * ADR 0027: the Agent who owns a quotation the reviewer has approved ("H/O confirmed") gives the final confirmation that the client accepted it.
  * Only then does the Manager convert it to a reservation. It has to happen within the quotation's validity.
  */
-export async function agentConfirm(actor: SessionUser, id: number): Promise<void> {
+export async function agentConfirm(actor: SessionUser, id: number, flightInput?: FlightInput): Promise<void> {
   await getDb().transaction(async (tx) => {
     const row = await lockRow(tx, id);
     if (!canView(actor, row)) throw notFound();
     if (!isOwner(actor, row) || !hasPermission(actor, PERMISSIONS.QUOTATION_CREATE)) throw forbidden();
     if (row.status !== "FINALIZED") throw new DomainError("state", "Only a quotation the Manager has approved can be confirmed.");
+    // ADR 0035: the flights are asked for here. What the form sends wins; with none sent, the ones already on the plan count.
+    const plan = planSchema.parse(row.plan);
+    const flights = flightInput ? parseFlights(flightInput) : effectiveFlights(plan, row.flightDetails);
+    requireFlights(flights, plan.tripType);
+    await tx.update(quotation).set({ flightDetails: flights }).where(eq(quotation.id, id));
+    await audit(tx, { actor: actor.id, action: "quotation.flights_recorded", subjectType: "quotation", subjectId: String(id), detail: { ...flights } });
     await moveQuotation(tx, actor.id, id, "AGENT_CONFIRMED");
+  });
+}
+
+function parseFlights(input: FlightInput): FlightDetails {
+  const parsed = flightInputSchema.safeParse(input);
+  if (!parsed.success) throw new DomainError("invalid", "Check the flight details.", zodFieldErrors(parsed.error));
+  return toFlightDetails(parsed.data);
+}
+
+function requireFlights(flights: FlightDetails, tripType: Plan["tripType"]) {
+  const problems = flightProblems(flights, tripType);
+  if (Object.keys(problems).length) throw new DomainError("invalid", `Enter the flight details first: ${Object.values(problems).map((m) => m.replace(/^Enter the /, "")).join(", ")}.`, problems);
+}
+
+/**
+ * ADR 0035: a Manager or Head Office corrects the flights from the Agent's confirmation until the trip is under way (a flight moved, say). The price and
+ * the day plan stay as approved; the documents show the new flights when they are issued again.
+ */
+export async function updateFlightDetails(actor: SessionUser, id: number, flightInput: FlightInput): Promise<void> {
+  if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw forbidden();
+  await getDb().transaction(async (tx) => {
+    const row = await lockRow(tx, id);
+    if (!canView(actor, row)) throw notFound();
+    if (!["AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(row.status)) throw new DomainError("state", "The flights are corrected on a confirmed booking that is not yet completed.");
+    const plan = planSchema.parse(row.plan);
+    const flights = parseFlights(flightInput);
+    requireFlights(flights, plan.tripType);
+    await tx.update(quotation).set({ flightDetails: flights, updatedAt: new Date() }).where(eq(quotation.id, id));
+    await recordEvent(tx, id, actor.id, "FLIGHTS_CHANGED");
+    await audit(tx, { actor: actor.id, action: "quotation.flights_changed", subjectType: "quotation", subjectId: String(id), detail: { ...flights } });
   });
 }
 
@@ -78,5 +117,5 @@ export async function moveQuotation(tx: Tx, actorId: string, id: number, to: Quo
   await recordEvent(tx, id, actorId, EVENT[to] ?? to, comment);
   await audit(tx, { actor: actorId, action: `quotation.${to.toLowerCase()}`, subjectType: "quotation", subjectId: String(id), detail: { from: row.status } });
   const plan = planSchema.parse(row.plan);
-  return { id: row.id, reference: row.reference, agentId: row.agentId, managerId: row.managerId, clientName: plan.clientName, status: to, plan, priced: row.priced as PricedQuotation, startDate: row.startDate, endDate: row.endDate };
+  return { id: row.id, reference: row.reference, agentId: row.agentId, managerId: row.managerId, clientName: plan.clientName, status: to, plan, priced: row.priced as PricedQuotation, startDate: row.startDate, endDate: row.endDate, flights: effectiveFlights(plan, row.flightDetails) };
 }

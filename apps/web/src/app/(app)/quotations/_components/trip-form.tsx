@@ -163,7 +163,7 @@ export function TripForm({
             type="time"
             defaultValue={v("arrivalTime", values.arrivalTime)}
             error={errors.arrivalTime}
-            hint="Decides what fits on the first day"
+            hint="Optional now. Without it the first day is planned for a standard arrival time; the flight is asked for when the client confirms."
           />
           <TextField
             label="Departure flight"
@@ -178,7 +178,7 @@ export function TripForm({
             type="time"
             defaultValue={v("departureTime", values.departureTime)}
             error={errors.departureTime}
-            hint="Decides what fits on the last day"
+            hint="Optional now. Without it the last day is planned for a standard departure time."
           />
         </fieldset>
 

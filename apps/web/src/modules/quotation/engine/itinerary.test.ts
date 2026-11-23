@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildItineraryDay, dayWindow, driveMinutes, activityFits, toHhmm, toMinutes, type DayFacts } from "./itinerary";
+import { AIRPORT_TBC_TEXT, buildItineraryDay, dayWindow, driveMinutes, activityFits, MEET_TBC_TEXT, toHhmm, toMinutes, type DayFacts } from "./itinerary";
 
 const base: DayFacts = {
   date: "2027-01-11",
@@ -136,5 +136,22 @@ describe("FR-8.1: the day entry", () => {
   it("carries the Agent's own note for the day", () => {
     expect(buildItineraryDay({ ...base, agentNote: " Sunrise start " }).agentNote).toBe("Sunrise start");
     expect(buildItineraryDay(base).agentNote).toBeNull();
+  });
+});
+
+describe("ADR 0035: a day planned before the flight is known", () => {
+  it("plans the first day with the standard time but shows no time, and says so", () => {
+    const d = buildItineraryDay({ ...base, isFirst: true, dayNumber: 1, arrivalTime: "12:00", arrivalAssumed: true, arrivalTransferMin: 60, locationName: "Negombo" });
+    expect(d.timeline[0]).toEqual({ time: null, text: MEET_TBC_TEXT });
+    expect(d.timeline.some((t) => t.text.startsWith("Flight lands"))).toBe(false);
+    expect(d.warnings.join(" ")).toContain("standard time");
+    expect(dayWindow({ ...base, isFirst: true, arrivalTime: "12:00", arrivalTransferMin: 60 }).startMin).toBe(toMinutes("12:00") + 60 + 60); // the window still reflects it
+  });
+
+  it("does the same for the last day", () => {
+    const d = buildItineraryDay({ ...base, isLast: true, dayNumber: 5, departureTime: "18:00", departureAssumed: true, departureTransferMin: 60, locationName: "Negombo" });
+    expect(d.timeline.at(-1)).toEqual({ time: null, text: AIRPORT_TBC_TEXT });
+    expect(d.timeline.some((t) => t.text === "Flight departs")).toBe(false);
+    expect(d.warnings.join(" ")).toContain("standard time");
   });
 });

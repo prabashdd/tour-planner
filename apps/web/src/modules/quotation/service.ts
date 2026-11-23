@@ -12,6 +12,7 @@ import { canAddMisc, canCancel, canEdit, canReview, canSeeSheet, canUseSheet, ca
 import type { ItineraryDay } from "./engine/itinerary";
 import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
+import { effectiveFlights, type FlightDetails } from "./flights";
 import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
 import { reviewDecision } from "./engine/rules";
 import { buildQuotation, NO_ADDITIONS, type ManagerAdditions, type MiscRow } from "./pricing";
@@ -42,6 +43,9 @@ export type QuotationView = {
   managerName: string | null;
   clientName: string;
   plan: Plan;
+  /** The flights: entered when the Agent confirmed, else the plan's own (ADR 0035). `flightsEntered` is true once they were entered at confirmation or corrected. */
+  flights: FlightDetails;
+  flightsEntered: boolean;
   /** Fresh for a Draft or Submitted quotation (the running cost), the frozen snapshot once Finalized. */
   priced: PricedQuotation;
   itinerary: ItineraryDay[];
@@ -241,6 +245,8 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     managerName: row.managerId ? names.get(row.managerId) ?? null : null,
     clientName: plan.clientName,
     plan,
+    flights: effectiveFlights(plan, row.flightDetails),
+    flightsEntered: row.flightDetails !== null,
     priced,
     itinerary: priced.itinerary,
     frozen,

@@ -28,6 +28,10 @@ export function driveMinutes(km: number, recordedMinutes: number | null): number
   return recordedMinutes ?? Math.round((km / ASSUMED_SPEED_KMH) * 60);
 }
 
+/** The lines a day shows while its flight time is not known; a document built after the flights are entered swaps them for the real times. */
+export const MEET_TBC_TEXT = "Meet the guest at the airport (flight time to be confirmed)";
+export const AIRPORT_TBC_TEXT = "Transfer to the airport (flight time to be confirmed)";
+
 export type DayFacts = {
   date: string;
   dayNumber: number;
@@ -40,7 +44,10 @@ export type DayFacts = {
   /** Transfer from the airport to the first stop (first day) in minutes, and its distance. */
   arrivalTransferMin: number;
   arrivalKm?: number;
+  /** True when the time above is the Settings' standard, not a flight: it plans the day but is never shown as a time (ADR 0035). */
+  arrivalAssumed?: boolean;
   departureTime: string | null;
+  departureAssumed?: boolean;
   /** Transfer to the airport (last day) in minutes, and its distance. */
   departureTransferMin: number;
   departureKm?: number;
@@ -122,7 +129,10 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
   let cursor = w.startMin;
 
   if (d.isFirst) {
-    if (d.arrivalTime) {
+    if (d.arrivalTime && d.arrivalAssumed) {
+      timeline.push({ time: null, text: MEET_TBC_TEXT });
+      warnings.push(`Planned for an arrival at ${d.arrivalTime}, the standard time: the real flight is entered when the client confirms.`);
+    } else if (d.arrivalTime) {
       timeline.push({ time: d.arrivalTime, text: "Flight lands; meet the guest at the airport" });
       timeline.push({ time: toHhmm(toMinutes(d.arrivalTime) + AIRPORT_PROCESSING_MIN), text: `Leave the airport (${AIRPORT_PROCESSING_MIN} min for immigration and baggage)` });
     } else {
@@ -171,12 +181,15 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
   if (d.checkInTo && !d.isLast) {
     const earliest = d.checkInTo.time ? toMinutes(d.checkInTo.time) : null;
     timeline.push({ time: earliest !== null ? toHhmm(Math.max(cursor, earliest)) : null, text: `Check in at ${d.checkInTo.name}${d.checkInTo.time ? ` (from ${d.checkInTo.time})` : ""}` });
-    if (d.isFirst && d.arrivalTime && earliest !== null && w.startMin < earliest) {
+    if (d.isFirst && d.arrivalTime && !d.arrivalAssumed && earliest !== null && w.startMin < earliest) {
       warnings.push(`The guest reaches ${d.checkInTo.name} before check-in time (${d.checkInTo.time}); ask for early check-in or plan sightseeing first.`);
     }
   }
   if (d.isLast) {
-    if (d.departureTime) {
+    if (d.departureTime && d.departureAssumed) {
+      timeline.push({ time: null, text: AIRPORT_TBC_TEXT });
+      warnings.push(`Planned for a departure at ${d.departureTime}, the standard time: the real flight is entered when the client confirms.`);
+    } else if (d.departureTime) {
       const leave = toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN - d.departureTransferMin;
       timeline.push({ time: toHhmm(leave), text: `Leave for the airport (about ${toHours(d.departureTransferMin)}; at the airport ${AIRPORT_CHECKIN_BUFFER_MIN / 60} hours before the flight)` });
       timeline.push({ time: d.departureTime, text: "Flight departs" });

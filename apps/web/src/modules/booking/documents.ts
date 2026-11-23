@@ -2,7 +2,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { contactsFor } from "@/modules/identity/server";
 import { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
-import type { PricedQuotation, Plan } from "@/modules/quotation";
+import type { FlightDetails, PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation, pictureSubjects } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
@@ -14,7 +14,7 @@ import { document, hotelConfirmation, reservation, reservationGuest } from "./sc
 import { issuedWritten } from "./written-store";
 
 /** What the documents are built from: the frozen quotation (never recomputed) and the reservation. */
-export type DocumentSource = { reference: string; plan: Plan; priced: PricedQuotation; startDate: string; endDate: string };
+export type DocumentSource = { reference: string; plan: Plan; priced: PricedQuotation; startDate: string; endDate: string; /** The flights: entered at confirmation, else the plan's own (ADR 0035). */ flights?: FlightDetails };
 
 const longDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -77,6 +77,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     reference: source.reference,
     plan: source.plan,
     priced: source.priced,
+    flights: source.flights,
     startDate: source.startDate,
     endDate: source.endDate,
     reservation: { leadName: res.leadName, leadEmail: res.leadEmail, leadPhone: res.leadPhone, requests: res.requests },
@@ -175,7 +176,7 @@ export async function reissueDocuments(actor: SessionUser, quotationId: number, 
   const q = await getQuotation(actor, quotationId);
   if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "Documents are issued again for a confirmed booking.");
   if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The booking has no travel dates.");
-  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate };
+  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights };
   return getDb().transaction(async (tx) => {
     const [res] = await tx.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1).for("update");
     if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");

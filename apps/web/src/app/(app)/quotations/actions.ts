@@ -404,7 +404,9 @@ export async function finalizeAction(_previous: FormState, formData: FormData): 
 /** ADR 0027: after the reviewer's approval the Agent gives the final confirmation that the client accepted; the Manager then converts it to a reservation. */
 export async function agentConfirmAction(_previous: FormState, formData: FormData): Promise<FormState> {
   await requirePermission(PERMISSIONS.QUOTATION_CREATE);
-  return workflow(formData, (actor, id) => agentConfirm(actor, id), "Confirmed. Your Manager now makes the reservation and allocates the vehicle and driver.");
+  // ADR 0035: the flights come with the confirmation (the form has none for Accommodation Only).
+  const flights = formData.has("arrivalTime") ? { arrivalFlight: str(formData, "arrivalFlight"), arrivalTime: str(formData, "arrivalTime"), departureFlight: str(formData, "departureFlight"), departureTime: str(formData, "departureTime") } : undefined;
+  return workflow(formData, (actor, id) => agentConfirm(actor, id, flights), "Confirmed. Your Manager now makes the reservation and allocates the vehicle and driver.");
 }
 
 export async function withdrawAction(_previous: FormState, formData: FormData): Promise<FormState> {

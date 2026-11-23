@@ -224,7 +224,7 @@ async function NextDeparture({ user, trip, today }: { user: SessionUser; trip: U
   const [q, resources] = await Promise.all([getQuotation(user, trip.id), bookingResources(user, [trip.id])]);
   const r = resources.get(trip.id);
   const away = daysFromToday(trip.startDate, today);
-  const arrival = [q.plan.arrival.flight, q.plan.arrival.time ? `lands ${q.plan.arrival.time}` : ""].filter(Boolean).join(", ");
+  const arrival = [q.flights.arrivalFlight, q.flights.arrivalTime ? `lands ${q.flights.arrivalTime}` : ""].filter(Boolean).join(", ");
   return (
     <Card
       title="Next departure"

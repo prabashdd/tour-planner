@@ -156,8 +156,9 @@ export function checkPlan(plan: Plan, facts: PlanFacts = { tukTukAttractionIds: 
   else if (nights < MIN_TRIP_NIGHTS) add("dates_short", 1, `A plan must span at least ${MIN_TRIP_NIGHTS} nights; these dates give ${Math.max(nights, 0)} (FR-2.3).`);
   if (plan.adults < 1) add("adults", 1, "At least one adult (age 12 or over) is needed (FR-2.9).");
   if (plan.tripType !== "ACCOMMODATION_ONLY") {
-    if (!plan.arrival.time) add("arrival_time", 1, "Enter the flight arrival time: it decides what fits on the first day (FR-2.5).");
-    if (!plan.departure.time) add("departure_time", 1, "Enter the flight departure time: it decides what fits on the last day (FR-2.5).");
+    // ADR 0035: the flights are often not known when the quotation is made; they are entered when the Agent confirms. The first and last days are then planned with the Settings' standard times.
+    if (!plan.arrival.time) add("arrival_time", 1, "No arrival time yet: the first day is planned for a standard arrival time. Enter the flight if you have it; it is asked for again when the client confirms (FR-2.5).", "warning");
+    if (!plan.departure.time) add("departure_time", 1, "No departure time yet: the last day is planned for a standard departure time. Enter the flight if you have it; it is asked for again when the client confirms (FR-2.5).", "warning");
   }
 
   // ---- step 2: destinations

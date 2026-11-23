@@ -39,6 +39,7 @@ import {
   stayOptions,
   activityChoices,
   submitForReview,
+  updateFlightDetails,
   withdrawSubmission,
   type QuotationView,
 } from "./server";
@@ -1082,5 +1083,68 @@ describe("rounding and many hotels", () => {
     const q = await getQuotation(agent.user, id);
     for (const l of q.priced.lines) expect(Number.isInteger(l.sellCents)).toBe(true);
     expect(q.priced.lines.reduce((s, l) => s + l.sellCents, 0)).toBe(q.priced.subtotalCents);
+  });
+});
+
+describe("the flights, asked for when the Agent confirms (ADR 0035)", () => {
+  const blankTrip = { clientName: "Mr and Mrs Smith", notes: "", tripType: "ROUND_TOUR" as const, nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 };
+  const flights = { arrivalFlight: "UL 504", arrivalTime: "07:40", departureFlight: "UL 505", departureTime: "22:00" };
+
+  /** An approved ("H/O confirmed") quotation, with or without the flights in Step 1. */
+  async function approved(withFlights: boolean): Promise<number> {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    if (!withFlights) await saveTrip(agent.user, id, blankTrip);
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
+    return id;
+  }
+
+  it("a quotation made without flights is complete; the first and last day are planned for the standard times and say so", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await saveTrip(agent.user, id, blankTrip);
+    const q = await getQuotation(agent.user, id);
+    expect(q.priced.complete).toBe(true);
+    expect(q.priced.issues.filter((i) => i.severity === "warning").map((i) => i.code)).toEqual(expect.arrayContaining(["arrival_time", "departure_time"]));
+    const first = q.itinerary[0]!;
+    expect(first.timeline[0]).toEqual({ time: null, text: "Meet the guest at the airport (flight time to be confirmed)" });
+    expect(first.warnings.join(" ")).toContain("12:00");
+    expect(q.itinerary.at(-1)!.warnings.join(" ")).toContain("18:00");
+  });
+
+  it("confirming needs the flights; they are kept beside the frozen plan, and the price does not move", async () => {
+    const id = await approved(false);
+    const before = await getQuotation(agent.user, id);
+    expect(before.flightsEntered).toBe(false);
+    const missing = await fails(agentConfirm(agent.user, id));
+    expect(missing.code).toBe("invalid");
+    expect(Object.keys(missing.fieldErrors ?? {}).sort()).toEqual(["arrivalFlight", "arrivalTime", "departureFlight", "departureTime"]);
+    expect((await fails(agentConfirm(agent.user, id, { ...flights, arrivalTime: "25:00" }))).fieldErrors).toHaveProperty("arrivalTime");
+    expect((await getQuotation(agent.user, id)).status).toBe("FINALIZED"); // nothing happened
+
+    await agentConfirm(agent.user, id, flights);
+    const after = await getQuotation(agent.user, id);
+    expect(after.status).toBe("AGENT_CONFIRMED");
+    expect(after.flights).toEqual(flights);
+    expect(after.flightsEntered).toBe(true);
+    expect(after.plan.arrival.time).toBeNull(); // the plan is untouched
+    expect(after.priced.totalCents).toBe(before.priced.totalCents);
+  });
+
+  it("flights already on the plan count, so confirming needs nothing more", async () => {
+    const id = await approved(true);
+    await agentConfirm(agent.user, id);
+    const q = await getQuotation(agent.user, id);
+    expect(q.flights).toEqual({ arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00" });
+  });
+
+  it("a Manager corrects them from the confirmation on; an Agent cannot, and nobody before it", async () => {
+    const id = await approved(false);
+    expect((await fails(updateFlightDetails(manager.user, id, flights))).code).toBe("state"); // still waiting for the Agent
+    await agentConfirm(agent.user, id, flights);
+    expect((await fails(updateFlightDetails(agent.user, id, { ...flights, arrivalTime: "09:00" }))).code).toBe("forbidden");
+    expect((await fails(updateFlightDetails(manager.user, id, { ...flights, arrivalTime: "" }))).fieldErrors).toHaveProperty("arrivalTime");
+    await updateFlightDetails(manager.user, id, { ...flights, arrivalFlight: "EK 650", arrivalTime: "09:05" });
+    expect((await getQuotation(manager.user, id)).flights).toMatchObject({ arrivalFlight: "EK 650", arrivalTime: "09:05", departureTime: "22:00" });
+    expect((await getQuotation(agent.user, id)).events.map((e) => e.kind)).toContain("FLIGHTS_CHANGED");
   });
 });

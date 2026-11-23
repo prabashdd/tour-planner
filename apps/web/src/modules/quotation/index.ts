@@ -27,6 +27,8 @@ export {
   weekday,
 } from "./plan";
 export type { GuideType, Plan, Segment, TransportCostKind, TripType } from "./plan";
+export { effectiveFlights, flightProblems } from "./flights";
+export type { FlightDetails, FlightInput } from "./flights";
 export { STATUS_LABEL, STEPS, badgeFor, effectiveStatus, stepApplies, stepFromSlug } from "./status";
 export type { StepNumber } from "./status";
 export { STATUSES } from "./schema";
@@ -34,6 +36,7 @@ export type { QuotationStatus } from "./schema";
 export { SECTION_LABEL } from "./engine/types";
 export type { AppliedDiscount, CostLine, Issue, PricedLine, PricedQuotation, Section, StayNote, Totals } from "./engine/types";
 export type { ItineraryDay, TimelineEntry } from "./engine/itinerary";
+export { AIRPORT_TBC_TEXT, MEET_TBC_TEXT } from "./engine/itinerary";
 export { CHAUFFEUR_GUIDE_LIMIT, DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS, outsideMealKm, resolveTransport, reviewDecision, seatsNeeded } from "./engine/rules";
 export { NO_TRANSPORT_ID, computeSheet, sheetIssues, sheetLines, splitCents, toCents } from "./engine/sheet-engine";
 export type { SheetColumn, SheetIssue, SheetOptions, SheetParty, SheetPricing, SheetResult } from "./engine/sheet-engine";

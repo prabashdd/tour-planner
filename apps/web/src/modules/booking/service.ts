@@ -426,7 +426,7 @@ export async function confirmReservation(actor: SessionUser, quotationId: number
     await tx.update(reservation).set({ confirmedAt: now, updatedAt: now }).where(eq(reservation.id, res.id));
     const issued = await issueInvoice(tx, { reservationId: res.id, quotation: moved, actorId: actor.id, note: null, now });
     // FR-12.1: the Reservation Voucher (and the Itinerary and Service Vouchers) at confirmation, from the frozen quotation
-    await issueDocuments(tx, { reservationId: res.id, source: { reference: moved.reference, plan: moved.plan, priced: moved.priced, startDate: moved.startDate ?? res.startDate, endDate: moved.endDate ?? res.endDate }, actorId: actor.id, note: null, now });
+    await issueDocuments(tx, { reservationId: res.id, source: { reference: moved.reference, plan: moved.plan, priced: moved.priced, startDate: moved.startDate ?? res.startDate, endDate: moved.endDate ?? res.endDate, flights: moved.flights }, actorId: actor.id, note: null, now });
     await audit(tx, { actor: actor.id, action: "booking.confirmed", subjectType: "quotation", subjectId: String(quotationId), detail: { invoice: issued.number } });
     return { invoiceNumber: issued.number };
   });
@@ -476,7 +476,7 @@ export async function reissueInvoice(actor: SessionUser, quotationId: number, no
     if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "An invoice is re-issued for a confirmed booking.");
     const issued = await issueInvoice(tx, {
       reservationId: res.id,
-      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate },
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
       actorId: actor.id,
       note: why,
     });
@@ -503,7 +503,7 @@ export async function createCreditNote(actor: SessionUser, quotationId: number, 
     const { res } = await loadForChange(actor, quotationId, tx);
     const issued = await issueCreditNote(tx, {
       reservationId: res.id,
-      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate },
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
       actorId: actor.id,
       amountCents,
       reason,

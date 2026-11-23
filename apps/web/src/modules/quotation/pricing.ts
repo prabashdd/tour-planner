@@ -344,6 +344,7 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
   if (!dates.length) return [];
   const segments = segmentsOf(plan);
   const hasStays = plan.tripType !== "TRANSPORT_ONLY";
+  const times = flightTimes(plan, facts);
   const arrivalLeg = facts.legs.find((l) => l.role === "ARRIVAL");
   const departureLeg = facts.legs.find((l) => l.role === "DEPARTURE");
   const transferMin = (leg: typeof arrivalLeg) => (leg && leg.km !== null ? driveMinutes(leg.km, leg.minutes) : 0);
@@ -368,10 +369,12 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
       isFirst,
       isLast,
       locationName: seg ? facts.destinationNames[seg.destinationId] ?? "" : "",
-      arrivalTime: isFirst ? plan.arrival.time : null,
+      arrivalTime: isFirst ? times.arrival : null,
+      arrivalAssumed: isFirst && times.arrivalAssumed,
       arrivalTransferMin: isFirst ? transferMin(arrivalLeg) : 0,
       arrivalKm: isFirst ? (arrivalLeg?.km ?? 0) : 0,
-      departureTime: isLast ? plan.departure.time : null,
+      departureTime: isLast ? times.departure : null,
+      departureAssumed: isLast && times.departureAssumed,
       departureTransferMin: isLast ? transferMin(departureLeg) : 0,
       departureKm: isLast ? (departureLeg?.km ?? 0) : 0,
       move: moveLeg && moveLeg.km !== null ? { fromName: moveLeg.fromName, km: moveLeg.km, minutes: driveMinutes(moveLeg.km, moveLeg.minutes) } : null,
@@ -390,6 +393,17 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
   });
 }
 
+/** The flight times a day is planned with: the plan's own, or (for a trip with transport) the Settings' standard times while none is entered (ADR 0035). */
+function flightTimes(plan: Plan, facts: Facts) {
+  const transport = plan.tripType !== "ACCOMMODATION_ONLY";
+  return {
+    arrival: plan.arrival.time ?? (transport ? facts.settings.assumedArrival : null),
+    arrivalAssumed: transport && !plan.arrival.time,
+    departure: plan.departure.time ?? (transport ? facts.settings.assumedDeparture : null),
+    departureAssumed: transport && !plan.departure.time,
+  };
+}
+
 /** For suggestions: the time window of a date, so activities that cannot fit can be marked (FR-2.6). */
 export function windowForDate(plan: Plan, facts: Facts, date: string) {
   const dates = tripDates(plan);
@@ -398,13 +412,14 @@ export function windowForDate(plan: Plan, facts: Facts, date: string) {
   const arrivalLeg = facts.legs.find((l) => l.role === "ARRIVAL");
   const departureLeg = facts.legs.find((l) => l.role === "DEPARTURE");
   const moveLeg = facts.legs.find((l) => l.role === "MOVE" && l.date === date);
+  const times = flightTimes(plan, facts);
   const minutes = (leg: typeof arrivalLeg) => (leg && leg.km !== null ? driveMinutes(leg.km, leg.minutes) : 0);
   return dayWindow({
     isFirst: i === 0,
     isLast: i === dates.length - 1,
-    arrivalTime: i === 0 ? plan.arrival.time : null,
+    arrivalTime: i === 0 ? times.arrival : null,
     arrivalTransferMin: i === 0 ? minutes(arrivalLeg) : 0,
-    departureTime: i === dates.length - 1 ? plan.departure.time : null,
+    departureTime: i === dates.length - 1 ? times.departure : null,
     departureTransferMin: i === dates.length - 1 ? minutes(departureLeg) : 0,
     move: moveLeg && moveLeg.km !== null ? { fromName: moveLeg.fromName, km: moveLeg.km, minutes: driveMinutes(moveLeg.km, moveLeg.minutes) } : null,
   });

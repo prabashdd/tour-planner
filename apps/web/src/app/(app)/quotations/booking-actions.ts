@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
+import { updateFlightDetails } from "@/modules/quotation/server";
 import {
   acceptClash,
   advanceReservation,
@@ -94,6 +95,17 @@ export async function hotelConfirmationAction(_previous: FormState, formData: Fo
     return failed(error, formData);
   }
   return done(id, "The hotel's confirmation is recorded. Issue the documents again to put it on the voucher.");
+}
+
+export async function flightDetailsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  try {
+    await updateFlightDetails(actor, id, { arrivalFlight: text(formData, "arrivalFlight"), arrivalTime: text(formData, "arrivalTime"), departureFlight: text(formData, "departureFlight"), departureTime: text(formData, "departureTime") });
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "The flights are saved. Issue the documents again to put them on the Itinerary and the vouchers.");
 }
 
 export async function assignAction(_previous: FormState, formData: FormData): Promise<FormState> {

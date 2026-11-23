@@ -132,7 +132,7 @@ export async function discardWrittenDraft(actor: SessionUser, quotationId: numbe
 export async function issueWrittenItinerary(actor: SessionUser, quotationId: number, note = "Written itinerary"): Promise<void> {
   const { q, reservationId } = await load(actor, quotationId);
   if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The booking has no travel dates.");
-  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate };
+  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights };
   await getDb().transaction(async (tx) => {
     const [row] = await tx.select().from(writtenItinerary).where(eq(writtenItinerary.reservationId, reservationId)).limit(1).for("update");
     const draft = row?.draft ? writtenSchema.safeParse(row.draft) : null;

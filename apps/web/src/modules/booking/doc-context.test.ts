@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { basisCode, lines, orderReference, roomCounts } from "./doc-context";
+import { AIRPORT_TBC_TEXT, effectiveFlights, flightProblems, MEET_TBC_TEXT } from "@/modules/quotation";
+import { basisCode, lines, orderReference, roomCounts, withFlights } from "./doc-context";
 import { lkrText, packageIncludes } from "./invoice-pdf";
 
 describe("the hotel Reservation Voucher's building blocks (ADR 0034)", () => {
@@ -37,5 +38,34 @@ describe("the invoice's new lines (ADR 0034)", () => {
     const line = (section: string) => ({ section }) as never;
     expect(packageIncludes({ lines: [line("TRANSPORT"), line("ACCOMMODATION"), line("DRIVER_COSTS"), line("ACTIVITIES")] })).toBe("Accommodation, transport, entrance fees and activities");
     expect(packageIncludes({ lines: [] })).toBe("");
+  });
+});
+
+describe("flights at confirmation (ADR 0035)", () => {
+  const plan = { arrival: { flight: "", time: null, pointId: null }, departure: { flight: "UL 505", time: "21:15", pointId: null } };
+
+  it("uses what was entered at confirmation, else what the plan carries", () => {
+    expect(effectiveFlights(plan, null)).toEqual({ arrivalFlight: "", arrivalTime: null, departureFlight: "UL 505", departureTime: "21:15" });
+    const entered = { arrivalFlight: "UL 504", arrivalTime: "07:40", departureFlight: "UL 505", departureTime: "22:00" };
+    expect(effectiveFlights(plan, entered)).toEqual(entered);
+  });
+
+  it("asks for all four on a trip with transport, and for none on Accommodation Only", () => {
+    const none = { arrivalFlight: "", arrivalTime: null, departureFlight: " ", departureTime: null };
+    expect(Object.keys(flightProblems(none, "ROUND_TOUR")).sort()).toEqual(["arrivalFlight", "arrivalTime", "departureFlight", "departureTime"]);
+    expect(flightProblems(none, "TRANSPORT_ONLY")).not.toEqual({});
+    expect(flightProblems(none, "ACCOMMODATION_ONLY")).toEqual({});
+    expect(flightProblems({ arrivalFlight: "UL 504", arrivalTime: "07:40", departureFlight: "UL 505", departureTime: "22:00" }, "ROUND_TOUR")).toEqual({});
+  });
+
+  it("swaps the 'to be confirmed' lines of the first and last day for the real times, and touches no other line", () => {
+    const day = (timeline: { time: string | null; text: string }[]) => ({ timeline }) as never as Parameters<typeof withFlights>[0];
+    const flights = { arrivalFlight: "UL 504", arrivalTime: "07:40", departureFlight: "UL 505", departureTime: "22:00" };
+    const first = withFlights(day([{ time: null, text: MEET_TBC_TEXT }, { time: "10:00", text: "Lunch" }]), true, false, flights);
+    expect(first.timeline).toEqual([{ time: "07:40", text: "Flight lands; meet the guest at the airport" }, { time: "10:00", text: "Lunch" }]);
+    const last = withFlights(day([{ time: null, text: AIRPORT_TBC_TEXT }]), false, true, flights);
+    expect(last.timeline).toEqual([{ time: null, text: "Transfer to the airport for the 22:00 flight" }]);
+    const middle = day([{ time: null, text: MEET_TBC_TEXT }]);
+    expect(withFlights(middle, false, false, flights)).toBe(middle);
   });
 });

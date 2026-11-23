@@ -6,7 +6,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
+import { agentConfirm, approveQuotation, getQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, createCreditNote, getBooking, getCreditNotePdf, getDocumentPdf, listDocuments, reissueDocuments, saveHotelConfirmation, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
@@ -231,6 +231,22 @@ describe("the hotel order's rate, remarks and sign-off (ADR 0034)", () => {
     expect(ctx.includes.some((x) => /accommodation/.test(x))).toBe(true);
     const spec = documentSpecs(ctx).find((x) => x.subject === "stay:0")!;
     expect((await renderDocument(spec, ctx, 2)).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+});
+
+describe("the flights on the documents (ADR 0035)", () => {
+  it("print the flights entered at confirmation or corrected later, not the plan's, once the documents are issued again", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
+    expect((await gatherContext(getDb(), res!.id, source, new Date())).arrival).toEqual({ flight: "UL504", time: "08:00" }); // the plan's own
+    const ctx = await gatherContext(getDb(), res!.id, { ...source, flights: { arrivalFlight: "EK 650", arrivalTime: "09:05", departureFlight: "UL 505", departureTime: "21:30" } }, new Date());
+    expect(ctx.arrival).toEqual({ flight: "EK 650", time: "09:05" });
+    expect(ctx.departure).toEqual({ flight: "UL 505", time: "21:30" });
+
+    await updateFlightDetails(manager.user, id, { arrivalFlight: "EK 650", arrivalTime: "09:05", departureFlight: "UL 505", departureTime: "21:30" });
+    expect((await reissueDocuments(manager.user, id, "Flight changed")).issued).toBe(6);
   });
 });
 

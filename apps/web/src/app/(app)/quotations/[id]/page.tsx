@@ -143,8 +143,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
               [
                 "Flights",
                 [
-                  plan.arrival.time ? `Arrives ${plan.arrival.time}${plan.arrival.flight ? ` (${plan.arrival.flight})` : ""}` : null,
-                plan.departure.time ? `Departs ${plan.departure.time}${plan.departure.flight ? ` (${plan.departure.flight})` : ""}` : null,
+                  q.flights.arrivalTime ? `Arrives ${q.flights.arrivalTime}${q.flights.arrivalFlight ? ` (${q.flights.arrivalFlight})` : ""}` : null,
+                  q.flights.departureTime ? `Departs ${q.flights.departureTime}${q.flights.departureFlight ? ` (${q.flights.departureFlight})` : ""}` : null,
                 ]
                   .filter(Boolean)
                   .join("; ") || null,

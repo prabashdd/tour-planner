@@ -8,6 +8,7 @@ import { formatUsd } from "@/modules/shared";
 import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
 import type { BookingState, BookingView } from "@/modules/booking/server";
 import { KeyValue } from "../../admin/master-data/ui";
+import { FlightFields } from "./flight-fields";
 import {
   acceptClashAction,
   advanceAction,
@@ -16,6 +17,7 @@ import {
   confirmReservationAction,
   convertAction,
   creditNoteAction,
+  flightDetailsAction,
   hotelConfirmationAction,
   reissueAction,
   saveGuestsAction,
@@ -153,9 +155,23 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
     );
   }
 
+  const flightsCard =
+    q.plan.tripType !== "ACCOMMODATION_ONLY" ? (
+      <Card title="Flights" description={`${q.flightsEntered ? "Entered by the Agent when the client confirmed." : "Taken from the quotation."} Correct them here if a flight changes. The price and the day plan stay as approved; issue the documents again to print the new flights.`}>
+        <ActionForm key={JSON.stringify(q.flights)} action={flightDetailsAction} className="flex flex-col gap-4">
+          <input type="hidden" name="quotationId" value={q.id} />
+          <FlightFields flights={q.flights} />
+          <div>
+            <SubmitButton variant="secondary">Save the flights</SubmitButton>
+          </div>
+        </ActionForm>
+      </Card>
+    ) : null;
+
   if (!b) {
     if (!state.canConvert) return null;
     return (
+      <>
       <Card
         title="Convert to a reservation"
         description="The Agent has confirmed that the client accepted. Give the guest details; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Choose the vehicle and driver, then confirm the booking once nothing clashes."
@@ -174,6 +190,8 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
           </div>
         </ActionForm>
       </Card>
+      {flightsCard}
+      </>
     );
   }
 
@@ -229,6 +247,8 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
           </details>
         ) : null}
       </Card>
+
+      {b.can.hotels ? flightsCard : null}
 
       {b.hotels.length && (b.can.hotels || b.hotels.some((h) => h.confirmation)) ? (
         <Card

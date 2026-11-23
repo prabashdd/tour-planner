@@ -4,6 +4,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { formatUsd } from "@/modules/shared";
 import type { PromotionRef } from "@/modules/masterdata/server";
 import type { QuotationView } from "@/modules/quotation/server";
+import { FlightFields } from "./flight-fields";
 import { TransportExtras } from "./transport-extras";
 import {
   addGuideAccommodationAction,
@@ -71,6 +72,13 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
               Your Manager approved this quotation (H/O confirmed): the itinerary and price are locked. Once the client accepts it, confirm it here. Your Manager then makes the reservation and allocates the vehicle and driver.
             </p>
             <input type="hidden" name="quotationId" value={quotation.id} />
+            {quotation.plan.tripType !== "ACCOMMODATION_ONLY" ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-semibold">The client&apos;s flights</p>
+                <p className="text-xs text-muted">Your Manager needs them to meet the guests at the airport and to plan the first and last day. Times are local airport times.</p>
+                <FlightFields flights={quotation.flights} />
+              </div>
+            ) : null}
             <div>
               <SubmitButton>Confirm: the client has accepted</SubmitButton>
             </div>

@@ -1,4 +1,4 @@
-import type { ItineraryDay, PricedQuotation, StayNote } from "@/modules/quotation";
+import { AIRPORT_TBC_TEXT, MEET_TBC_TEXT, type FlightDetails, type ItineraryDay, type PricedQuotation, type StayNote } from "@/modules/quotation";
 import type { Plan } from "@/modules/quotation";
 import { mapsLink, websiteLink } from "./doc-links";
 import type { WrittenItinerary } from "./itinerary-prompt";
@@ -105,6 +105,8 @@ export type RawInputs = {
   reference: string;
   plan: Plan;
   priced: PricedQuotation;
+  /** The flights: entered at confirmation, else the plan's own (ADR 0035). */
+  flights?: FlightDetails;
   startDate: string;
   endDate: string;
   reservation: { leadName: string; leadEmail: string; leadPhone: string; requests: string };
@@ -167,6 +169,22 @@ function partyText(plan: Plan): string {
   return [`${plan.adults} adult${plan.adults === 1 ? "" : "s"}`, kids ? `${kids} child${kids === 1 ? "" : "ren"}` : "", plan.infants ? `${plan.infants} infant${plan.infants === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
 }
 
+/**
+ * A day planned before the flight was known says "flight time to be confirmed" (ADR 0035). Once the flights are entered, the documents say the real thing:
+ * the first day's meeting at the airport gets the landing time, the last day's transfer names the flight's time.
+ */
+export function withFlights(day: ItineraryDay, first: boolean, last: boolean, flights: FlightDetails): ItineraryDay {
+  if (!(first || last)) return day;
+  return {
+    ...day,
+    timeline: day.timeline.map((t) => {
+      if (first && t.text === MEET_TBC_TEXT && flights.arrivalTime) return { ...t, time: flights.arrivalTime, text: "Flight lands; meet the guest at the airport" };
+      if (last && t.text === AIRPORT_TBC_TEXT && flights.departureTime) return { ...t, text: `Transfer to the airport for the ${flights.departureTime} flight` };
+      return t;
+    }),
+  };
+}
+
 /** What the planner needs and a client does not: timing warnings and the "may not fit" flags. */
 function clean(day: ItineraryDay): ItineraryDay {
   return { ...day, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
@@ -180,7 +198,8 @@ function mealPlanOver(days: readonly ItineraryDay[], stay: StayNote): string {
 
 export function buildContext(raw: RawInputs): DocumentContext {
   const { plan, priced } = raw;
-  const days = priced.itinerary.map(clean);
+  const flights: FlightDetails = raw.flights ?? { arrivalFlight: plan.arrival.flight, arrivalTime: plan.arrival.time, departureFlight: plan.departure.flight, departureTime: plan.departure.time };
+  const days = priced.itinerary.map(clean).map((d, i, all) => withFlights(d, i === 0, i === all.length - 1, flights));
   const stays: StayInfo[] = priced.stays.map((s) => {
     const planned = plan.stays.find((x) => x.position === s.position);
     const hotel = planned ? raw.hotels.get(planned.propertyId) : undefined;
@@ -265,8 +284,8 @@ export function buildContext(raw: RawInputs): DocumentContext {
     startDate: raw.startDate,
     endDate: raw.endDate,
     nights: priced.summary.nights,
-    arrival: { flight: plan.arrival.flight, time: plan.arrival.time },
-    departure: { flight: plan.departure.flight, time: plan.departure.time },
+    arrival: { flight: flights.arrivalFlight, time: flights.arrivalTime },
+    departure: { flight: flights.departureFlight, time: flights.departureTime },
     days,
     stays,
     places,

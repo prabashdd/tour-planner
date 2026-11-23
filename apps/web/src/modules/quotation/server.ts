@@ -50,7 +50,7 @@ export { getItineraryForClient, isShareable } from "./client-view";
 export type { ClientItinerary } from "./client-view";
 export { pictureSubjects } from "./picture-subjects";
 export type { PictureSubjects } from "./picture-subjects";
-export { agentConfirm, LIFECYCLE_MOVES, moveQuotation } from "./lifecycle";
+export { agentConfirm, LIFECYCLE_MOVES, moveQuotation, updateFlightDetails } from "./lifecycle";
 export type { MovedQuotation } from "./lifecycle";
 export type { MiscRow } from "./pricing";
 export * from "./schema";

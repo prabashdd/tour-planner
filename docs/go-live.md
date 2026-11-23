@@ -2,6 +2,15 @@
 
 Kept up to date as the build goes on. The live view of the demo data is **Master data > Demo data** in the portal (`/admin/master-data/demo-data`).
 
+## 0. Pending in every live environment (tick off per environment)
+
+- [ ] **Apply migrations 0026 to 0030** with `npm run db:migrate` (0026 AGENT_CONFIRMED status, 0027 hotel confirmations, 0028 drops manager assignment and team policy, 0029 credit notes and the hotel order's rate, approver and remarks, **0030 flight details at the Agent's confirmation**). Done in the local development database only.
+- [ ] **Settings to enter** (Head Office): VAT registration number, fax, accounts office address and email, the six bank fields and the credit note prefix, the hotel reference pattern and confirm-after days, and the Itinerary's emergency contacts, important notes and tips (see section 4).
+- [ ] Check the **standard arrival and departure times** (Settings > Quotations, 12:00 and 18:00 to start): they plan the first and last day while a flight is not known (ADR 0035). Tell Agents the flights are now asked for when they confirm.
+- [ ] Set `BLOB_READ_WRITE_TOKEN` (uploaded pictures, ADR 0025).
+- [ ] Documents issued before the changes: click "Issue documents again" on each live booking to get the new vouchers.
+- [ ] Update the FRS text for the changed flow (sections 2.4, FR-2.5, FR-5.4, FR-10, FR-11, FR-12; ADRs 0026 to 0035).
+
 ## 1. Demo data to replace, then remove
 
 Everything flagged `source = DEMO` is invented so quotations can be tried. It is hidden from quotations by Settings > System > "Show demo data", and must be **replaced with real data and then deleted** before go-live.
@@ -27,7 +36,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 ## 2. Real data still to collect
 
 - **City tours** (ADR 0015, Administration > City tours): 18 tours are in the development database from the owner's sheets. The itinerary wording of the stops (what the guests read, minutes at each stop, each tour's opening and closing lines) is **empty**: Head Office drafts it with the Draft with AI button (or the ChatGPT prompt), reads it and saves. A **seed script** for a fresh environment is to be written once the owner has sent all the data (the converted City Tour sheet is in `.scratch/city-tours.json`, git-ignored). Still to confirm with the owner: Koneswaram Temple's "$1" sits in the group-rate column of the sheet (entered as a group charge), SAARC fees where they differ from Foreign (the Colombo tour's stops), the months for Whale Watching and other seasonal stops, and the SAARC child fee where only an adult fee is given (it is the adult fee).
-- The business's sample vouchers, logo and letterhead files (Phase 6 is built without them; the layouts will follow the samples).
+- The business's sample documents arrived on 2026-11-24 and are in the vouchers (ADR 0034). Still to collect: the real bank details, accounts office contact, emergency contacts, and the standard notes and tips wording.
 - Current insurance and licence dates for the fleet (the imported ones have expired, so every vehicle needs a Manager to accept a clash).
 - The Reports the business wants (Phase 7).
 

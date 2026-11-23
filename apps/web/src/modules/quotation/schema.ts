@@ -56,6 +56,8 @@ export const quotation = quotationSchema.table(
     /** Set when a manager review is needed (low markup or team policy); fixed when the quotation is submitted or finalized. */
     reviewRequired: boolean("review_required").notNull().default(false),
     lastComment: text("last_comment"),
+    /** ADR 0035: the flights entered when the Agent confirmed (or a Manager corrected later). Null until then; the plan's own arrival and departure apply. */
+    flightDetails: jsonb("flight_details").$type<{ arrivalFlight: string; arrivalTime: string | null; departureFlight: string; departureTime: string | null }>(),
     validUntil: date("valid_until", { mode: "string" }),
     submittedAt: stamp("submitted_at"),
     finalizedAt: stamp("finalized_at"),
