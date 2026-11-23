@@ -1,12 +1,13 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { contactsFor } from "@/modules/identity/server";
 import { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
 import type { PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation, pictureSubjects } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
-import { buildContext, documentSpecs, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
+import { buildContext, documentSpecs, lines, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
 import { tripPictures } from "./pictures";
 import { document, hotelConfirmation, reservation, reservationGuest } from "./schema";
@@ -38,10 +39,10 @@ async function documentPictures(db: DbOrTx, source: DocumentSource, vehicleId: n
 }
 
 /** Gather everything the documents say, as of now. Pure data in, so the result can be shown or tested without making a PDF. */
-export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date): Promise<DocumentContext> {
+export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date, printedById?: string): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo]= await Promise.all([
+  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo, fax, orderFormat, confirmDays, emergency, notes, tips, printer] = await Promise.all([
     issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, reservationId)),
@@ -56,11 +57,23 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     getSetting("company.website", db),
     getSetting("company.document_footer", db),
     getSetting("company.vat_registration_no", db),
+    getSetting("company.fax", db),
+    getSetting("documents.hotel_order_reference_format", db),
+    getSetting("documents.hotel_confirm_days", db),
+    getSetting("documents.emergency_contacts", db),
+    getSetting("documents.itinerary_notes", db),
+    getSetting("documents.itinerary_tips", db),
+    printedById ? contactsFor([printedById]) : Promise.resolve(new Map<string, { firstName: string; lastName: string; phone: string | null }>()),
   ]);
+  const printer1 = printedById ? printer.get(printedById) : undefined;
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
   return buildContext({
-    company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim() },
+    company: { name: String(name), address: String(address), phone: String(phone), fax: String(fax), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim() },
+    docs: { orderReferenceFormat: String(orderFormat), confirmDays: Number(confirmDays), emergencyContacts: lines(String(emergency)), notes: lines(String(notes)), tips: lines(String(tips)) },
+    printedBy: printer1 ? { name: `${printer1.firstName} ${printer1.lastName}`.trim(), phone: printer1.phone ?? "" } : null,
+    printedAt: now.toLocaleString("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", ""),
+    confirmedIso: (res.confirmedAt ?? now).toISOString().slice(0, 10),
     reference: source.reference,
     plan: source.plan,
     priced: source.priced,
@@ -73,7 +86,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     hotels,
     attractions,
     pictures: await documentPictures(db, source, res.vehicleId ?? null),
-    hotelConfirmations: new Map(confirmations.map((c) => [c.position, { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn }])),
+    hotelConfirmations: new Map(confirmations.map((c) => [c.position, { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn, agreedRate: c.agreedRate, rateApprovedBy: c.rateApprovedBy, remarks: c.remarks }])),
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
     written,
   });
@@ -85,7 +98,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
  */
 export async function issueDocuments(tx: Tx, args: { reservationId: number; source: DocumentSource; actorId: string; note: string | null; now?: Date; /** Only these documents (the written itinerary re-issues the Itinerary alone). */ only?: (spec: DocumentSpec) => boolean }): Promise<{ issued: number }> {
   const now = args.now ?? new Date();
-  const ctx = await gatherContext(tx, args.reservationId, args.source, now);
+  const ctx = await gatherContext(tx, args.reservationId, args.source, now, args.actorId);
   let issued = 0;
   for (const spec of documentSpecs(ctx)) {
     if (args.only && !args.only(spec)) continue;
@@ -95,7 +108,7 @@ export async function issueDocuments(tx: Tx, args: { reservationId: number; sour
       .where(and(eq(document.reservationId, args.reservationId), eq(document.kind, spec.kind), eq(document.subject, spec.subject)))
       .orderBy(desc(document.version))
       .limit(1);
-    const pdf = await renderDocument(spec, ctx);
+    const pdf = await renderDocument(spec, ctx, (latest?.v ?? 0) + 1);
     await tx.insert(document).values({ reservationId: args.reservationId, kind: spec.kind, subject: spec.subject, title: spec.title, version: (latest?.v ?? 0) + 1, issuedAt: now, issuedBy: args.actorId, note: args.note, pdf });
     issued++;
   }

@@ -7,7 +7,7 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
-import { assignResources, confirmReservation, convertToReservation, getBooking, getDocumentPdf, listDocuments, reissueDocuments, saveHotelConfirmation, type GuestDetails } from "./server";
+import { assignResources, confirmReservation, convertToReservation, createCreditNote, getBooking, getCreditNotePdf, getDocumentPdf, listDocuments, reissueDocuments, saveHotelConfirmation, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
@@ -210,6 +210,59 @@ describe("who at the hotel confirmed, and which Manager took it (ADR 0030)", () 
     expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, hotelContact: " " }))).fieldErrors).toHaveProperty("hotelContact");
     expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, confirmedOn: "soon" }))).fieldErrors).toHaveProperty("confirmedOn");
     expect((await getBooking(agent.user, id)).booking!.hotels).toEqual([]); // an Agent does not see it
+  });
+});
+
+describe("the hotel order's rate, remarks and sign-off (ADR 0034)", () => {
+  it("keeps the agreed rate, who approved it and the remarks, and puts them on the voucher context with the nights and who issued it", async () => {
+    const id = await confirmed();
+    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02", agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee", remarks: "Good rooms with a view\nRooms next to each other" });
+    expect((await getBooking(manager.user, id)).booking!.hotels[0]!.confirmation).toMatchObject({ agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee", remarks: "Good rooms with a view\nRooms next to each other" });
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date(), manager.user.id);
+    const hill = ctx.stays[0]!;
+    expect(hill.confirmation).toMatchObject({ agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee" });
+    expect(hill.nightly.map((n) => n.date)).toEqual(["2027-01-10", "2027-01-11"]);
+    expect(hill.nightly[0]!.basis).toBe("BB");
+    expect(hill.roomCounts.single + hill.roomCounts.double + hill.roomCounts.triple + hill.roomCounts.family).toBe(hill.rooms.length);
+    expect(ctx.printedBy?.name).toBe(`${manager.user.firstName} ${manager.user.lastName}`.trim());
+    expect(ctx.docs).toMatchObject({ orderReferenceFormat: "{ref}/H{n}", confirmDays: 1 });
+    expect(ctx.includes.some((x) => /accommodation/.test(x))).toBe(true);
+    const spec = documentSpecs(ctx).find((x) => x.subject === "stay:0")!;
+    expect((await renderDocument(spec, ctx, 2)).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+});
+
+describe("credit notes (ADR 0034)", () => {
+  it("a Manager takes an amount off the invoice; each has its own number and PDF, and the total cannot pass the invoice", async () => {
+    const id = await confirmed();
+    const invoiceTotal = (await getBooking(manager.user, id)).booking!.invoice!.versions[0]!.totalCents;
+    expect((await getBooking(manager.user, id)).booking!.can.creditNote).toBe(true);
+    expect((await getBooking(agent.user, id)).booking!.can.creditNote).toBe(false);
+
+    expect((await fails(createCreditNote(agent.user, id, { amount: "10", reason: "Hotel changed" }))).code).toBe("forbidden");
+    expect((await fails(createCreditNote(manager.user, id, { amount: "ten", reason: "Hotel changed" }))).fieldErrors).toHaveProperty("amount");
+    expect((await fails(createCreditNote(manager.user, id, { amount: "0", reason: "Hotel changed" }))).fieldErrors).toHaveProperty("amount");
+    expect((await fails(createCreditNote(manager.user, id, { amount: "10", reason: " " }))).fieldErrors).toHaveProperty("reason");
+
+    const first = await createCreditNote(manager.user, id, { amount: "12.50", reason: "One night fewer at Hill Hotel" });
+    expect(first.number).toMatch(/^CN-\d{4}-00001$/);
+    const second = await createCreditNote(manager.user, id, { amount: "5", reason: "Entrance fee refunded" });
+    expect(second.number).toMatch(/^CN-\d{4}-00002$/);
+    const over = await fails(createCreditNote(manager.user, id, { amount: String(invoiceTotal / 100), reason: "Too much" }));
+    expect(over.fieldErrors).toHaveProperty("amount");
+
+    const notes = (await getBooking(manager.user, id)).booking!.invoice!.creditNotes;
+    expect(notes.map((n) => [n.number, n.amountCents, n.reason])).toEqual([
+      [second.number, 500, "Entrance fee refunded"],
+      [first.number, 1250, "One night fewer at Hill Hotel"],
+    ]);
+    const pdf = await getCreditNotePdf(manager.user, id, notes[1]!.id);
+    expect(pdf!.filename).toBe(`${first.number}.pdf`);
+    expect(pdf!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(await getCreditNotePdf(agent.user, id, notes[1]!.id)).toBeNull(); // an Agent never sees one
+    expect((await fails(getCreditNotePdf(otherAgent.user, id, notes[1]!.id))).code).toBe("not_found");
   });
 });
 

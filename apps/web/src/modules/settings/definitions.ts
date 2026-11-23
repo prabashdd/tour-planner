@@ -23,7 +23,7 @@ export type SettingType =
   /** A write-only API key: stored encrypted, never shown again, never audited by value (see secrets.ts). */
   | "secret";
 
-export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "ratesync" | "citytours" | "ai" | "google" | "notifications" | "access" | "system";
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "documents" | "ratesync" | "citytours" | "ai" | "google" | "notifications" | "access" | "system";
 
 export type SettingDefinition = {
   readonly key: string;
@@ -49,7 +49,8 @@ export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; descr
   { id: "company", label: "Company profile", description: "Shown on vouchers, invoices and emails (FR-12.4)." },
   { id: "pricing", label: "Pricing", description: "Rates and rules the quotation engine applies (FR-4.7, FR-5.5, FR-7.3, FR-9.1, FR-10)." },
   { id: "quotation", label: "Quotations", description: "What every quotation states (FR-9.4)." },
-  { id: "invoice", label: "Invoices", description: "Invoice numbering (FR-12.4)." },
+  { id: "invoice", label: "Invoices", description: "Invoice and credit note numbering, the exchange rate line and the bank details printed on them (FR-12.4)." },
+  { id: "documents", label: "Documents", description: "What the hotel Reservation Vouchers and the Itinerary say besides the booking itself (ADR 0034)." },
   { id: "citytours", label: "City tours", description: "Rules for pricing a city tour's stops (ADR 0015). Each tour and stop has its own settings on the City tours screen." },
   { id: "ai", label: "AI drafting", description: "Drafts the wording of city tour itineraries with OpenAI (ChatGPT). Head Office reads and approves every draft before it is saved. Only tour and stop names are sent, never guest or booking details. The key is write-only and stored encrypted. Administrators only.", adminOnly: true },
   { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
@@ -66,6 +67,9 @@ export const SETTING_DEFINITIONS = [
   { key: "company.phone", group: "company", label: "Phone", type: "phone", default: "" },
   { key: "company.email", group: "company", label: "Contact email", type: "email", default: "" },
   { key: "company.website", group: "company", label: "Website", type: "url", default: "" },
+  { key: "company.fax", group: "company", label: "Fax", type: "phone", default: "", help: "Printed in the letterhead of the hotel Reservation Vouchers." },
+  { key: "company.accounts_address", group: "company", label: "Accounts office address", type: "textarea", default: "", maxLength: 400, help: "Printed on invoices and credit notes. Leave empty to use the address above." },
+  { key: "company.accounts_email", group: "company", label: "Accounts email", type: "email", default: "", help: "Printed on invoices and credit notes. Leave empty to use the contact email above." },
   { key: "company.vat_registration_no", group: "company", label: "VAT registration number", type: "text", default: "", maxLength: 40, help: "Printed on the hotel Reservation Vouchers, so that a hotel's invoice carries it." },
   { key: "company.document_footer", group: "company", label: "Voucher and invoice footer", type: "textarea", default: "", maxLength: 600, help: "A short line printed at the bottom of every PDF." },
 
@@ -93,6 +97,21 @@ export const SETTING_DEFINITIONS = [
   { key: "invoice.number_prefix", group: "invoice", label: "Invoice number prefix", type: "text", default: "INV", required: true, maxLength: 10 },
   { key: "invoice.number_digits", group: "invoice", label: "Digits in the running number", type: "integer", default: 5, required: true, min: 3, max: 10 },
   { key: "invoice.number_includes_year", group: "invoice", label: "Include the year and restart each year", type: "boolean", default: true },
+  { key: "invoice.credit_note_prefix", group: "invoice", label: "Credit note number prefix", type: "text", default: "CN", required: true, maxLength: 10, help: "Credit notes use the same digits and year rule as invoices, with their own running number." },
+  { key: "invoice.show_lkr", group: "invoice", label: "Show the total in rupees as well", type: "boolean", default: true, help: "Prints the exchange rate the quotation was priced at and the total in rupees under the US dollar total." },
+  { key: "invoice.bank_beneficiary", group: "invoice", label: "Bank: beneficiary", type: "text", default: "", maxLength: 120, help: "The bank details are printed on invoices. Leave them all empty to print none." },
+  { key: "invoice.bank_account_type", group: "invoice", label: "Bank: account type", type: "text", default: "", maxLength: 60 },
+  { key: "invoice.bank_name", group: "invoice", label: "Bank: name", type: "text", default: "", maxLength: 120 },
+  { key: "invoice.bank_account_no", group: "invoice", label: "Bank: account number", type: "text", default: "", maxLength: 40 },
+  { key: "invoice.bank_branch", group: "invoice", label: "Bank: branch address", type: "textarea", default: "", maxLength: 300 },
+  { key: "invoice.bank_swift", group: "invoice", label: "Bank: SWIFT code", type: "text", default: "", maxLength: 20 },
+
+  // ---- Documents
+  { key: "documents.hotel_order_reference_format", group: "documents", label: "Hotel Reservation Voucher reference", type: "text", default: "{ref}/H{n}", required: true, maxLength: 60, help: "{ref} is the quotation reference, {n} the hotel's number on the trip (1, 2, ...), {mm} and {yy} the month and year the booking was confirmed. Other text is printed as it is, for example RED/{mm}/{yy}/{ref}-{n}." },
+  { key: "documents.hotel_confirm_days", group: "documents", label: "Hotel: booking counts as confirmed after", type: "integer", default: 1, required: true, min: 0, max: 14, unit: "days", help: "The Reservation Voucher says the booking is considered confirmed if the hotel does not revert within this time. 0 leaves the sentence out." },
+  { key: "documents.emergency_contacts", group: "documents", label: "Itinerary: emergency contacts", type: "textarea", default: "", maxLength: 800, help: "One contact per line, for example: Operations, Mr Perera, +94 77 123 4567. Printed on the Itinerary; empty prints nothing." },
+  { key: "documents.itinerary_notes", group: "documents", label: "Itinerary: important notes", type: "textarea", default: "", maxLength: 2000, help: "One note per line (check-in and check-out times, valuables, vehicle rules...). Printed on the Itinerary under Important notes." },
+  { key: "documents.itinerary_tips", group: "documents", label: "Itinerary: travel tips", type: "textarea", default: "", maxLength: 2000, help: "One tip per line (SIM cards, currency, clothing, plug adapters...). Printed on the Itinerary under Tips." },
 
   // ---- City tours
   { key: "citytour.suggest_in_planner", group: "citytours", label: "Suggest city tours to Agents", type: "boolean", default: true, help: "Off hides every city tour from Step 6 at once; tours already on a quotation keep pricing." },

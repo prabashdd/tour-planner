@@ -11,6 +11,7 @@ import {
   confirmReservation,
   convertToReservation,
   createClientLink,
+  createCreditNote,
   createWrittenDraft,
   discardWrittenDraft,
   issueWrittenItinerary,
@@ -88,7 +89,7 @@ export async function hotelConfirmationAction(_previous: FormState, formData: Fo
   const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
   try {
-    await saveHotelConfirmation(actor, id, Number(text(formData, "position")), { hotelContact: text(formData, "hotelContact"), reference: text(formData, "reference"), confirmedOn: text(formData, "confirmedOn") });
+    await saveHotelConfirmation(actor, id, Number(text(formData, "position")), { hotelContact: text(formData, "hotelContact"), reference: text(formData, "reference"), confirmedOn: text(formData, "confirmedOn"), agreedRate: text(formData, "agreedRate"), rateApprovedBy: text(formData, "rateApprovedBy"), remarks: text(formData, "remarks") });
   } catch (error) {
     return failed(error, formData);
   }
@@ -174,6 +175,18 @@ export async function reissueAction(_previous: FormState, formData: FormData): P
     return failed(error, formData);
   }
   return done(id, `Invoice version ${version} issued. The earlier versions are kept.`);
+}
+
+export async function creditNoteAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const id = quotationId(formData);
+  let number = "";
+  try {
+    number = (await createCreditNote(actor, id, { amount: text(formData, "amount"), reason: text(formData, "reason") })).number;
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, `Credit note ${number} issued.`);
 }
 
 export async function createLinkAction(_previous: FormState, formData: FormData): Promise<FormState> {

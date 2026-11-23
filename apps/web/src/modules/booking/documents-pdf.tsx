@@ -1,5 +1,5 @@
 import { Document, Image, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
-import type { ActivityInfo, DocumentContext, DocumentSpec, StayInfo } from "./doc-context";
+import { lines, orderReference, type ActivityInfo, type DocumentContext, type DocumentSpec, type StayInfo } from "./doc-context";
 import { Anchor, Band, BRAND, Field, Footer, INK, kit, LINE, longDate, MUTED, SOFT, weekdayDate } from "./pdf-kit";
 
 const KIND = { ADULT: "adult", KID: "child", INFANT: "infant" } as const;
@@ -215,6 +215,49 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
               ) : null}
             </View>
           ) : null}
+          {ctx.includes.length ? (
+            <View style={{ marginTop: 10 }} wrap={false}>
+              <Text style={[kit.h2, { marginBottom: 6 }]}>Your price includes</Text>
+              {ctx.includes.map((x) => (
+                <Text key={x} style={{ marginBottom: 2 }}>
+                  {"- "}
+                  {x}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {ctx.docs.emergencyContacts.length ? (
+            <View style={{ marginTop: 10 }} wrap={false}>
+              <Text style={[kit.h2, { marginBottom: 6 }]}>Emergency contacts</Text>
+              {ctx.docs.emergencyContacts.map((x) => (
+                <Text key={x} style={{ marginBottom: 2 }}>
+                  {x}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {ctx.docs.notes.length ? (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[kit.h2, { marginBottom: 6 }]}>Important notes</Text>
+              {ctx.docs.notes.map((x, i) => (
+                <Text key={i} style={{ marginBottom: 2 }}>
+                  {"- "}
+                  {x}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {ctx.docs.tips.length ? (
+            <View style={{ marginTop: 10 }}>
+              <Text style={[kit.h2, { marginBottom: 6 }]}>Tips for your trip</Text>
+              {ctx.docs.tips.map((x, i) => (
+                <Text key={i} style={{ marginBottom: 2 }}>
+                  {"- "}
+                  {x}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           <View style={[kit.rule, { marginTop: 18, paddingTop: 8 }]} wrap={false}>
             <Text style={kit.small}>This is your planned itinerary. Timings are approximate and may change on the day.</Text>
             <Text style={kit.small}>
@@ -234,52 +277,102 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
 // The Reservation Voucher: one per hotel, for that hotel (ADR 0028)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export function ReservationVoucherDocument({ ctx, stay }: { ctx: DocumentContext; stay: StayInfo }) {
+const COUNT_COLUMNS: { key: keyof StayInfo["roomCounts"]; label: string; width: number }[] = [
+  { key: "single", label: "SGL", width: 34 },
+  { key: "double", label: "DBL/TWN", width: 52 },
+  { key: "triple", label: "TRPL", width: 38 },
+  { key: "family", label: "Family", width: 42 },
+];
+
+/** What is printed at the foot of a voucher: who issued it and when, as the hotel order has it. */
+const printedLine = (ctx: DocumentContext) => [ctx.company.footer || ctx.company.name, ctx.printedBy?.name ? `Printed by ${ctx.printedBy.name}` : "", ctx.printedAt ? `Printed ${ctx.printedAt}` : ""].filter(Boolean).join(" · ");
+
+export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: DocumentContext; stay: StayInfo; version?: number }) {
+  const reference = orderReference(ctx.docs.orderReferenceFormat, { ref: ctx.reference, position: stay.position, confirmedIso: ctx.confirmedIso });
+  const c = stay.confirmation;
+  const remarks = [...(c ? lines(c.remarks) : []), ...(ctx.requests ? [ctx.requests] : []), ...(stay.dietary.length ? [`Dietary needs: ${stay.dietary.join("; ")}`] : []), ...(stay.inclusions.length ? [`Hotel inclusions: ${stay.inclusions.join(", ")}`] : [])];
+  const contact = [ctx.company.phone ? `Tel ${ctx.company.phone}` : "", ctx.company.fax ? `Fax ${ctx.company.fax}` : "", ctx.company.email, ctx.company.website].filter(Boolean).join("  ·  ");
   return (
     <Doc title={`Reservation voucher: ${stay.property}`} ctx={ctx}>
       <Page size="A4" style={kit.page}>
-        <Band title="RESERVATION VOUCHER" lines={[stay.property, `${ctx.reference}/H${stay.position + 1}`, `Confirmed ${ctx.confirmedOn}`]} />
+        <Band title="RESERVATION VOUCHER" lines={[reference, ...(version > 1 ? [`Version ${version}`] : []), `Confirmed ${ctx.confirmedOn}`]} />
         <View style={kit.body}>
-          <Text style={kit.eyebrow}>Reservation at</Text>
+          <View style={{ marginBottom: 12 }}>
+            <Text style={kit.strong}>{ctx.company.name}</Text>
+            {ctx.company.address ? <Text style={kit.small}>{ctx.company.address}</Text> : null}
+            {contact ? <Text style={kit.small}>{contact}</Text> : null}
+          </View>
+
+          <Text style={kit.eyebrow}>To</Text>
           <Text style={kit.h1}>{stay.property}</Text>
           <Text style={{ fontSize: 11, color: MUTED, marginTop: 3, marginBottom: 12 }}>
             {stay.destination} · {longDate(stay.checkIn)} to {longDate(stay.checkOut)} ({stay.nights} night{stay.nights === 1 ? "" : "s"})
           </Text>
+
           <View style={[kit.row, { gap: 24 }]}>
             <View style={{ flex: 1 }}>
-              <Field label="Check-in">{`${weekdayDate(stay.checkIn)}${stay.checkInTime ? `, from ${stay.checkInTime}` : ""}`}</Field>
-              <Field label="Check-out">{`${weekdayDate(stay.checkOut)}${stay.checkOutTime ? `, by ${stay.checkOutTime}` : ""}`}</Field>
-              <Field label="Meal plan">{stay.mealPlan || "As booked"}</Field>
+              <Field label="Reference no">{reference}</Field>
+              <Field label="Tour no">{ctx.reference}</Field>
+              <Field label="Customer">{`${ctx.lead.name || ctx.clientName}${ctx.party ? ` (${ctx.party})` : ""}`}</Field>
             </View>
             <View style={{ flex: 1 }}>
-              <Field label="Lead guest">{ctx.lead.name}</Field>
-              <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
-              <Field label="Party">{ctx.party}</Field>
+              <Field label="Number of nights">{String(stay.nights)}</Field>
+              <Field label="Check-in">{`${weekdayDate(stay.checkIn)}${stay.checkInTime ? `, from ${stay.checkInTime}` : ""}`}</Field>
+              <Field label="Check-out">{`${weekdayDate(stay.checkOut)}${stay.checkOutTime ? `, by ${stay.checkOutTime}` : ""}`}</Field>
             </View>
           </View>
-
-          <Text style={[kit.h2, { marginTop: 6, marginBottom: 5 }]}>Rooms</Text>
-          <Text style={kit.strong}>{stay.roomType}</Text>
-          {stay.rooms.map((r) => (
-            <Text key={r}>{r}</Text>
-          ))}
-          {stay.inclusions.length ? <Field label="Hotel inclusions">{stay.inclusions.join(", ")}</Field> : null}
-          {stay.dietary.length ? <Field label="Dietary needs">{stay.dietary.join("; ")}</Field> : null}
-
-          <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Guests</Text>
-          <Text>{ctx.guests.map((g) => `${g.name} (${KIND[g.kind]})`).join(", ")}</Text>
-          {ctx.requests ? <Field label="Special requests">{ctx.requests}</Field> : null}
-
-          {stay.confirmation ? (
-            <>
-              <Text style={[kit.h2, { marginTop: 10, marginBottom: 5 }]}>Confirmation</Text>
-              <Field label="Confirmed by the hotel">{`${stay.confirmation.hotelContact}${stay.confirmation.reference ? `, confirmation no. ${stay.confirmation.reference}` : ""}`}</Field>
-              <Field label={`Taken by ${ctx.company.name}`}>{`${stay.confirmation.managerName}, ${longDate(stay.confirmation.confirmedOn)}`}</Field>
-            </>
+          <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
+          {ctx.docs.confirmDays > 0 ? (
+            <Text style={[kit.strong, { marginBottom: 8 }]}>
+              Booking will be considered confirmed if you do not revert within {ctx.docs.confirmDays} day{ctx.docs.confirmDays === 1 ? "" : "s"}.
+            </Text>
           ) : null}
 
-          <Text style={[kit.h2, { marginTop: 12, marginBottom: 5 }]}>Terms of this reservation</Text>
-          <View wrap={false}>
+          <View style={[kit.row, { borderBottomWidth: 1, borderBottomColor: INK, paddingBottom: 3, marginTop: 4 }]}>
+            <Text style={[kit.label, { width: 70 }]}>Required date</Text>
+            <Text style={[kit.label, { flex: 1 }]}>Room category</Text>
+            <Text style={[kit.label, { width: 36 }]}>Basis</Text>
+            {COUNT_COLUMNS.map((col) => (
+              <Text key={col.key} style={[kit.label, { width: col.width, textAlign: "right" }]}>
+                {col.label}
+              </Text>
+            ))}
+          </View>
+          {stay.nightly.map((n) => (
+            <View key={n.date} style={[kit.row, { paddingVertical: 4, borderBottomWidth: 0.5, borderBottomColor: LINE }]} wrap={false}>
+              <Text style={{ width: 70 }}>{longDate(n.date)}</Text>
+              <Text style={{ flex: 1 }}>{stay.roomType}</Text>
+              <Text style={{ width: 36 }}>{n.basis || "-"}</Text>
+              {COUNT_COLUMNS.map((col) => (
+                <Text key={col.key} style={{ width: col.width, textAlign: "right" }}>
+                  {stay.roomCounts[col.key] || "-"}
+                </Text>
+              ))}
+            </View>
+          ))}
+          {stay.rooms.length ? <Text style={[kit.small, { marginTop: 4 }]}>{stay.rooms.join(" · ")}</Text> : null}
+          {ctx.guests.length ? <Text style={[kit.small, { marginTop: 2 }]}>Guests: {ctx.guests.map((g) => `${g.name} (${KIND[g.kind]})`).join(", ")}</Text> : null}
+
+          {c?.agreedRate ? <Field label="Applicable rate">{`${c.agreedRate}${c.rateApprovedBy ? `  /  rate approved by ${c.rateApprovedBy}` : ""}`}</Field> : null}
+
+          {remarks.length ? (
+            <View style={{ marginTop: 6 }}>
+              <Text style={kit.label}>Remarks</Text>
+              {remarks.map((r, i) => (
+                <Text key={i}>{r}</Text>
+              ))}
+            </View>
+          ) : null}
+
+          {c ? (
+            <View style={[kit.row, { gap: 24, marginTop: 8 }]} wrap={false}>
+              <Field label="Confirmed by (hotel)" width={170}>{`${c.hotelContact}${c.reference ? `, no. ${c.reference}` : ""}`}</Field>
+              <Field label="Confirmed to" width={150}>{c.managerName}</Field>
+              <Field label="Confirmed date" width={100}>{longDate(c.confirmedOn)}</Field>
+            </View>
+          ) : null}
+
+          <View style={{ marginTop: 10 }} wrap={false}>
             <Text style={{ marginBottom: 4 }}>Please reserve and confirm the above arrangements. Clients will arrive for the given meal against the day.</Text>
             <Text style={{ marginBottom: 4 }}>
               Payment by {ctx.company.name} for above accommodation in standard rooms (unless specified otherwise) and meals on buffet or set menu. Any other meals or extras will have to be settled by clients.
@@ -293,13 +386,17 @@ export function ReservationVoucherDocument({ ctx, stay }: { ctx: DocumentContext
             <Text>Please return duplicate duly signed as confirmation, and triplicate along with your bill.</Text>
           </View>
 
-          <View style={[kit.rule, { marginTop: 18, paddingTop: 7 }]} wrap={false}>
-            <Text style={kit.small}>
-              Please present this voucher on arrival. Booked through {ctx.company.name}{ctx.company.phone ? ` (${ctx.company.phone})` : ""}. Reference {ctx.reference}. This voucher shows no prices.
-            </Text>
+          <View style={[kit.rule, { marginTop: 14, paddingTop: 7 }]} wrap={false}>
+            {ctx.printedBy ? (
+              <Text style={kit.strong}>
+                {ctx.printedBy.name}
+                {ctx.printedBy.phone ? ` - ${ctx.printedBy.phone}` : ""}
+              </Text>
+            ) : null}
+            <Text style={kit.small}>{ctx.company.name}</Text>
           </View>
         </View>
-        <Footer company={ctx.company.name} note={ctx.company.footer} />
+        <Footer company={ctx.company.name} note={printedLine(ctx)} />
       </Page>
     </Doc>
   );
@@ -469,7 +566,7 @@ export function ActivityVoucherDocument({ ctx, activity }: { ctx: DocumentContex
 }
 
 /** One document as PDF bytes. */
-export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext): Promise<Buffer> {
+export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext, version = 1): Promise<Buffer> {
   if (spec.kind === "ITINERARY") return renderToBuffer(<ItineraryDocument ctx={ctx} />);
   if (spec.subject === "transport") return renderToBuffer(<TransportVoucherDocument ctx={ctx} />);
   if (spec.subject === "guide") return renderToBuffer(<GuideVoucherDocument ctx={ctx} />);
@@ -481,5 +578,5 @@ export async function renderDocument(spec: DocumentSpec, ctx: DocumentContext): 
   const position = Number(spec.subject.replace("stay:", ""));
   const stay = ctx.stays.find((s) => s.position === position);
   if (!stay) throw new Error(`No stay for ${spec.subject}`);
-  return renderToBuffer(<ReservationVoucherDocument ctx={ctx} stay={stay} />);
+  return renderToBuffer(<ReservationVoucherDocument ctx={ctx} stay={stay} version={version} />);
 }

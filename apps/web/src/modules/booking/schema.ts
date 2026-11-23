@@ -97,6 +97,10 @@ export const hotelConfirmation = bookingSchema.table(
     managerId: text("manager_id").notNull(),
     managerName: text("manager_name").notNull(),
     confirmedOn: date("confirmed_on", { mode: "string" }).notNull(),
+    /** ADR 0034: the rate agreed with the hotel as the Manager writes it ("DBL HB 85 USD PRPN"), who approved it, and the remarks to the hotel. All optional. */
+    agreedRate: text("agreed_rate").notNull().default(""),
+    rateApprovedBy: text("rate_approved_by").notNull().default(""),
+    remarks: text("remarks").notNull().default(""),
     recordedAt: stamp("recorded_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("hotel_confirmation_stay_idx").on(t.reservationId, t.position)],
@@ -137,6 +141,26 @@ export const invoice = bookingSchema.table(
     pdf: bytea("pdf").notNull(),
   },
   (t) => [uniqueIndex("invoice_number_version_idx").on(t.number, t.version), index("invoice_reservation_idx").on(t.reservationId)],
+);
+
+/** ADR 0034: a credit note against a booking's invoice: an amount taken off and why, with the PDF as issued. Never edited; a further one is a new row. */
+export const creditNote = bookingSchema.table(
+  "credit_note",
+  {
+    id: serial("id").primaryKey(),
+    reservationId: integer("reservation_id")
+      .notNull()
+      .references(() => reservation.id, { onDelete: "cascade" }),
+    number: text("number").notNull().unique(),
+    /** The invoice it is against. */
+    invoiceNumber: text("invoice_number").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    reason: text("reason").notNull(),
+    issuedAt: stamp("issued_at").notNull().defaultNow(),
+    issuedBy: text("issued_by").notNull(),
+    pdf: bytea("pdf").notNull(),
+  },
+  (t) => [index("credit_note_reservation_idx").on(t.reservationId), check("credit_note_amount", sql`${t.amountCents} > 0`)],
 );
 
 /**

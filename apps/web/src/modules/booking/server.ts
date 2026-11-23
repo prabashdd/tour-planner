@@ -7,7 +7,9 @@ export {
   cancelReservation,
   confirmReservation,
   convertToReservation,
+  createCreditNote,
   getBooking,
+  getCreditNotePdf,
   getInvoicePdf,
   reissueInvoice,
   runDailyProgress,
@@ -23,7 +25,7 @@ export type { DocumentGroup, DocumentItem } from "./documents";
 export { documentSpecs } from "./doc-context";
 export type { DocumentKind } from "./doc-context";
 export { formatInvoiceNumber } from "./invoicing";
-export { bookingSchema, clashOverride, clientLink, document, hotelConfirmation, invoice, invoiceCounter, reservation, reservationGuest, reservationRoom } from "./schema";
+export { bookingSchema, clashOverride, clientLink, creditNote, document, hotelConfirmation, invoice, invoiceCounter, reservation, reservationGuest, reservationRoom } from "./schema";
 export { createWrittenDraft, discardWrittenDraft, getItineraryPrompt, getWrittenState, issueWrittenItinerary, saveWrittenDraft } from "./written";
 export type { WrittenState } from "./written";
 export { issuedWrittenForQuotation } from "./written-store";

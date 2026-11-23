@@ -15,6 +15,7 @@ import {
   cancelReservationAction,
   confirmReservationAction,
   convertAction,
+  creditNoteAction,
   hotelConfirmationAction,
   reissueAction,
   saveGuestsAction,
@@ -232,7 +233,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
       {b.hotels.length && (b.can.hotels || b.hotels.some((h) => h.confirmation)) ? (
         <Card
           title="Hotel confirmations"
-          description="For each hotel: who at the hotel confirmed the rooms. Your name is recorded as the Manager who took the confirmation. It is printed on that hotel's Reservation Voucher when the documents are issued."
+          description="For each hotel: who at the hotel confirmed the rooms, the rate agreed and who approved it, and what to tell the hotel. Your name is recorded as the Manager the confirmation was given to. All of it is printed on that hotel's Reservation Voucher when the documents are issued."
         >
           <ul className="flex flex-col gap-4">
             {b.hotels.map((h) => (
@@ -244,23 +245,31 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
                 {h.confirmation ? (
                   <p className="mt-2">
                     Confirmed by <strong>{h.confirmation.hotelContact}</strong>
-                    {h.confirmation.reference ? `, no. ${h.confirmation.reference}` : ""} on {shortDate(h.confirmation.confirmedOn)}, taken by {h.confirmation.managerName}.
+                    {h.confirmation.reference ? `, no. ${h.confirmation.reference}` : ""} on {shortDate(h.confirmation.confirmedOn)}, given to {h.confirmation.managerName}.
+                    {h.confirmation.agreedRate ? ` Rate: ${h.confirmation.agreedRate}${h.confirmation.rateApprovedBy ? `, approved by ${h.confirmation.rateApprovedBy}` : ""}.` : ""}
                   </p>
                 ) : (
                   <p className="mt-2 text-muted">Not recorded yet.</p>
                 )}
                 {b.can.hotels ? (
                   <ActionForm
-                    key={`${h.position}|${h.confirmation?.hotelContact ?? ""}|${h.confirmation?.reference ?? ""}|${h.confirmation?.confirmedOn ?? ""}`}
+                    key={`${h.position}|${JSON.stringify(h.confirmation)}`}
                     action={hotelConfirmationAction}
-                    className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_10rem_auto] sm:items-end"
+                    className="mt-3 grid gap-3 sm:grid-cols-3"
                   >
                     <input type="hidden" name="quotationId" value={q.id} />
                     <input type="hidden" name="position" value={h.position} />
-                    <TextField label="Who at the hotel confirmed" name="hotelContact" defaultValue={h.confirmation?.hotelContact ?? ""} required autoComplete="off" />
+                    <TextField label="Confirmed by (at the hotel)" name="hotelContact" defaultValue={h.confirmation?.hotelContact ?? ""} required autoComplete="off" />
                     <TextField label="Their confirmation number" name="reference" defaultValue={h.confirmation?.reference ?? ""} autoComplete="off" />
-                    <TextField label="Date" name="confirmedOn" type="date" defaultValue={h.confirmation?.confirmedOn ?? new Date().toISOString().slice(0, 10)} required />
-                    <SubmitButton variant="secondary">{h.confirmation ? "Update" : "Record"}</SubmitButton>
+                    <TextField label="Confirmed date" name="confirmedOn" type="date" defaultValue={h.confirmation?.confirmedOn ?? new Date().toISOString().slice(0, 10)} required />
+                    <TextField label="Rate agreed" name="agreedRate" defaultValue={h.confirmation?.agreedRate ?? ""} placeholder="DBL HB 85 USD PRPN" autoComplete="off" />
+                    <TextField label="Rate approved by" name="rateApprovedBy" defaultValue={h.confirmation?.rateApprovedBy ?? ""} autoComplete="off" />
+                    <div className="sm:col-span-3">
+                      <TextAreaField label="Remarks to the hotel" name="remarks" rows={2} defaultValue={h.confirmation?.remarks ?? ""} placeholder="Good rooms with a view, rooms next to each other, Indian meals..." />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <SubmitButton variant="secondary">{h.confirmation ? "Update" : "Record"}</SubmitButton>
+                    </div>
                   </ActionForm>
                 ) : null}
               </li>
@@ -511,6 +520,36 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
                   </SubmitButton>
                 </div>
               </ActionForm>
+            </details>
+          ) : null}
+          {b.invoice.creditNotes.length ? (
+            <div className="mt-5">
+              <p className="mb-2 text-sm font-semibold">Credit notes</p>
+              <ul className="flex flex-col gap-2 text-sm">
+                {b.invoice.creditNotes.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-3 py-2">
+                    <span>
+                      <span className="font-semibold">{c.number}</span> · {c.issuedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · {formatUsd(c.amountCents)}
+                      <span className="block text-xs text-muted">{c.reason}</span>
+                    </span>
+                    <a href={`/quotations/${q.id}/invoice?cn=${c.id}`} target="_blank" rel="noreferrer" className="font-semibold text-link hover:text-link-hover">
+                      Open the PDF
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {b.can.creditNote ? (
+            <details className="mt-4">
+              <summary className="cursor-pointer text-sm font-semibold text-link hover:text-link-hover">Issue a credit note</summary>
+              <ActionForm action={creditNoteAction} className="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end">
+                <input type="hidden" name="quotationId" value={q.id} />
+                <TextField label="Amount (USD)" name="amount" inputMode="decimal" placeholder="125.50" required autoComplete="off" />
+                <TextField label="What it is for" name="reason" required autoComplete="off" />
+                <SubmitButton variant="secondary">Issue credit note</SubmitButton>
+              </ActionForm>
+              <p className="mt-2 text-xs text-muted">A credit note takes an amount off the invoice. It cannot be changed afterwards; a mistake is put right with another credit note.</p>
             </details>
           ) : null}
         </Card>

@@ -10,6 +10,9 @@ import type { WrittenItinerary } from "./itinerary-prompt";
 
 export type Guest = { name: string; nationality: string; kind: "ADULT" | "KID" | "INFANT" };
 
+/** What a hotel confirmation adds to the Reservation Voucher (ADR 0030, ADR 0034). */
+export type HotelConfirmationDoc = { hotelContact: string; reference: string; managerName: string; confirmedOn: string; agreedRate: string; rateApprovedBy: string; remarks: string };
+
 export type StayInfo = {
   position: number;
   destination: string;
@@ -31,8 +34,14 @@ export type StayInfo = {
   checkOutTime: string | null;
   mapsLink: string;
   /** Who at the hotel confirmed the stay and which Manager took it (ADR 0030); null until recorded. */
-  confirmation: { hotelContact: string; reference: string; managerName: string; confirmedOn: string } | null;
+  confirmation: HotelConfirmationDoc | null;
+  /** One entry per night: the date and the meal basis that night ("HB"), for the Reservation Voucher's table (ADR 0034). */
+  nightly: { date: string; basis: string }[];
+  /** Rooms by kind over the stay, worked out from who sleeps in each ("1 adult" is a single). Zero everywhere when the quotation lists no rooms. */
+  roomCounts: RoomCounts;
 };
+
+export type RoomCounts = { single: number; double: number; triple: number; family: number };
 
 /** One planned activity of the trip: what a supplier of it needs to know (Phase 6). */
 export type ActivityInfo = {
@@ -53,10 +62,21 @@ export type ActivityInfo = {
 /** The pictures Head Office uploaded for the trip (ADR 0025), as JPEG bytes: by day number, and the vehicle's. They go on the Itinerary only. */
 export type DocumentPictures = { days: Record<number, { data: Buffer; label: string }[]>; vehicle: { data: Buffer; label: string } | null };
 
+export type DocumentSettings = { orderReferenceFormat: string; confirmDays: number; emergencyContacts: string[]; notes: string[]; tips: string[] };
+
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
 
 export type DocumentContext = {
-  company: { name: string; address: string; phone: string; email: string; website: string; footer: string; vatNo: string };
+  company: { name: string; address: string; phone: string; fax: string; email: string; website: string; footer: string; vatNo: string };
+  /** What Head Office keeps in Settings for the documents (ADR 0034). */
+  docs: DocumentSettings;
+  /** The Manager or Head Office user who issued the documents, and when (Colombo time): the voucher's coordinator sign-off and "Printed" line. */
+  printedBy: { name: string; phone: string } | null;
+  printedAt: string;
+  /** The reservation's confirmation date, as YYYY-MM-DD. */
+  confirmedIso: string;
+  /** What the price covers, in words, from the plan: for the Itinerary. */
+  includes: string[];
   reference: string;
   clientName: string;
   lead: { name: string; email: string; phone: string };
@@ -97,9 +117,50 @@ export type RawInputs = {
   /** By stay position. */
   hotelConfirmations?: ReadonlyMap<number, StayInfo["confirmation"] & object>;
   confirmedOn: string;
+  confirmedIso?: string;
+  docs?: DocumentSettings;
+  printedBy?: { name: string; phone: string } | null;
+  printedAt?: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
   written: WrittenItinerary | null;
 };
+
+/** The settings' text areas hold one item per line: blank lines are dropped. */
+export function lines(text: string): string[] {
+  return text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+}
+
+/** "HB" for Half Board and so on; a plan the abbreviations do not cover is shown by its own name. */
+export function basisCode(name: string): string {
+  const n = name.toLowerCase();
+  if (n.includes("all inclusive") || n.includes("all-inclusive")) return "AI";
+  if (n.includes("full board")) return "FB";
+  if (n.includes("half board")) return "HB";
+  if (n.includes("bed") && n.includes("breakfast")) return "BB";
+  if (n.includes("room only")) return "RO";
+  return name;
+}
+
+/** Rooms by kind from the stay's room labels ("2 adults", "Room 2 (2 adults, 1 child (5))"): infants do not take a bed. */
+export function roomCounts(labels: readonly string[]): RoomCounts {
+  const out: RoomCounts = { single: 0, double: 0, triple: 0, family: 0 };
+  for (const label of labels) {
+    const adults = Number(/(\d+) adult/.exec(label)?.[1] ?? 0);
+    const kids = Number(/(\d+) child/.exec(label)?.[1] ?? 0);
+    const beds = adults + kids;
+    if (beds <= 1) out.single++;
+    else if (beds === 2) out.double++;
+    else if (beds === 3) out.triple++;
+    else out.family++;
+  }
+  return out;
+}
+
+/** The voucher's reference from the Settings pattern: {ref}, {n} (the hotel's number on the trip), {mm} and {yy} of the confirmation. */
+export function orderReference(format: string, v: { ref: string; position: number; confirmedIso: string }): string {
+  const [yyyy = "", mm = ""] = v.confirmedIso.split("-");
+  return (format.trim() || "{ref}/H{n}").replaceAll("{ref}", v.ref).replaceAll("{n}", String(v.position + 1)).replaceAll("{mm}", mm).replaceAll("{yy}", yyyy.slice(2)).replaceAll("{yyyy}", yyyy);
+}
 
 function partyText(plan: Plan): string {
   const kids = plan.kidAges.length;
@@ -133,6 +194,8 @@ export function buildContext(raw: RawInputs): DocumentContext {
       nights: s.nights,
       rooms: s.rooms.map((r) => r.label),
       mealPlan: mealPlanOver(days, s),
+      nightly: days.filter((d) => d.date >= s.checkIn && d.date < s.checkOut).map((d) => ({ date: d.date, basis: d.mealPlanName ? basisCode(d.mealPlanName) : "" })),
+      roomCounts: roomCounts(s.rooms.map((r) => r.label)),
       dietary: s.dietary,
       inclusions: s.inclusions,
       address: hotel?.address ?? null,
@@ -176,8 +239,23 @@ export function buildContext(raw: RawInputs): DocumentContext {
   }
 
   const hasTransport = plan.tripType !== "ACCOMMODATION_ONLY";
+  const guide = priced.summary.guideType;
+  const vehicle = raw.vehicle?.typeName ?? priced.summary.vehicle;
+  const mealPlans = [...new Set(stays.map((s) => s.mealPlan).filter(Boolean))];
+  const includes = [
+    priced.summary.nights ? `${priced.summary.nights} night${priced.summary.nights === 1 ? "" : "s"} of accommodation${mealPlans.length ? ` (${mealPlans.join(", ")})` : ""}` : "",
+    ...(hasTransport && vehicle ? [`Private ${vehicle} with a driver for the whole trip`] : []),
+    ...(guide && guide.trim().toLowerCase() !== "driver" ? [`Guide: ${guide}`] : []), // a plain driver is the "with a driver" line above
+    places.length ? `Visits and entry fees: ${places.map((p) => p.name).join(", ")}` : "",
+    ...[...new Set(stays.flatMap((s) => s.inclusions))].map((i) => `Hotel inclusion: ${i}`),
+  ].filter(Boolean);
   return {
     company: raw.company,
+    docs: raw.docs ?? { orderReferenceFormat: "{ref}/H{n}", confirmDays: 1, emergencyContacts: [], notes: [], tips: [] },
+    printedBy: raw.printedBy ?? null,
+    printedAt: raw.printedAt ?? raw.confirmedOn,
+    confirmedIso: raw.confirmedIso ?? "",
+    includes,
     reference: raw.reference,
     clientName: plan.clientName,
     lead: { name: raw.reservation.leadName, email: raw.reservation.leadEmail, phone: raw.reservation.leadPhone },

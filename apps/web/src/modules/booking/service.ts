@@ -4,12 +4,12 @@ import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity
 import { namesFor } from "./names";
 import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
 import { getQuotation, moveQuotation, visibleQuotationIds, type QuotationView } from "@/modules/quotation/server";
-import { DomainError, zodFieldErrors } from "@/modules/shared";
+import { DomainError, parseUsd, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
 import { issueDocuments } from "./documents";
-import { issueInvoice } from "./invoicing";
-import { clashOverride, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
+import { issueCreditNote, issueInvoice } from "./invoicing";
+import { clashOverride, creditNote, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Input
@@ -71,13 +71,15 @@ const forbidden = () => new DomainError("forbidden", "You do not have permission
 // What a booking looks like
 // ---------------------------------------------------------------------------------------------------------------------
 
+export type HotelConfirmationInfo = { hotelContact: string; reference: string; managerName: string; confirmedOn: string; agreedRate: string; rateApprovedBy: string; remarks: string };
+
 export type HotelStay = {
   position: number;
   property: string;
   destination: string;
   checkIn: string;
   checkOut: string;
-  confirmation: { hotelContact: string; reference: string; managerName: string; confirmedOn: string } | null;
+  confirmation: HotelConfirmationInfo | null;
 };
 
 export type VehicleOption = { id: number; label: string; /** Why its papers do not cover the trip; choosing it then needs a Manager to accept the clash. */ warning: string | null };
@@ -108,10 +110,12 @@ export type BookingView = {
     settled: boolean;
     settledAt: Date | null;
     versions: { version: number; issuedAt: Date; totalCents: number; note: string | null }[];
+    /** ADR 0034: credit notes against it, newest first. */
+    creditNotes: { id: number; number: string; amountCents: number; reason: string; issuedAt: Date }[];
   } | null;
   convertedAt: Date;
   confirmedAt: Date | null;
-  can: { edit: boolean; hotels: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean };
+  can: { edit: boolean; hotels: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean; creditNote: boolean };
 };
 
 /** `office` is true for the Manager and Head Office, who run the booking; an Agent gets a read-only view of the status, vehicle and driver (ADR 0027). */
@@ -170,7 +174,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   const seatsNeeded = q.priced.summary.seats ?? null;
   const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
   const { availability } = await availabilityFor(db, res, seatsNeeded);
-  const [guestRows, invoiceRows, fleet, drivers, confirmationRows] = await Promise.all([
+  const [guestRows, invoiceRows, fleet, drivers, confirmationRows, creditRows] = await Promise.all([
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, res.id)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db
       .select({ version: invoice.version, issuedAt: invoice.issuedAt, totalCents: invoice.totalCents, note: invoice.note })
@@ -180,6 +184,11 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
     fleetForBooking(db),
     driversForBooking(db),
     db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, res.id)),
+    db
+      .select({ id: creditNote.id, number: creditNote.number, amountCents: creditNote.amountCents, reason: creditNote.reason, issuedAt: creditNote.issuedAt })
+      .from(creditNote)
+      .where(eq(creditNote.reservationId, res.id))
+      .orderBy(desc(creditNote.id)),
   ]);
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
@@ -216,14 +225,14 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       hotels: operator
         ? q.priced.stays.map((s) => {
             const c = confirmationRows.find((x) => x.position === s.position);
-            return { position: s.position, property: s.property, destination: s.destination, checkIn: s.checkIn, checkOut: s.checkOut, confirmation: c ? { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn } : null };
+            return { position: s.position, property: s.property, destination: s.destination, checkIn: s.checkIn, checkOut: s.checkOut, confirmation: c ? { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn, agreedRate: c.agreedRate, rateApprovedBy: c.rateApprovedBy, remarks: c.remarks } : null };
           })
         : [],
       clashes: operator ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
       blockers: operator ? blockers : [],
       freeVehicles: operator ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
       freeDrivers: operator ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
-      invoice: operator && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows } : null,
+      invoice: operator && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows, creditNotes: creditRows } : null,
       convertedAt: res.convertedAt,
       confirmedAt: res.confirmedAt,
       can: {
@@ -236,6 +245,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
         cancel: (status === "CONVERTED" || status === "CONFIRMED") && operator,
         settle: res.invoiceNumber !== null && operator,
         reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && operator,
+        creditNote: res.invoiceNumber !== null && operator,
       },
     },
   };
@@ -333,6 +343,9 @@ export async function saveGuestDetails(actor: SessionUser, quotationId: number, 
 const hotelConfirmationSchema = z.object({
   hotelContact: z.string().trim().min(1, "Enter who at the hotel confirmed").max(120),
   reference: z.string().trim().max(60).default(""),
+  agreedRate: z.string().trim().max(120).default(""),
+  rateApprovedBy: z.string().trim().max(80).default(""),
+  remarks: z.string().trim().max(600).default(""),
   confirmedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date the hotel confirmed"),
 });
 
@@ -340,7 +353,7 @@ const hotelConfirmationSchema = z.object({
  * ADR 0030: a Manager or Head Office records who at the hotel confirmed the stay, and (automatically) which Manager took the confirmation. It can be
  * recorded or corrected from Converted on, so a confirmation that comes after the booking is Confirmed can still be written down.
  */
-export async function saveHotelConfirmation(actor: SessionUser, quotationId: number, position: number, input: { hotelContact: string; reference?: string; confirmedOn: string }): Promise<void> {
+export async function saveHotelConfirmation(actor: SessionUser, quotationId: number, position: number, input: { hotelContact: string; reference?: string; confirmedOn: string; agreedRate?: string; rateApprovedBy?: string; remarks?: string }): Promise<void> {
   if (!canOperate(actor)) throw forbidden();
   const parsed = hotelConfirmationSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("invalid", "Check the hotel's confirmation.", zodFieldErrors(parsed.error));
@@ -349,7 +362,7 @@ export async function saveHotelConfirmation(actor: SessionUser, quotationId: num
     if (!["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "A hotel's confirmation is recorded on a reservation that is not yet cancelled or completed.");
     if (!q.priced.stays.some((s) => s.position === position)) throw new DomainError("not_found", "This quotation has no such hotel stay.");
     const managerName = `${actor.firstName} ${actor.lastName}`.trim() || actor.email;
-    const values = { hotelContact: parsed.data.hotelContact, reference: parsed.data.reference, confirmedOn: parsed.data.confirmedOn, managerId: actor.id, managerName, recordedAt: new Date() };
+    const values = { hotelContact: parsed.data.hotelContact, reference: parsed.data.reference, agreedRate: parsed.data.agreedRate, rateApprovedBy: parsed.data.rateApprovedBy, remarks: parsed.data.remarks, confirmedOn: parsed.data.confirmedOn, managerId: actor.id, managerName, recordedAt: new Date() };
     await tx
       .insert(hotelConfirmation)
       .values({ reservationId: res.id, position, ...values })
@@ -470,6 +483,47 @@ export async function reissueInvoice(actor: SessionUser, quotationId: number, no
     await audit(tx, { actor: actor.id, action: "invoice.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: issued });
     return issued;
   });
+}
+
+/** ADR 0034: a Manager or Head Office issues a credit note against the booking's invoice, for an amount in US dollars and a reason. */
+export async function createCreditNote(actor: SessionUser, quotationId: number, input: { amount: string; reason: string }): Promise<{ number: string }> {
+  if (!canOperate(actor)) throw forbidden();
+  const reason = input.reason.trim();
+  if (reason.length < 3) throw new DomainError("invalid", "Say what the credit note is for.", { reason: "Write a short reason" });
+  if (reason.length > 300) throw new DomainError("invalid", "Keep the reason under 300 characters.", { reason: "At most 300 characters" });
+  let amountCents = 0;
+  try {
+    amountCents = parseUsd(input.amount);
+  } catch {
+    throw new DomainError("invalid", "Enter the amount in US dollars, such as 125.50.", { amount: "Enter an amount like 125.50" });
+  }
+  if (amountCents <= 0) throw new DomainError("invalid", "The amount must be more than zero.", { amount: "More than zero" });
+  const q = await getQuotation(actor, quotationId);
+  return getDb().transaction(async (tx) => {
+    const { res } = await loadForChange(actor, quotationId, tx);
+    const issued = await issueCreditNote(tx, {
+      reservationId: res.id,
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate },
+      actorId: actor.id,
+      amountCents,
+      reason,
+    });
+    await audit(tx, { actor: actor.id, action: "invoice.credit_note", subjectType: "quotation", subjectId: String(quotationId), detail: { number: issued.number, amountCents, reason } });
+    return { number: issued.number };
+  });
+}
+
+/** A credit note as a PDF. Managers and Head Office only. */
+export async function getCreditNotePdf(actor: SessionUser, quotationId: number, creditNoteId: number): Promise<{ filename: string; bytes: Buffer } | null> {
+  await getQuotation(actor, quotationId);
+  if (!canOperate(actor)) return null;
+  const [row] = await getDb()
+    .select({ number: creditNote.number, pdf: creditNote.pdf })
+    .from(creditNote)
+    .innerJoin(reservation, eq(reservation.id, creditNote.reservationId))
+    .where(and(eq(creditNote.id, creditNoteId), eq(reservation.quotationId, quotationId)))
+    .limit(1);
+  return row ? { filename: `${row.number}.pdf`, bytes: row.pdf } : null;
 }
 
 /** An invoice version as a PDF (the latest when no version is given). Managers and Head Office only: an Agent never sees an invoice (ADR 0027). */
