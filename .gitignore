@@ -53,3 +53,6 @@ next-env.d.ts
 
 # uploaded pictures kept on disk in local development (ADR 0025)
 /apps/web/.data/
+
+# Documents supplied by the business (not part of the code)
+docs/sample_documents/
