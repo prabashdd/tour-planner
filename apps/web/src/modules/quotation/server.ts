@@ -14,6 +14,8 @@ export {
   withdrawSubmission,
 } from "./service";
 export type { QuotationEvent, QuotationFilters, QuotationListItem, QuotationView } from "./service";
+export { computeFunnel, computeTurnaround, reviewInsights } from "./insights";
+export type { Funnel, FunnelMonth, ReviewInsights, Turnaround, TurnaroundWeek } from "./insights";
 export { agentOverview, managerOverview, visibleQuotationIds } from "./overview";
 export type { AgentOverview, BookingItem, ConvertItem, ManagerOverview, NeedsItem, OwnDraft, ReviewItem, UpcomingTour } from "./overview";
 export {

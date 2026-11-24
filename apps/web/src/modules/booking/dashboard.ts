@@ -17,10 +17,17 @@ export type DepartureRow = BookingItem & {
   /** Null where the trip has no transport. */
   vehicle: boolean | null;
   driver: boolean | null;
+  vehicleId: number | null;
   flights: boolean | null;
   /** Null until the booking is Confirmed (the documents are issued then); "stale" when a hotel confirmation or the flights changed after they were issued. */
   documents: "current" | "stale" | "none" | null;
 };
+
+/** One trip on the timeline: where it starts (a column of the 30 days) and how many days it spans, clamped to the window. */
+export type TimelineBar = { id: number; reference: string; clientName: string; startCol: number; span: number; ready: boolean; gaps: string[]; /** The trip started before the window or ends after it. */ cutLeft: boolean; cutRight: boolean };
+export type TimelineLane = { key: string; label: string; sub: string; /** Bars in rows: trips that overlap in time (a clash a Manager accepted) sit on separate rows. */ rows: TimelineBar[][] };
+export type Timeline = { start: string; days: number; lanes: TimelineLane[] };
+export const TIMELINE_DAYS = 30;
 
 export type NeedsRow = {
   kind: "REVIEW" | "CONVERT" | "CONFIRM" | "SOON" | "DRAFT";
@@ -41,6 +48,8 @@ export type ManagerDashboard = {
   departures: DepartureRow[];
   fleet: { vehiclesOnTour: number; vehiclesTotal: number; driversOnTour: number; driversTotal: number };
   invoices: { count: number; cents: number };
+  /** Vehicles against the next 30 days (ADR 0037). */
+  timeline: Timeline;
 };
 
 const DAY = 86_400_000;
@@ -53,6 +62,41 @@ export const LOOKAHEAD_DAYS = 14;
 
 const whenWaiting = (days: number) => (days <= 0 ? "today" : `waiting ${plural(days, "day")}`);
 const whenStarts = (days: number) => (days < 0 ? "under way" : days === 0 ? "starts today" : `starts in ${plural(days, "day")}`);
+
+/**
+ * The vehicles over `days` days from `start`: a lane for each vehicle that has a trip (and the idle ones, up to `maxLanes`), and a lane of trips that have no
+ * vehicle yet. A trip is "ready" when nothing is missing on it. Trips without transport are not shown: they use no vehicle.
+ */
+export function buildTimeline(
+  trips: readonly { id: number; reference: string; clientName: string; startDate: string; endDate: string; vehicleId: number | null; needsTransport: boolean; gaps: string[] }[],
+  vehicles: readonly { id: number; label: string; sub: string }[],
+  start: string,
+  days: number = TIMELINE_DAYS,
+  maxLanes = 12,
+): Timeline {
+  const end = addDays(start, days - 1);
+  const bars = trips
+    .filter((t) => t.needsTransport && t.startDate <= end && t.endDate >= start)
+    .map((t) => {
+      const from = t.startDate < start ? start : t.startDate;
+      const to = t.endDate > end ? end : t.endDate;
+      return { vehicleId: t.vehicleId, bar: { id: t.id, reference: t.reference, clientName: t.clientName, startCol: daysBetween(start, from), span: daysBetween(from, to) + 1, ready: t.gaps.length === 0, gaps: t.gaps, cutLeft: t.startDate < start, cutRight: t.endDate > end } satisfies TimelineBar };
+    });
+  const pack = (list: TimelineBar[]): TimelineBar[][] => {
+    const rows: TimelineBar[][] = [];
+    for (const b of [...list].sort((a, c) => a.startCol - c.startCol)) {
+      const row = rows.find((r) => r.every((x) => x.startCol + x.span <= b.startCol || b.startCol + b.span <= x.startCol));
+      if (row) row.push(b);
+      else rows.push([b]);
+    }
+    return rows;
+  };
+  const used = new Set(bars.flatMap((b) => (b.vehicleId === null ? [] : [b.vehicleId])));
+  const lanes: TimelineLane[] = [...vehicles].sort((a, b) => Number(used.has(b.id)) - Number(used.has(a.id)) || a.label.localeCompare(b.label)).slice(0, maxLanes).map((v) => ({ key: `v${v.id}`, label: v.label, sub: v.sub, rows: pack(bars.filter((b) => b.vehicleId === v.id).map((b) => b.bar)) }));
+  const unallocated = bars.filter((b) => b.vehicleId === null).map((b) => b.bar);
+  if (unallocated.length) lanes.unshift({ key: "none", label: "No vehicle yet", sub: "to allocate", rows: pack(unallocated) });
+  return { start, days, lanes };
+}
 
 export async function managerDashboard(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerDashboard> {
   if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
@@ -88,6 +132,7 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
       daysAway: daysBetween(today, b.startDate),
       hotelsConfirmed: hotels?.n ?? 0,
       vehicle: b.needsTransport ? res?.vehicleId != null : null,
+      vehicleId: res?.vehicleId ?? null,
       driver: b.needsTransport ? res?.driverId != null : null,
       flights: b.needsTransport ? b.flightsComplete : null,
       documents: b.status === "CONVERTED" ? null : !latestDocs ? "none" : latestDocs.getTime() < changedAfter ? "stale" : "current",
@@ -161,5 +206,10 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
       driversTotal: drivers.filter((d) => d.active).length,
     },
     invoices: { count: open.length, cents },
+    timeline: buildTimeline(
+      rows.map((r) => ({ id: r.id, reference: r.reference, clientName: r.clientName, startDate: r.startDate, endDate: r.endDate, vehicleId: r.vehicleId, needsTransport: r.needsTransport, gaps: gaps(r, r.daysAway <= LOOKAHEAD_DAYS) })),
+      fleet.map((v) => ({ id: v.id, label: v.registrationNo, sub: v.typeName })),
+      today,
+    ),
   };
 }

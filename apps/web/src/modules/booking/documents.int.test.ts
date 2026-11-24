@@ -309,6 +309,18 @@ describe("the Manager's dashboard (ADR 0036)", () => {
     expect((await managerDashboard(manager.user, "2026-12-20")).departures).toEqual([]);
   });
 
+  it("draws the trip on its vehicle's lane for the next 30 days, amber while something is missing", async () => {
+    const id = await confirmed();
+    let d = await managerDashboard(manager.user, TODAY);
+    const lane = d.timeline.lanes.find((l) => l.label === "CAR-1")!;
+    expect(lane.rows[0]![0]).toMatchObject({ id, startCol: 5, span: 5, ready: false, gaps: ["hotel confirmation missing (0 of 2)"] });
+    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
+    await saveHotelConfirmation(manager.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
+    await reissueDocuments(manager.user, id, "Hotel confirmations recorded");
+    d = await managerDashboard(manager.user, TODAY);
+    expect(d.timeline.lanes.find((l) => l.label === "CAR-1")!.rows[0]![0]!.ready).toBe(true);
+  });
+
   it("puts what waits on a Manager in Needs you: a quotation to review and one to convert; never the reader's own", async () => {
     const review = await completeDraft(w, agent.user, { markup: 8 });
     await submitForReview(agent.user, review);

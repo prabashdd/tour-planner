@@ -5,7 +5,8 @@ import { Card, EmptyState, PageHeader } from "@/components/ui/layout";
 import { ALERT_DAYS, LOOKAHEAD_DAYS, managerDashboard, type DepartureRow, type ManagerDashboard as Dashboard, type NeedsRow } from "@/modules/booking/server";
 import type { SessionUser } from "@/modules/identity";
 import { STEPS } from "@/modules/quotation";
-import { quotationCounts } from "@/modules/quotation/server";
+import { quotationCounts, reviewInsights } from "@/modules/quotation/server";
+import { FleetTimeline, FunnelChart, TurnaroundChart } from "./charts";
 import { formatUsd } from "@/modules/shared";
 
 const TIME_ZONE = "Asia/Colombo";
@@ -49,7 +50,7 @@ export function ManagerDashboard({ user, extra }: { user: SessionUser; extra?: R
 }
 
 async function Body({ user, today, extra }: { user: SessionUser; today: string; extra?: React.ReactNode }) {
-  const [d, counts] = await Promise.all([managerDashboard(user, today), quotationCounts(user)]);
+  const [d, counts, insights] = await Promise.all([managerDashboard(user, today), quotationCounts(user), reviewInsights(user, today)]);
   return (
     <div className="flex flex-col gap-6">
       <NeedsYou items={d.needs} />
@@ -71,6 +72,11 @@ async function Body({ user, today, extra }: { user: SessionUser; today: string; 
           <Invoices invoices={d.invoices} />
           {extra}
         </div>
+      </div>
+      <FleetTimeline timeline={d.timeline} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <TurnaroundChart turnaround={insights.turnaround} />
+        <FunnelChart funnel={insights.funnel} />
       </div>
     </div>
   );

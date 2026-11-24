@@ -24,6 +24,7 @@ import {
   getQuotation,
   listQuotations,
   quotationCounts,
+  reviewInsights,
   removeActivity,
   removeMiscCost,
   returnToAgent,
@@ -1146,5 +1147,21 @@ describe("the flights, asked for when the Agent confirms (ADR 0035)", () => {
     await updateFlightDetails(manager.user, id, { ...flights, arrivalFlight: "EK 650", arrivalTime: "09:05" });
     expect((await getQuotation(manager.user, id)).flights).toMatchObject({ arrivalFlight: "EK 650", arrivalTime: "09:05", departureTime: "22:00" });
     expect((await getQuotation(agent.user, id)).events.map((e) => e.kind)).toContain("FLIGHTS_CHANGED");
+  });
+});
+
+describe("the review insights of the Manager's dashboard (ADR 0037)", () => {
+  it("count a submitted and approved quotation in this week and month, for a reviewer only", async () => {
+    const id = await completeDraft(agent.user, { markup: 8 });
+    await submitForReview(agent.user, id);
+    await approveQuotation(manager.user, id);
+    const today = new Date().toISOString().slice(0, 10);
+    const { turnaround, funnel } = await reviewInsights(manager.user, today);
+    expect(turnaround.reviewed).toBe(1);
+    expect(turnaround.weeks.at(-1)!.reviewed).toBe(1);
+    expect(turnaround.medianHours).toBeLessThan(1); // the test approves at once
+    expect(funnel.months.at(-1)).toMatchObject({ submitted: 1, approved: 1, agentConfirmed: 0, booked: 0 });
+    expect(funnel.approved).toBe(1);
+    expect((await fails(reviewInsights(agent.user, today))).code).toBe("forbidden");
   });
 });
