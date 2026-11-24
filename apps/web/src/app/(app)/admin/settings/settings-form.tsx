@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { FormMessage } from "@/components/ui/form-message";
-import { CheckboxField, TextAreaField, TextField } from "@/components/ui/field";
+import { CheckboxField, SelectField, TextAreaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { EMPTY_FORM } from "@/lib/form-state";
 import { SETTING_DEFINITIONS, toFormValue, type SettingDefinition, type SettingGroupId } from "@/modules/settings";
@@ -10,6 +10,31 @@ import type { SecretStatus } from "@/modules/settings/server";
 import { resetSettingAction, saveSettingsAction } from "./actions";
 
 export type SettingFormRow = { key: string; value: string | number | boolean; version: number; isDefault: boolean; secret?: SecretStatus };
+
+/** A drop-down for a setting that offers a fixed list. The welcome screen's choice also gets a link that previews it (ADR 0039). */
+function SelectSetting({ def, label, shown, hint, error, fieldKey }: { def: SettingDefinition; label: string; shown: string; hint?: string; error?: string; fieldKey: string }) {
+  const [value, setValue] = useState(shown);
+  const previewable = def.key === "system.splash_design" && value !== "NONE" && value !== "";
+  return (
+    <div className="flex flex-col gap-2">
+      <SelectField key={fieldKey} label={label} name={`s:${def.key}`} id={`s-${def.key}`} value={value} onChange={(e) => setValue(e.target.value)} hint={hint} error={error}>
+        {def.options?.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </SelectField>
+      {previewable ? (
+        <p className="text-xs">
+          <a href={`/login?splash=${encodeURIComponent(value)}`} target="_blank" rel="noreferrer" className="font-semibold text-link hover:text-link-hover">
+            Preview this welcome screen in a new tab
+          </a>{" "}
+          <span className="text-muted">(it shows the design you picked, saved or not)</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export function SettingsForm({ group, rows }: { group: SettingGroupId; rows: SettingFormRow[] }) {
   const [state, action] = useActionState(saveSettingsAction, EMPTY_FORM);
@@ -69,6 +94,8 @@ export function SettingsForm({ group, rows }: { group: SettingGroupId; rows: Set
                 <input type="hidden" name={`s:${def.key}`} value="false" />
                 <CheckboxField key={fieldKey} label={def.label} name={`s:${def.key}`} id={`s-${def.key}`} value="true" defaultChecked={typed !== undefined ? typed === "true" : Boolean(row.value)} hint={hint} error={error} />
               </>
+            ) : def.type === "select" ? (
+              <SelectSetting def={def} label={label} shown={shown} hint={hint} error={error} fieldKey={fieldKey} />
             ) : def.type === "textarea" ? (
               <TextAreaField key={fieldKey} label={label} name={`s:${def.key}`} id={`s-${def.key}`} defaultValue={shown} hint={hint} error={error} required={def.required} />
             ) : (

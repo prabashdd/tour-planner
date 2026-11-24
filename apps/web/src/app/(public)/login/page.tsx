@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { AuthHeading } from "@/components/auth-layout";
-import { chooseSplash, SPLASH_COOKIE } from "@/components/splash/designs";
+import { chooseSplash, parseSplash, SPLASH_COOKIE } from "@/components/splash/designs";
 import { Splash } from "@/components/splash/splash";
 import { Alert } from "@/components/ui/layout";
 import { safeNext } from "@/lib/form-state";
@@ -15,10 +15,11 @@ export const metadata: Metadata = { title: "Sign in" };
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const params = await searchParams;
   const next = typeof params.next === "string" ? safeNext(params.next) : undefined;
-  if (await getCurrentUser()) redirect(next ?? "/");
+  const preview = typeof params.splash === "string" ? params.splash : undefined;
+  if ((await getCurrentUser()) && !parseSplash(preview)) redirect(next ?? "/");
   // ADR 0039: the welcome screen, once per browser session; ?splash=ARCH previews a design.
   const [setting, jar] = await Promise.all([getSetting("system.splash_design"), cookies()]);
-  const splash = chooseSplash(setting, typeof params.splash === "string" ? params.splash : undefined, jar.has(SPLASH_COOKIE));
+  const splash = chooseSplash(setting, preview, jar.has(SPLASH_COOKIE));
 
   return (
     <>
