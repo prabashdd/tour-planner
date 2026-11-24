@@ -2,7 +2,7 @@ import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
 import { zodFieldErrors } from "@/modules/shared";
 import { audit, getDb } from "@/modules/shared/server";
 import { forbidden, IdentityError, notFound } from "./errors";
-import { companyInputSchema } from "./inputs";
+import { companyEditSchema, companyInputSchema } from "./inputs";
 import { PERMISSIONS } from "./permissions";
 import { company } from "./schema";
 import { hasPermission, type CompanyView, type Page, type SessionUser } from "./types";
@@ -103,10 +103,16 @@ export async function createCompany(actor: SessionUser, rawInput: unknown): Prom
 
 export async function updateCompany(actor: SessionUser, id: string, rawInput: unknown): Promise<CompanyView> {
   assertCompaniesManage(actor);
-  const parsed = companyInputSchema.safeParse(rawInput);
+  const parsed = companyEditSchema.safeParse(rawInput);
   if (!parsed.success) throw new IdentityError("VALIDATION", "Please correct the highlighted fields.", zodFieldErrors(parsed.error));
   const input = parsed.data;
   await getDb().transaction(async (tx) => {
+    const [current] = await tx.select({ address: company.address, registrationNumber: company.registrationNumber }).from(company).where(eq(company.id, id)).limit(1);
+    if (!current) throw notFound("That company");
+    const errors: Record<string, string> = {};
+    if (current.address && !input.address) errors.address = "Address is required";
+    if (current.registrationNumber && !input.registrationNumber) errors.registrationNumber = "Business registration number is required";
+    if (Object.keys(errors).length) throw new IdentityError("VALIDATION", "Please correct the highlighted fields.", errors);
     const updated = await tx
       .update(company)
       .set({

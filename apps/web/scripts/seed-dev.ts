@@ -28,7 +28,7 @@ async function main() {
     const company = async (name: string, verified: boolean) => {
       const found = existing.items.find((c) => c.name === name);
       if (found) return found;
-      const created = await identity.createCompany(actor, { name, email: `info@${name.toLowerCase().replace(/[^a-z]+/g, "")}.test` });
+      const created = await identity.createCompany(actor, { name, address: "12 Demo Street, Colombo", registrationNumber: `DEMO-${name.length}`, email: `info@${name.toLowerCase().replace(/[^a-z]+/g, "")}.test` });
       if (!verified) await db.update(identity.company).set({ verified: false }).where(eq(identity.company.id, created.id));
       return created;
     };

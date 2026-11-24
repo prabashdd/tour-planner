@@ -28,7 +28,7 @@ const registration = (over: Record<string, unknown> = {}) => ({
   username: "nimal",
   email: "nimal@agency.test",
   password: "blue river 4 lantern",
-  company: { name: "Island Escapes" },
+  company: { name: "Island Escapes", address: "12 Beach Road, Negombo", registrationNumber: "PV 12345" },
   ...over,
 });
 
@@ -81,9 +81,15 @@ describe("registration", () => {
     expect((await fails(registerAgent(registration({ companyId: existing.id }), IP))).fieldErrors).toHaveProperty("company");
   });
 
+  it("a new company needs an address and a business registration number (ADR 0038)", async () => {
+    const error = await fails(registerAgent(registration({ company: { name: "Bare Co" } }), IP));
+    expect(error.fieldErrors).toMatchObject({ "company.address": "Address is required", "company.registrationNumber": "Business registration number is required" });
+    expect(await getDb().select().from(company)).toHaveLength(0);
+  });
+
   it("reports a taken username or email, and rolls back (no orphan company)", async () => {
     await registerAgent(registration(), IP);
-    const error = await fails(registerAgent(registration({ company: { name: "Second Co" } }), IP));
+    const error = await fails(registerAgent(registration({ company: { name: "Second Co", address: "1 Lake Road", registrationNumber: "PV 999" } }), IP));
     expect(error.code).toBe("CONFLICT");
     expect(error.fieldErrors).toMatchObject({ username: expect.any(String), email: expect.any(String) });
     expect(await getDb().select().from(company)).toHaveLength(1);

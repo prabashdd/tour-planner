@@ -38,8 +38,8 @@ export async function registerAction(_previous: FormState, formData: FormData): 
         choice === NEW_COMPANY
           ? {
               name: text(formData, "companyName"),
-              address: optionalText(formData, "companyAddress"),
-              registrationNumber: optionalText(formData, "companyRegistrationNumber"),
+              address: text(formData, "companyAddress"),
+              registrationNumber: text(formData, "companyRegistrationNumber"),
               phone: optionalText(formData, "companyPhone"),
               email: optionalText(formData, "companyEmail"),
             }

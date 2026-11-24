@@ -18,6 +18,8 @@ export type InvoiceData = {
   dates: string;
   agentName: string;
   agentCompany: string | null;
+  /** The Agent's company address, printed under its name in "To". */
+  agentCompanyAddress?: string | null;
   company: { name: string; address: string; phone: string; email: string; website: string; footer: string; accountsAddress: string; accountsEmail: string };
   priced: PricedQuotation;
   paymentTerms: string;
@@ -136,6 +138,7 @@ export function InvoiceDocument({ data }: { data: InvoiceData }) {
               <Text style={s.label}>To</Text>
               <Text style={s.strong}>{data.agentCompany ?? data.agentName}</Text>
               {data.agentCompany ? <Text>{data.agentName}</Text> : null}
+              {data.agentCompanyAddress ? <Text>{data.agentCompanyAddress}</Text> : null}
               <Text style={[s.label, { marginTop: 8 }]}>Tour no</Text>
               <Text>{data.quotationReference}</Text>
               {credit ? (

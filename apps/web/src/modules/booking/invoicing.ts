@@ -67,6 +67,7 @@ async function baseData(tx: Tx, quotation: MovedQuotation, now: Date): Promise<O
     dates: quotation.startDate && quotation.endDate ? `${longDate(quotation.startDate)} to ${longDate(quotation.endDate)}` : "",
     agentName: agent ? `${agent.firstName} ${agent.lastName}`.trim() : "Agent",
     agentCompany: agent?.companyName ?? null,
+    agentCompanyAddress: agent?.companyAddress ?? null,
     company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer), accountsAddress: String(accountsAddress), accountsEmail: String(accountsEmail) },
     priced: quotation.priced,
     paymentTerms: String(terms),

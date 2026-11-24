@@ -182,10 +182,10 @@ describe("listing and profiles", () => {
 describe("companies", () => {
   it("are created verified by Head Office, edited, verified, and listed for registration", async () => {
     const admin = await makeUser("ADMIN");
-    const created = await createCompany(admin.user, { name: "Ceylon Trails", email: "Info@Ceylon.test", phone: "+94 11 222 3333" });
+    const created = await createCompany(admin.user, { name: "Ceylon Trails", address: "Colombo 3", registrationNumber: "PV 4471", email: "Info@Ceylon.test", phone: "+94 11 222 3333" });
     expect(created).toMatchObject({ name: "Ceylon Trails", verified: true, email: "info@ceylon.test", agentCount: 0 });
 
-    const updated = await updateCompany(admin.user, created.id, { name: "Ceylon Trails Ltd", address: "Colombo" });
+    const updated = await updateCompany(admin.user, created.id, { name: "Ceylon Trails Ltd", address: "Colombo", registrationNumber: "PV 4471" });
     expect(updated).toMatchObject({ name: "Ceylon Trails Ltd", address: "Colombo", email: null });
 
     const pending = await makeCompany({ name: "Aardvark Travel", verified: false });
@@ -194,6 +194,26 @@ describe("companies", () => {
     expect((await verifyCompany(admin.user, pending.id)).verified).toBe(true);
     expect((await fails(getCompany(admin.user, "9b6a6a40-0000-4000-8000-000000000000"))).code).toBe("NOT_FOUND");
     expect((await fails(createCompany(admin.user, { name: "  " }))).fieldErrors).toHaveProperty("name");
+  });
+
+  it("need an address and a business registration number when created or registered (ADR 0038), whatever the form sends", async () => {
+    const admin = await makeUser("ADMIN");
+    for (const input of [{ name: "No Details" }, { name: "No Number", address: "Colombo" }, { name: "Blanks", address: "  ", registrationNumber: "  " }]) {
+      const errors = (await fails(createCompany(admin.user, input))).fieldErrors ?? {};
+      expect(Object.keys(errors).sort()).toEqual(input.name === "No Number" ? ["registrationNumber"] : ["address", "registrationNumber"]);
+    }
+    expect((await fails(createCompany(admin.user, { name: "No Details" }))).fieldErrors).toMatchObject({ address: "Address is required", registrationNumber: "Business registration number is required" });
+  });
+
+  it("one registered before the rule can be edited without them, but cannot lose what it has", async () => {
+    const admin = await makeUser("ADMIN");
+    const old = await makeCompany({ name: "Old Agency" }); // no address or number on record
+    expect(await updateCompany(admin.user, old.id, { name: "Old Agency Ltd", phone: "+94 11 222 3333" })).toMatchObject({ name: "Old Agency Ltd", address: null, registrationNumber: null });
+    const filled = await updateCompany(admin.user, old.id, { name: "Old Agency Ltd", address: "Galle", registrationNumber: "PV 77" });
+    expect(filled).toMatchObject({ address: "Galle", registrationNumber: "PV 77" });
+    const errors = (await fails(updateCompany(admin.user, old.id, { name: "Old Agency Ltd", address: "", registrationNumber: "" }))).fieldErrors ?? {};
+    expect(Object.keys(errors).sort()).toEqual(["address", "registrationNumber"]);
+    expect(await getCompany(admin.user, old.id)).toMatchObject({ address: "Galle", registrationNumber: "PV 77" }); // unchanged
   });
 
   it("count the agents who work for them, and unverified ones show up as pending", async () => {

@@ -9,6 +9,9 @@ import { ROLES } from "./roles";
 const required = (label: string, max: number) =>
   z.string().trim().min(1, `${label} is required`).max(max, `Use at most ${max} characters`);
 
+/** A field the form must fill in; a missing value (the form sent nothing) reads the same as a blank one. */
+const requiredField = (label: string, max: number) => z.string({ error: `${label} is required` }).trim().min(1, `${label} is required`).max(max, `Use at most ${max} characters`);
+
 const optionalText = (max: number) =>
   z
     .string()
@@ -44,8 +47,9 @@ export const passwordFieldSchema = z.string().min(1, "Password is required").max
 
 export const companyInputSchema = z.object({
   name: required("Company name", 120),
-  address: optionalText(300),
-  registrationNumber: optionalText(60),
+  // An Agent's company is a business Head Office verifies and invoices: its address and registration number are required (ADR 0038).
+  address: requiredField("Address", 300),
+  registrationNumber: requiredField("Business registration number", 60),
   phone: phoneSchema,
   email: z
     .string()
@@ -56,6 +60,9 @@ export const companyInputSchema = z.object({
     .refine((v) => v === undefined || z.string().email().safeParse(v).success, "Enter a valid email address"),
 });
 export type CompanyInput = z.infer<typeof companyInputSchema>;
+
+/** Head Office editing a company: one registered before the rule may stay without the address or number, but one that has them cannot lose them (checked where the old values are known). */
+export const companyEditSchema = companyInputSchema.extend({ address: optionalText(300), registrationNumber: optionalText(60) });
 
 /** Agent self-registration. Exactly one of companyId (an existing company) or company (a new one) is required. */
 export const registerInputSchema = z.object({

@@ -26,8 +26,8 @@ export function CompanyForm({ initial }: { initial?: CompanyFormValues }) {
       <FormMessage state={state} />
       {editing ? <input type="hidden" name="id" value={initial!.id} /> : null}
       <TextField label="Company name" name="name" required defaultValue={v.name} error={e.name} key={`n-${v.name}`} />
-      <TextAreaField label="Address" name="address" defaultValue={v.address} error={e.address} key={`a-${v.address}`} />
-      <TextField label="Business registration number" name="registrationNumber" defaultValue={v.registrationNumber} error={e.registrationNumber} key={`r-${v.registrationNumber}`} />
+      <TextAreaField label="Address" name="address" required={!editing || Boolean(initial?.address)} defaultValue={v.address} error={e.address} key={`a-${v.address}`} />
+      <TextField label="Business registration number" name="registrationNumber" required={!editing || Boolean(initial?.registrationNumber)} defaultValue={v.registrationNumber} error={e.registrationNumber} key={`r-${v.registrationNumber}`} />
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField label="Phone" name="phone" type="tel" defaultValue={v.phone} error={e.phone} key={`p-${v.phone}`} />
         <TextField label="Email" name="email" type="email" defaultValue={v.email} error={e.email} key={`e-${v.email}`} />

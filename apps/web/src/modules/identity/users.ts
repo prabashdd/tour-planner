@@ -341,11 +341,11 @@ export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: st
  * How to reach people, for the notification module only (it has no permission to check: the caller is the system acting
  * on an event). Unknown ids are left out. `active` is false for a deactivated account.
  */
-export async function contactsFor(ids: readonly string[]): Promise<Map<string, { id: string; email: string; firstName: string; lastName: string; phone: string | null; active: boolean; companyName: string | null }>> {
+export async function contactsFor(ids: readonly string[]): Promise<Map<string, { id: string; email: string; firstName: string; lastName: string; phone: string | null; active: boolean; companyName: string | null; companyAddress: string | null }>> {
   const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
   if (unique.length === 0) return new Map();
   const rows = await getDb()
-    .select({ id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, phone: users.phone, active: users.active, companyName: company.name })
+    .select({ id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, phone: users.phone, active: users.active, companyName: company.name, companyAddress: company.address })
     .from(users)
     .leftJoin(company, eq(users.companyId, company.id))
     .where(inArray(users.id, unique));

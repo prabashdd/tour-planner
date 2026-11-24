@@ -49,8 +49,8 @@ export function RegisterForm({ companies, minPasswordLength }: { companies: { id
         <fieldset className="flex flex-col gap-5 rounded-md border border-line p-4">
           <legend className="px-2 text-sm font-bold">New company</legend>
           <TextField label="Company name" name="companyName" required defaultValue={v.companyName} error={e.companyName} />
-          <TextAreaField label="Address (optional)" name="companyAddress" defaultValue={v.companyAddress} error={e.companyAddress} />
-          <TextField label="Business registration number (optional)" name="companyRegistrationNumber" defaultValue={v.companyRegistrationNumber} error={e.companyRegistrationNumber} />
+          <TextAreaField label="Address" name="companyAddress" required defaultValue={v.companyAddress} error={e.companyAddress} />
+          <TextField label="Business registration number" name="companyRegistrationNumber" required defaultValue={v.companyRegistrationNumber} error={e.companyRegistrationNumber} />
           <div className="grid gap-5 sm:grid-cols-2">
             <TextField label="Company phone (optional)" name="companyPhone" type="tel" defaultValue={v.companyPhone} error={e.companyPhone} />
             <TextField label="Company email (optional)" name="companyEmail" type="email" defaultValue={v.companyEmail} error={e.companyEmail} />
