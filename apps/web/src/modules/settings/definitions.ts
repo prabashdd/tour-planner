@@ -152,6 +152,21 @@ export const SETTING_DEFINITIONS = [
   { key: "google.routes_api_key", group: "google", label: "Routes API key (live distances)", type: "secret", default: "", env: "GOOGLE_ROUTES_API_KEY", maxLength: 256, help: "From Google Cloud, with the Routes API enabled. Use a separate key from the Places one so each can be restricted and limited alone, or paste the same key in both." },
 
   // ---- System
+  {
+    key: "system.splash_design",
+    group: "system",
+    label: "Welcome screen before sign-in",
+    type: "select",
+    default: "FULL_BLEED",
+    options: [
+      { value: "NONE", label: "None: go straight to sign-in" },
+      { value: "FULL_BLEED", label: "Full bleed: the photo fills the screen" },
+      { value: "ARCH", label: "The arch: red panel and the photo in an arch" },
+      { value: "POSTCARD", label: "Postcard: a tilted card on cream" },
+      { value: "JOURNEY", label: "The journey: quote, confirm, travel" },
+    ],
+    help: "Shown for a few seconds the first time someone opens the sign-in page in a browser session; they can skip it. To preview a design, open /login?splash=ARCH (FULL_BLEED, ARCH, POSTCARD or JOURNEY).",
+  },
   { key: "system.demo_data_visible", group: "system", label: "Show demo data", type: "boolean", default: true, help: "Demo rates and records are flagged DEMO. Turn off before go-live." },
 ] as const satisfies readonly SettingDefinition[];
 
