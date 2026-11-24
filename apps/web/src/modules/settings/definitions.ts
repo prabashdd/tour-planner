@@ -165,7 +165,19 @@ export const SETTING_DEFINITIONS = [
       { value: "POSTCARD", label: "Postcard: a tilted card on cream" },
       { value: "JOURNEY", label: "The journey: quote, confirm, travel" },
     ],
-    help: "Shown for a few seconds the first time someone opens the sign-in page in a browser session; they can skip it. To preview a design, open /login?splash=ARCH (FULL_BLEED, ARCH, POSTCARD or JOURNEY).",
+    help: "Shown for a few seconds on the sign-in page, before the form; visitors can skip it. How often it shows is the next setting. To preview a design, open /login?splash=ARCH (FULL_BLEED, ARCH, POSTCARD or JOURNEY).",
+  },
+  {
+    key: "system.splash_frequency",
+    group: "system",
+    label: "How often to show the welcome screen",
+    type: "select",
+    default: "EVERY_VISIT",
+    options: [
+      { value: "EVERY_VISIT", label: "Every visit to the sign-in page" },
+      { value: "SESSION", label: "Once per browser session" },
+    ],
+    help: "It is never shown straight after signing out, a password reset or a registration, so those messages can be read. Skip, a click or any key ends it at once.",
   },
   { key: "system.demo_data_visible", group: "system", label: "Show demo data", type: "boolean", default: true, help: "Demo rates and records are flagged DEMO. Turn off before go-live." },
 ] as const satisfies readonly SettingDefinition[];

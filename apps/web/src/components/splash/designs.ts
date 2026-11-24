@@ -19,13 +19,17 @@ export function parseSplash(value: unknown): SplashDesign | null {
 /** The cookie that says this browser has seen the splash this session (a session cookie, not kept after the browser closes). */
 export const SPLASH_COOKIE = "splash_seen";
 
+/** How often the welcome screen shows (ADR 0039): every time the sign-in page opens, or once in a browser session. */
+export type SplashFrequency = "EVERY_VISIT" | "SESSION";
+
 /**
- * What to show: a preview (`?splash=ARCH`) always shows; otherwise the Settings choice shows once per browser session.
- * `seen` is whether the session cookie is present.
+ * What to show. A preview (`?splash=ARCH`) always shows. Otherwise: nothing where the sign-in page carries a message that must be read (just signed out,
+ * a password reset, a registration: `quiet`); the Settings design on every visit, or once per browser session (`seen` is whether the session cookie is there).
  */
-export function chooseSplash(setting: unknown, preview: string | undefined, seen: boolean): SplashDesign | null {
+export function chooseSplash(setting: unknown, preview: string | undefined, seen: boolean, frequency: unknown = "EVERY_VISIT", quiet = false): SplashDesign | null {
   const forced = parseSplash(preview);
   if (forced) return forced;
   const design = parseSplash(setting);
-  return design && !seen ? design : null;
+  if (!design || quiet) return null;
+  return frequency === "SESSION" && seen ? null : design;
 }

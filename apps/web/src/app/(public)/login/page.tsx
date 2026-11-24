@@ -17,9 +17,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const next = typeof params.next === "string" ? safeNext(params.next) : undefined;
   const preview = typeof params.splash === "string" ? params.splash : undefined;
   if ((await getCurrentUser()) && !parseSplash(preview)) redirect(next ?? "/");
-  // ADR 0039: the welcome screen, once per browser session; ?splash=ARCH previews a design.
-  const [setting, jar] = await Promise.all([getSetting("system.splash_design"), cookies()]);
-  const splash = chooseSplash(setting, preview, jar.has(SPLASH_COOKIE));
+  // ADR 0039: the welcome screen, every visit or once per session (Settings); ?splash=ARCH previews a design.
+  const [setting, frequency, jar] = await Promise.all([getSetting("system.splash_design"), getSetting("system.splash_frequency"), cookies()]);
+  const quiet = params.signedout === "1" || params.reset === "1" || params.registered === "1";
+  const splash = chooseSplash(setting, preview, jar.has(SPLASH_COOKIE), frequency, quiet);
 
   return (
     <>
