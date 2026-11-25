@@ -9,6 +9,7 @@ import { DomainError } from "@/modules/shared";
 import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { buildContext, documentSpecs, lines, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
+import { renderItineraryDocx } from "./itinerary-docx";
 import { tripPictures } from "./pictures";
 import { powersOf, issuableKinds, viewableKinds } from "./powers";
 import { document, hotelConfirmation, reservation, reservationGuest } from "./schema";
@@ -167,6 +168,25 @@ export async function getDocumentPdf(actor: SessionUser, quotationId: number, do
   if (!row) return null;
   const base = `${q.reference}-${row.title}`.replace(FILE_SAFE, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   return { filename: `${base}${row.version > 1 ? `-v${row.version}` : ""}.pdf`, bytes: row.pdf };
+}
+
+/**
+ * ADR 0043: the Itinerary as a Word file, so a Manager or Head Office can change it by hand before sharing it. Made fresh from the booking as it is now (the
+ * same facts as the next PDF would carry, with no prices) and handed over; it is never stored and has no version, because a file that is edited outside the
+ * system is not a record of what was issued. The issued PDFs stay the record. Not for Agents, Reservation, Transport or Accounts.
+ */
+export async function getItineraryWord(actor: SessionUser, quotationId: number): Promise<{ filename: string; bytes: Buffer }> {
+  if (!powersOf(actor).operations) throw new DomainError("forbidden", "You do not have permission to do that.");
+  const q = await getQuotation(actor, quotationId);
+  if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "The Itinerary can be downloaded for Word once the booking is confirmed.");
+  if (!q.plan.startDate || !q.plan.endDate) throw new DomainError("state", "The booking has no travel dates.");
+  const [res] = await getDb().select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
+  if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
+  const source: DocumentSource = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights };
+  const ctx = await gatherContext(getDb(), res.id, source, new Date(), actor.id);
+  const bytes = await renderItineraryDocx(ctx);
+  const base = `${q.reference}-Itinerary-to-edit`.replace(FILE_SAFE, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return { filename: `${base}.docx`, bytes };
 }
 
 /** FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay. */

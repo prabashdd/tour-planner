@@ -14,7 +14,7 @@ const KIND_HELP: Record<string, string> = {
 const date = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 /** FR-12.1, FR-12.3: the Itinerary, the Reservation Voucher and the Service Vouchers of a confirmed booking, as PDFs, every version kept. Nothing is sent: download and forward. */
-export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHotelVouchers = false }: { quotationId: number; groups: DocumentGroup[]; canReissue: boolean; /** A Manager or Head Office may write the itinerary with ChatGPT (ADR 0017). */ canWrite: boolean; /** Reservation and Head Office generate the hotel Reservation Vouchers (ADR 0040). */ canHotelVouchers?: boolean }) {
+export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHotelVouchers = false, canWord = false }: { quotationId: number; groups: DocumentGroup[]; canReissue: boolean; /** A Manager or Head Office may write the itinerary with ChatGPT (ADR 0017). */ canWrite: boolean; /** Reservation and Head Office generate the hotel Reservation Vouchers (ADR 0040). */ canHotelVouchers?: boolean; /** A Manager or Head Office may download the Itinerary as a Word file to edit (ADR 0043). */ canWord?: boolean }) {
   const hotelVouchersMade = groups.some((g) => g.kind === "RESERVATION_VOUCHER");
   if (!groups.length) return null;
   const href = (id: number) => `/quotations/${quotationId}/documents/${id}`;
@@ -40,6 +40,14 @@ export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHo
               </a>
             </div>
             {g.latest.note ? <p className="mt-1 text-xs text-muted">Version {g.latest.version}, {date(g.latest.issuedAt)}: {g.latest.note}</p> : null}
+            {canWord && g.kind === "ITINERARY" ? (
+              <p className="mt-2 text-xs text-muted">
+                <a href={`/quotations/${quotationId}/itinerary/word`} className="font-semibold text-link hover:text-link-hover">
+                  Download for Word
+                </a>{" "}
+                to change it by hand before you share it. It is made fresh from the booking as it is now, with no prices, and is not saved here: the PDF above is the issued copy.
+              </p>
+            ) : null}
             {g.earlier.length ? (
               <p className="mt-1 text-xs text-muted">
                 Earlier:{" "}

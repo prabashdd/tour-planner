@@ -22,7 +22,7 @@ export { ALERT_DAYS, buildTimeline, LOOKAHEAD_DAYS, managerDashboard, TIMELINE_D
 export type { DepartureRow, ManagerDashboard, NeedsRow, Timeline, TimelineBar, TimelineLane, WorkDashboard, WorkTile } from "./dashboard";
 export { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./client-link";
 export type { ClientLinkView, SharedView } from "./client-link";
-export { getDocumentPdf, listDocuments, reissueDocuments } from "./documents";
+export { getDocumentPdf, getItineraryWord, listDocuments, reissueDocuments } from "./documents";
 export type { DocumentGroup, DocumentItem } from "./documents";
 export { documentSpecs } from "./doc-context";
 export type { DocumentKind } from "./doc-context";

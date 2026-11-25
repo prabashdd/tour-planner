@@ -198,7 +198,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
 
         {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
 
-        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} canHotelVouchers={booking?.booking?.can.hotelVouchers ?? false} canWrite={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} /> : null}
+        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} canHotelVouchers={booking?.booking?.can.hotelVouchers ?? false} canWrite={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} canWord={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} /> : null}
 
         {mayShare ? <ClientLinkCard quotationId={id} links={links} appUrl={getEnv().APP_URL} canCreate /> : null}
 
