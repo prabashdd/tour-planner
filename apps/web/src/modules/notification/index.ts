@@ -10,6 +10,15 @@ export const MODULE = "notification" as const;
 export const KIND_LABEL: Record<string, string> = {
   "quotation.finalized": "Quotation finalized",
   "quotation.returned": "Quotation returned",
+  "quotation.submitted": "Waiting for review",
+  "quotation.agent_confirmed": "Confirmed by the Agent",
+  "quotation.converted": "Converted to a reservation",
+  "quotation.confirmed": "Booking confirmed",
+  "quotation.completed": "Trip completed",
+  "quotation.cancelled": "Cancelled",
+  "quotation.flights_changed": "Flights changed",
+  "booking.resources_ready": "Vehicle and driver allocated",
+  "booking.hotel_vouchers_issued": "Hotel vouchers",
   "auth.password_reset": "Password reset",
   system: "System message",
 };

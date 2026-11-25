@@ -70,6 +70,42 @@ describe("notification: events to inbox, email and log (FR-10.5, FR-13.1, FR-13.
     expect(event!.processedAt).not.toBeNull();
   });
 
+  it("only the latest notification about a quotation is to be acted on; the older ones are read and lead nowhere (ADR 0042)", async () => {
+    await finalized(agent.id); // quotation 12, first stage
+    await processEvents();
+    await publishEvent(getDb(), {
+      type: "quotation.finalized",
+      subjectType: "quotation",
+      subjectId: "13",
+      payload: { quotationId: 13, reference: "QT-2026-0013", agentId: agent.id, clientName: "Mr Perera", totalCents: 100000, validUntil: "2026-12-05", by: "APPROVED", managerName: "Mala Manager" },
+    });
+    await processEvents();
+    await publishEvent(getDb(), {
+      type: "quotation.returned",
+      subjectType: "quotation",
+      subjectId: "12",
+      payload: { quotationId: 12, reference: "QT-2026-0012", agentId: agent.id, clientName: "The Fernando family", comment: "Raise the markup to 8%.", managerName: "Mala Manager" },
+    }); // quotation 12, a later stage
+    await processEvents();
+
+    const items = await listInbox(agent.user); // newest first
+    expect(items.map((i) => [i.title, i.current, i.read])).toEqual([
+      ["QT-2026-0012 was returned to you", true, false], // the latest about 12: to act on
+      ["QT-2026-0013 is finalized", true, false], // the only one about 13
+      ["QT-2026-0012 is finalized", false, true], // replaced by the later one, so read and not actionable
+    ]);
+    expect(await unreadCount(agent.user)).toBe(2); // the badge counts only what can still be acted on
+
+    const older = items[2]!;
+    expect(await openNotification(agent.user, older.id)).toBe("/notifications"); // leads nowhere
+    expect(await openNotification(agent.user, items[0]!.id)).toBe("/quotations/12");
+    expect(await openNotification(agent.user, items[1]!.id)).toBe("/quotations/13");
+    // another person's notifications about the same quotation are theirs: they are not replaced by this person's
+    await finalized(other.id);
+    await processEvents();
+    expect((await listInbox(other.user)).map((i) => i.current)).toEqual([true]);
+  });
+
   it("two runs at the same time still produce one notification", async () => {
     await finalized(agent.id);
     await Promise.all([processEvents(), processEvents(), processEvents()]);

@@ -32,7 +32,7 @@ export default async function NotificationLogPage({ searchParams }: PageProps<"/
 
   return (
     <>
-      <PageHeader title="Notification log" description="Every notification the system has sent, to whom, about what and when (FR-13.4). Agents are told in the app and by email when a quotation is finalized or returned." />
+      <PageHeader title="Notification log" description="Every notification the system has sent, to whom, about what and when (FR-13.4). The Agent and the office roles (Managers, Reservation, Transport, Accounts) are told in the app and by email when a quotation changes status and something is theirs to do (ADR 0041)." />
       <div className="mb-6 flex flex-col gap-3">
         {mail.provider === null ? (
           <Alert tone="error">

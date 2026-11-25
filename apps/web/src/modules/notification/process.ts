@@ -73,6 +73,8 @@ export async function processEvents(limit = 25): Promise<Outcome> {
             await writeLog(tx, { ...base, channel: "IN_APP", status: "SKIPPED", detail: who ? "The account is not active." : "The person no longer exists." });
             continue;
           }
+          // ADR 0042: a newer notification about the same quotation replaces the person's older ones, which are then read and no longer to be acted on
+          await tx.update(inbox).set({ readAt: new Date() }).where(and(eq(inbox.userId, intent.userId), eq(inbox.link, intent.link), isNull(inbox.readAt)));
           await tx.insert(inbox).values({ userId: intent.userId, kind: intent.kind, title: intent.title, body: intent.body, link: intent.link, eventId: event.id });
           await writeLog(tx, { ...base, channel: "IN_APP", status: "SENT" });
           await queueEmail(tx, { to: who.email, subject: intent.title, text: intent.emailText(who.firstName), kind: intent.kind, ref: intent.ref, userId: intent.userId, eventId: event.id });

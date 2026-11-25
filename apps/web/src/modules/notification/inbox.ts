@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/modules/shared/server";
 import type { SessionUser } from "@/modules/identity";
 import { inbox } from "./schema";
@@ -11,6 +11,11 @@ export type InboxItem = {
   body: string;
   link: string | null;
   read: boolean;
+  /**
+   * ADR 0042: false when a newer notification about the same quotation has replaced this one. Only the latest one about a quotation is acted on:
+   * an older one says what was true at that stage, and is shown for the record without a way to act on it.
+   */
+  current: boolean;
 };
 
 /** Everyone sees only their own notifications: the person comes from the session, never from the request. */
@@ -21,20 +26,41 @@ export async function unreadCount(actor: SessionUser): Promise<number> {
 
 export async function listInbox(actor: SessionUser, limit = 50): Promise<InboxItem[]> {
   const rows = await getDb().select().from(inbox).where(eq(inbox.userId, actor.id)).orderBy(desc(inbox.createdAt), desc(inbox.id)).limit(Math.min(Math.max(limit, 1), 200));
-  return rows.map((r) => ({ id: r.id, createdAt: r.createdAt, kind: r.kind, title: r.title, body: r.body, link: r.link, read: r.readAt !== null }));
+  // newest first, so the first one seen for a link is the latest; a row in this window always has every newer one of its link in the window too
+  const latest = new Set<string>();
+  return rows.map((r) => {
+    const current = r.link === null || !latest.has(r.link);
+    if (r.link !== null) latest.add(r.link);
+    return { id: r.id, createdAt: r.createdAt, kind: r.kind, title: r.title, body: r.body, link: r.link, read: r.readAt !== null, current };
+  });
 }
 
-/** Mark one notification read and say where it leads. Null when it is not the person's own (or does not exist). */
+/**
+ * True when a newer notification to the same person about the same thing exists (ADR 0042). Compared in the database on the stored values: a Date in
+ * JavaScript keeps milliseconds, the column keeps microseconds, so a row would otherwise look newer than itself.
+ */
+async function isSuperseded(actor: SessionUser, id: string): Promise<boolean> {
+  const result = await getDb().execute(sql`
+    select exists (
+      select 1 from notification.inbox n join notification.inbox o on o.id = ${id}
+      where o.user_id = ${actor.id} and n.user_id = o.user_id and n.link = o.link and o.link is not null and (n.created_at, n.id) > (o.created_at, o.id)
+    ) as superseded`);
+  return (result.rows[0] as { superseded: boolean } | undefined)?.superseded === true;
+}
+
+/**
+ * Mark one notification read and say where it leads. Null when it is not the person's own (or does not exist). An older notification that a newer one
+ * has replaced (ADR 0042) is marked read but leads nowhere: the newer one is the one to act on.
+ */
 export async function openNotification(actor: SessionUser, id: string): Promise<string | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const [row] = await getDb()
+  await getDb()
     .update(inbox)
     .set({ readAt: new Date() })
-    .where(and(eq(inbox.id, id), eq(inbox.userId, actor.id), isNull(inbox.readAt)))
-    .returning({ link: inbox.link });
-  if (row) return row.link ?? "/notifications";
-  const [existing] = await getDb().select({ link: inbox.link }).from(inbox).where(and(eq(inbox.id, id), eq(inbox.userId, actor.id))).limit(1);
-  return existing ? (existing.link ?? "/notifications") : null;
+    .where(and(eq(inbox.id, id), eq(inbox.userId, actor.id), isNull(inbox.readAt)));
+  const [row] = await getDb().select({ link: inbox.link }).from(inbox).where(and(eq(inbox.id, id), eq(inbox.userId, actor.id))).limit(1);
+  if (!row) return null;
+  return (await isSuperseded(actor, id)) ? "/notifications" : (row.link ?? "/notifications");
 }
 
 export async function markAllRead(actor: SessionUser): Promise<void> {
