@@ -406,7 +406,7 @@ export async function agentConfirmAction(_previous: FormState, formData: FormDat
   await requirePermission(PERMISSIONS.QUOTATION_CREATE);
   // ADR 0035: the flights come with the confirmation (the form has none for Accommodation Only).
   const flights = formData.has("arrivalTime") ? { arrivalFlight: str(formData, "arrivalFlight"), arrivalTime: str(formData, "arrivalTime"), departureFlight: str(formData, "departureFlight"), departureTime: str(formData, "departureTime") } : undefined;
-  return workflow(formData, (actor, id) => agentConfirm(actor, id, flights), "Confirmed. Your Manager now makes the reservation and allocates the vehicle and driver.");
+  return workflow(formData, (actor, id) => agentConfirm(actor, id, flights), "Confirmed. Your Manager now converts it to a reservation; the office then allocates the vehicle and driver and books the hotels.");
 }
 
 export async function withdrawAction(_previous: FormState, formData: FormData): Promise<FormState> {

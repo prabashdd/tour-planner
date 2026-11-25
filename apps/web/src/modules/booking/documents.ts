@@ -1,15 +1,16 @@
-import { and, asc, desc, eq } from "drizzle-orm";
-import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { type SessionUser } from "@/modules/identity";
 import { contactsFor } from "@/modules/identity/server";
 import { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
 import type { FlightDetails, PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation, pictureSubjects } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
-import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { buildContext, documentSpecs, lines, type DocumentContext, type DocumentPictures, type DocumentKind, type DocumentSpec } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
 import { tripPictures } from "./pictures";
+import { powersOf, issuableKinds, viewableKinds } from "./powers";
 import { document, hotelConfirmation, reservation, reservationGuest } from "./schema";
 import { issuedWritten } from "./written-store";
 
@@ -125,14 +126,14 @@ export type DocumentGroup = { kind: DocumentKind; subject: string; title: string
  */
 export async function listDocuments(actor: SessionUser, quotationId: number): Promise<DocumentGroup[]> {
   await getQuotation(actor, quotationId);
-  const officeOnly = !hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
+  const kinds = viewableKinds(powersOf(actor)); // ADR 0040
   const db = getDb();
   const [res] = await db.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
   if (!res) return [];
   const rows = await db
     .select({ id: document.id, kind: document.kind, subject: document.subject, title: document.title, version: document.version, issuedAt: document.issuedAt, note: document.note })
     .from(document)
-    .where(and(eq(document.reservationId, res.id), officeOnly ? eq(document.kind, "ITINERARY") : undefined))
+    .where(and(eq(document.reservationId, res.id), inArray(document.kind, kinds)))
     .orderBy(asc(document.id));
   const groups = new Map<string, DocumentItem[]>();
   for (const r of rows) {
@@ -155,13 +156,13 @@ const FILE_SAFE = /[^A-Za-z0-9._-]+/g;
 /** One document version as a PDF. The Manager and Head Office can download any; an Agent only the Itinerary of their own quotation (ADR 0027). */
 export async function getDocumentPdf(actor: SessionUser, quotationId: number, documentId: number): Promise<{ filename: string; bytes: Buffer } | null> {
   const q = await getQuotation(actor, quotationId);
-  const officeOnly = !hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
+  const kinds = viewableKinds(powersOf(actor)); // ADR 0040
   const db = getDb();
   const [row] = await db
     .select({ title: document.title, version: document.version, subject: document.subject, kind: document.kind, pdf: document.pdf })
     .from(document)
     .innerJoin(reservation, eq(reservation.id, document.reservationId))
-    .where(and(eq(document.id, documentId), eq(reservation.quotationId, quotationId), officeOnly ? eq(document.kind, "ITINERARY") : undefined))
+    .where(and(eq(document.id, documentId), eq(reservation.quotationId, quotationId), inArray(document.kind, kinds)))
     .limit(1);
   if (!row) return null;
   const base = `${q.reference}-${row.title}`.replace(FILE_SAFE, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
@@ -170,7 +171,8 @@ export async function getDocumentPdf(actor: SessionUser, quotationId: number, do
 
 /** FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay. */
 export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string): Promise<{ issued: number }> {
-  if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
+  const kinds = issuableKinds(powersOf(actor)); // ADR 0040: a Manager issues the Itinerary and the service vouchers; the hotel vouchers are Reservation's (and Head Office's)
+  if (!kinds.length) throw new DomainError("forbidden", "You do not have permission to do that.");
   const why = note.trim();
   if (why.length < 3) throw new DomainError("invalid", "Say why the documents are issued again.", { note: "Write a short note" });
   const q = await getQuotation(actor, quotationId);
@@ -180,8 +182,18 @@ export async function reissueDocuments(actor: SessionUser, quotationId: number, 
   return getDb().transaction(async (tx) => {
     const [res] = await tx.select({ id: reservation.id }).from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1).for("update");
     if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
-    const out = await issueDocuments(tx, { reservationId: res.id, source, actorId: actor.id, note: why });
+    const hadVouchers = (await tx.select({ id: document.id }).from(document).where(and(eq(document.reservationId, res.id), eq(document.kind, "RESERVATION_VOUCHER"))).limit(1)).length > 0;
+    const out = await issueDocuments(tx, { reservationId: res.id, source, actorId: actor.id, note: why, only: (spec) => kinds.includes(spec.kind) });
     await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued } });
+    if (kinds.includes("RESERVATION_VOUCHER") && out.issued > 0) {
+      // ADR 0041: the Managers are told that the hotel vouchers were made (or issued again)
+      await publishEvent(tx, {
+        type: "booking.hotel_vouchers_issued",
+        subjectType: "quotation",
+        subjectId: String(quotationId),
+        payload: { quotationId, reference: q.reference, agentId: q.agentId, clientName: q.clientName, actorId: actor.id, again: hadVouchers },
+      });
+    }
     return out;
   });
 }

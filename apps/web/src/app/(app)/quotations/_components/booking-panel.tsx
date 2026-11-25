@@ -174,7 +174,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
       <>
       <Card
         title="Convert to a reservation"
-        description="The Agent has confirmed that the client accepted. Give the guest details; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Choose the vehicle and driver, then confirm the booking once nothing clashes."
+        description="The Agent has confirmed that the client accepted. Give the guest details; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Transport then allocates the vehicle and driver and Reservation books the hotels; confirm the booking once both are done and nothing clashes."
       >
         <ActionForm action={convertAction} className="flex flex-col gap-5">
           <GuestFields
@@ -248,7 +248,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
         ) : null}
       </Card>
 
-      {b.can.hotels ? flightsCard : null}
+      {b.can.flights ? flightsCard : null}
 
       {b.hotels.length && (b.can.hotels || b.hotels.some((h) => h.confirmation)) ? (
         <Card
@@ -301,7 +301,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
       {b.needsTransport ? (
         <Card
           title="Vehicle and driver"
-          description={`${b.vehicleTypeName ? `The quotation is priced for a ${b.vehicleTypeName}. ` : ""}${b.seatsNeeded ? `The party needs ${b.seatsNeeded} seats. ` : ""}Only vehicles and drivers that are free on these dates are offered; a vehicle whose papers expire before the trip is marked, and needs a Manager to accept it.`}
+          description={`${b.vehicleTypeName ? `The quotation is priced for a ${b.vehicleTypeName}. ` : ""}${b.seatsNeeded ? `The party needs ${b.seatsNeeded} seats. ` : ""}Only vehicles and drivers that are free on these dates are offered; a vehicle whose papers expire before the trip is marked, and its clash has to be accepted, with a reason, before the booking can be confirmed.`}
         >
           {b.can.assign ? (
             <ActionForm
@@ -371,6 +371,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
         </Card>
       ) : null}
 
+      {b.can.override || b.clashes.length ? (
       <Card
         title="Availability"
         description="Checked against this system's own bookings each time the page opens and again when you confirm."
@@ -433,6 +434,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
           hotel before confirming the booking.
         </p>
       </Card>
+      ) : null}
 
       {b.can.confirm ? (
         <Card
@@ -523,7 +525,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
               </li>
             ))}
           </ul>
-          {b.can.reissue ? (
+          {b.can.settle ? (
             <details className="mt-4">
               <summary className="cursor-pointer text-sm font-semibold text-link hover:text-link-hover">
                 Issue a new version

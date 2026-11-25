@@ -69,13 +69,13 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
         {can.agentConfirm ? (
           <ActionForm action={agentConfirmAction} className="flex flex-col gap-3">
             <p className="text-sm text-muted">
-              Your Manager approved this quotation (H/O confirmed): the itinerary and price are locked. Once the client accepts it, confirm it here. Your Manager then makes the reservation and allocates the vehicle and driver.
+              Your Manager approved this quotation (H/O confirmed): the itinerary and price are locked. Once the client accepts it, confirm it here. Your Manager then converts it to a reservation; the office allocates the vehicle and driver and books the hotels.
             </p>
             <input type="hidden" name="quotationId" value={quotation.id} />
             {quotation.plan.tripType !== "ACCOMMODATION_ONLY" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm font-semibold">The client&apos;s flights</p>
-                <p className="text-xs text-muted">Your Manager needs them to meet the guests at the airport and to plan the first and last day. Times are local airport times.</p>
+                <p className="text-xs text-muted">The office needs them to meet the guests at the airport and to plan the first and last day. Times are local airport times.</p>
                 <FlightFields flights={quotation.flights} />
               </div>
             ) : null}

@@ -4,6 +4,8 @@ import { driversForBooking, fleetForBooking } from "@/modules/masterdata/server"
 import { managerOverview, type BookingItem, type ConvertItem, type OwnDraft, type ReviewItem } from "@/modules/quotation/server";
 import { DomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
+import { formatUsd } from "@/modules/shared";
+import { powersOf } from "./powers";
 import { creditNote, document, hotelConfirmation, invoice, reservation } from "./schema";
 
 /**
@@ -19,7 +21,9 @@ export type DepartureRow = BookingItem & {
   driver: boolean | null;
   vehicleId: number | null;
   flights: boolean | null;
-  /** Null until the booking is Confirmed (the documents are issued then); "stale" when a hotel confirmation or the flights changed after they were issued. */
+  /** The hotel vouchers alone (ADR 0040): null until the booking is Confirmed; "none" until Reservation makes them; "stale" when a hotel confirmation came after them. */
+  vouchers: "none" | "stale" | "current" | null;
+  /** Null until the booking is Confirmed. "none": the hotel vouchers are not made yet (Reservation makes them, ADR 0040); "stale": a hotel confirmation came after the hotel vouchers, or the flights changed after the Itinerary. */
   documents: "current" | "stale" | "none" | null;
 };
 
@@ -30,7 +34,7 @@ export type Timeline = { start: string; days: number; lanes: TimelineLane[] };
 export const TIMELINE_DAYS = 30;
 
 export type NeedsRow = {
-  kind: "REVIEW" | "CONVERT" | "CONFIRM" | "SOON" | "DRAFT";
+  kind: "REVIEW" | "CONVERT" | "CONFIRM" | "SOON" | "DRAFT" | "TODO";
   id: number;
   reference: string;
   clientName: string;
@@ -98,8 +102,8 @@ export function buildTimeline(
   return { start, days, lanes };
 }
 
-export async function managerDashboard(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerDashboard> {
-  if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
+/** What every dashboard of the booking side is made from: the running bookings with what each lacks, the fleet's load, the unsettled invoices. */
+async function loadFacts(actor: SessionUser, today: string) {
   const db = getDb();
   const overview = await managerOverview(actor, today);
   const ids = overview.bookings.map((b) => b.id);
@@ -111,7 +115,7 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
     resIds.length
       ? db.select({ id: hotelConfirmation.reservationId, n: count(), at: max(hotelConfirmation.recordedAt) }).from(hotelConfirmation).where(inArray(hotelConfirmation.reservationId, resIds)).groupBy(hotelConfirmation.reservationId)
       : [],
-    resIds.length ? db.select({ id: document.reservationId, at: max(document.issuedAt) }).from(document).where(inArray(document.reservationId, resIds)).groupBy(document.reservationId) : [],
+    resIds.length ? db.select({ id: document.reservationId, kind: document.kind, at: max(document.issuedAt) }).from(document).where(inArray(document.reservationId, resIds)).groupBy(document.reservationId, document.kind) : [],
     fleetForBooking(db),
     driversForBooking(db),
     db
@@ -120,13 +124,15 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
       .where(and(eq(reservation.active, true), lte(reservation.startDate, addDays(today, ALERT_DAYS)), gte(reservation.endDate, today))),
   ]);
   const confirmations = new Map(confirmed.map((c) => [c.id, c]));
-  const documentsAt = new Map(issued.map((d) => [d.id, d.at]));
+  const documentsAt = new Map(issued.map((d) => [`${d.id}|${d.kind}`, d.at]));
 
   const rows: DepartureRow[] = overview.bookings.map((b) => {
     const res = resByQuotation.get(b.id);
     const hotels = res ? confirmations.get(res.id) : undefined;
-    const latestDocs = res ? documentsAt.get(res.id) ?? null : null;
-    const changedAfter = Math.max(hotels?.at?.getTime() ?? 0, b.flightsChangedAt?.getTime() ?? 0);
+    const vouchersAt = res ? documentsAt.get(`${res.id}|RESERVATION_VOUCHER`) ?? null : null;
+    const itineraryAt = res ? documentsAt.get(`${res.id}|ITINERARY`) ?? null : null;
+    const hotelsStale = vouchersAt !== null && (hotels?.at?.getTime() ?? 0) > vouchersAt.getTime();
+    const flightsStale = itineraryAt !== null && (b.flightsChangedAt?.getTime() ?? 0) > itineraryAt.getTime();
     return {
       ...b,
       daysAway: daysBetween(today, b.startDate),
@@ -135,7 +141,8 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
       vehicleId: res?.vehicleId ?? null,
       driver: b.needsTransport ? res?.driverId != null : null,
       flights: b.needsTransport ? b.flightsComplete : null,
-      documents: b.status === "CONVERTED" ? null : !latestDocs ? "none" : latestDocs.getTime() < changedAfter ? "stale" : "current",
+      vouchers: b.status === "CONVERTED" || b.hotelsTotal === 0 ? null : !vouchersAt ? "none" : hotelsStale ? "stale" : "current",
+      documents: b.status === "CONVERTED" ? null : b.hotelsTotal > 0 && !vouchersAt ? "none" : hotelsStale || flightsStale ? "stale" : "current",
     };
   });
 
@@ -147,10 +154,56 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
     if (!soon) return out;
     if (r.hotelsTotal > 0 && r.hotelsConfirmed < r.hotelsTotal) out.push(`hotel confirmation missing (${r.hotelsConfirmed} of ${r.hotelsTotal})`);
     if (r.flights === false) out.push("flights not entered");
+    if (r.documents === "none") out.push("hotel vouchers not issued");
     if (r.documents === "stale") out.push("documents need issuing again");
     return out;
   };
 
+  // the invoices not yet settled, net of credit notes
+  const billed = overview.billedIds.length ? await db.select({ id: reservation.id, quotationId: reservation.quotationId, number: reservation.invoiceNumber }).from(reservation).where(and(inArray(reservation.quotationId, overview.billedIds), isNotNull(reservation.invoiceNumber), isNull(reservation.settledAt))) : [];
+  const open = billed.map((b) => b.id);
+  const unsettled: { id: number; reference: string; clientName: string; invoiceNumber: string; netCents: number; issuedAt: Date }[] = [];
+  let cents = 0;
+  if (open.length) {
+    const [invoices, credits] = await Promise.all([
+      db.select({ id: invoice.reservationId, version: invoice.version, total: invoice.totalCents, at: invoice.issuedAt }).from(invoice).where(inArray(invoice.reservationId, open)),
+      db.select({ id: creditNote.reservationId, sum: sql<number>`sum(${creditNote.amountCents})::int` }).from(creditNote).where(inArray(creditNote.reservationId, open)).groupBy(creditNote.reservationId),
+    ]);
+    const latest = new Map<number, { version: number; total: number }>();
+    const first = new Map<number, Date>();
+    for (const i of invoices) {
+      if (!latest.has(i.id) || latest.get(i.id)!.version < i.version) latest.set(i.id, { version: i.version, total: i.total });
+      if (!first.has(i.id) || first.get(i.id)!.getTime() > i.at.getTime()) first.set(i.id, i.at);
+    }
+    const credited = new Map(credits.map((c) => [c.id, c.sum]));
+    const named = new Map(overview.billed.map((q) => [q.id, q]));
+    for (const [id, i] of latest) {
+      const net = i.total - (credited.get(id) ?? 0);
+      cents += net;
+      const b = billed.find((x) => x.id === id)!;
+      const q = named.get(b.quotationId);
+      unsettled.push({ id: b.quotationId, reference: q?.reference ?? `QT-${b.quotationId}`, clientName: q?.clientName ?? "", invoiceNumber: b.number ?? "", netCents: net, issuedAt: first.get(id) ?? new Date(0) });
+    }
+    unsettled.sort((x, y) => x.issuedAt.getTime() - y.issuedAt.getTime());
+  }
+
+  const fleetLoad = {
+    vehiclesOnTour: new Set(onRoad.flatMap((r) => (r.vehicleId == null ? [] : [r.vehicleId]))).size,
+    vehiclesTotal: fleet.length,
+    driversOnTour: new Set(onRoad.flatMap((r) => (r.driverId == null ? [] : [r.driverId]))).size,
+    driversTotal: drivers.filter((d) => d.active).length,
+  };
+  const timeline = buildTimeline(
+    rows.map((r) => ({ id: r.id, reference: r.reference, clientName: r.clientName, startDate: r.startDate, endDate: r.endDate, vehicleId: r.vehicleId, needsTransport: r.needsTransport, gaps: gaps(r, r.daysAway <= LOOKAHEAD_DAYS) })),
+    fleet.map((v) => ({ id: v.id, label: v.registrationNo, sub: v.typeName })),
+    today,
+  );
+  return { overview, rows, gaps, fleet: fleetLoad, timeline, invoices: { count: open.length, cents }, unsettled };
+}
+
+export async function managerDashboard(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerDashboard> {
+  if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
+  const { overview, rows, gaps, fleet, timeline, invoices } = await loadFacts(actor, today);
   const trips: NeedsRow[] = rows.flatMap((r): NeedsRow[] => {
     const soon = r.daysAway <= ALERT_DAYS;
     if (r.status === "IN_PROGRESS") return [];
@@ -174,21 +227,6 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
   // a trip about to leave with something missing first, then the oldest waiting, then the rest
   const needs = [...trips.filter((t) => t.urgent), ...reviews, ...converts, ...trips.filter((t) => !t.urgent), ...drafts].slice(0, 8);
 
-  // the invoices not yet settled, net of credit notes
-  const billed = overview.billedIds.length ? await db.select({ id: reservation.id }).from(reservation).where(and(inArray(reservation.quotationId, overview.billedIds), isNotNull(reservation.invoiceNumber), isNull(reservation.settledAt))) : [];
-  const open = billed.map((b) => b.id);
-  let cents = 0;
-  if (open.length) {
-    const [invoices, credits] = await Promise.all([
-      db.select({ id: invoice.reservationId, version: invoice.version, total: invoice.totalCents }).from(invoice).where(inArray(invoice.reservationId, open)),
-      db.select({ id: creditNote.reservationId, sum: sql<number>`sum(${creditNote.amountCents})::int` }).from(creditNote).where(inArray(creditNote.reservationId, open)).groupBy(creditNote.reservationId),
-    ]);
-    const latest = new Map<number, { version: number; total: number }>();
-    for (const i of invoices) if (!latest.has(i.id) || latest.get(i.id)!.version < i.version) latest.set(i.id, { version: i.version, total: i.total });
-    const credited = new Map(credits.map((c) => [c.id, c.sum]));
-    for (const [id, i] of latest) cents += i.total - (credited.get(id) ?? 0);
-  }
-
   return {
     needs,
     tiles: {
@@ -199,17 +237,95 @@ export async function managerDashboard(actor: SessionUser, today: string = new D
       onTour: rows.filter((r) => r.status === "IN_PROGRESS").length,
     },
     departures: rows.filter((r) => r.daysAway <= LOOKAHEAD_DAYS).slice(0, 8),
-    fleet: {
-      vehiclesOnTour: new Set(onRoad.flatMap((r) => (r.vehicleId == null ? [] : [r.vehicleId]))).size,
-      vehiclesTotal: fleet.length,
-      driversOnTour: new Set(onRoad.flatMap((r) => (r.driverId == null ? [] : [r.driverId]))).size,
-      driversTotal: drivers.filter((d) => d.active).length,
-    },
-    invoices: { count: open.length, cents },
-    timeline: buildTimeline(
-      rows.map((r) => ({ id: r.id, reference: r.reference, clientName: r.clientName, startDate: r.startDate, endDate: r.endDate, vehicleId: r.vehicleId, needsTransport: r.needsTransport, gaps: gaps(r, r.daysAway <= LOOKAHEAD_DAYS) })),
-      fleet.map((v) => ({ id: v.id, label: v.registrationNo, sub: v.typeName })),
-      today,
-    ),
+    fleet,
+    invoices,
+    timeline,
+  };
+}
+
+export type WorkTile = { label: string; value: string; caption: string; href: string };
+export type WorkDashboard = {
+  role: "RESERVATION" | "TRANSPORT" | "ACCOUNTS";
+  needs: NeedsRow[];
+  tiles: WorkTile[];
+  /** Reservation and Transport: the trips leaving within 14 days. Accounts: none. */
+  departures: DepartureRow[];
+  /** Transport only. */
+  timeline: Timeline | null;
+  fleet: ManagerDashboard["fleet"] | null;
+  /** Accounts only. */
+  invoices: { count: number; cents: number } | null;
+};
+
+/**
+ * The dashboards of the three office roles (ADR 0040): the same facts as the Manager's, made into that role's own list of work. Reservation: hotel
+ * confirmations and hotel vouchers; Transport: the vehicle, the driver and the flights, and the vehicles timeline; Accounts: the invoices not yet settled.
+ */
+export async function workDashboard(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<WorkDashboard> {
+  const p = powersOf(actor);
+  const role = p.reservations ? "RESERVATION" : p.transport ? "TRANSPORT" : p.accounts ? "ACCOUNTS" : null;
+  if (!role) throw new DomainError("forbidden", "You do not have permission to do that.");
+  const { rows, fleet, timeline, invoices, unsettled } = await loadFacts(actor, today);
+  const running = rows.filter((r) => r.status !== "IN_PROGRESS");
+  const soon = (r: DepartureRow) => r.daysAway <= ALERT_DAYS;
+  const todo = (r: DepartureRow, list: string[]): NeedsRow[] => (list.length ? [{ kind: soon(r) ? "SOON" : "TODO", id: r.id, reference: r.reference, clientName: r.clientName, detail: list.join("; "), when: whenStarts(r.daysAway), urgent: soon(r), step: 0 }] : []);
+  const byUrgency = (list: NeedsRow[]) => [...list.filter((n) => n.urgent), ...list.filter((n) => !n.urgent)].slice(0, 8);
+  const tile = (label: string, value: number | string, caption: string, href: string): WorkTile => ({ label, value: String(value), caption, href });
+  const leaving = rows.filter((r) => r.status !== "IN_PROGRESS" && r.daysAway >= 0 && r.daysAway <= ALERT_DAYS).length;
+  const onTour = rows.filter((r) => r.status === "IN_PROGRESS").length;
+
+  if (role === "RESERVATION") {
+    const needs = running.flatMap((r) =>
+      todo(r, [
+        ...(r.hotelsTotal > 0 && r.hotelsConfirmed < r.hotelsTotal ? [`hotel confirmation missing (${r.hotelsConfirmed} of ${r.hotelsTotal})`] : []),
+        ...(r.vouchers === "none" ? ["hotel vouchers not issued"] : []),
+        ...(r.vouchers === "stale" ? ["hotel vouchers need issuing again"] : []),
+      ]),
+    );
+    return {
+      role,
+      needs: byUrgency(needs),
+      tiles: [
+        tile("Hotels to confirm", running.filter((r) => r.hotelsTotal > 0 && r.hotelsConfirmed < r.hotelsTotal).length, "Bookings with a hotel not yet confirmed", "/quotations?status=BOOKINGS"),
+        tile("Vouchers to issue", running.filter((r) => r.vouchers === "none" || r.vouchers === "stale").length, "Not made yet, or out of date", "/quotations?status=CONFIRMED"),
+        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=BOOKINGS"),
+        tile("On tour now", onTour, "In progress", "/quotations?status=IN_PROGRESS"),
+      ],
+      departures: rows.filter((r) => r.daysAway <= LOOKAHEAD_DAYS).slice(0, 8),
+      timeline: null,
+      fleet: null,
+      invoices: null,
+    };
+  }
+  if (role === "TRANSPORT") {
+    const needs = running.flatMap((r) => todo(r, [...(r.vehicle === false ? ["no vehicle chosen"] : []), ...(r.driver === false ? ["no driver chosen"] : []), ...(r.flights === false ? ["flights not entered"] : [])]));
+    return {
+      role,
+      needs: byUrgency(needs),
+      tiles: [
+        tile("Without a vehicle", running.filter((r) => r.vehicle === false).length, "Bookings to allocate", "/quotations?status=BOOKINGS"),
+        tile("Without a driver", running.filter((r) => r.driver === false).length, "Bookings to allocate", "/quotations?status=BOOKINGS"),
+        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=BOOKINGS"),
+        tile("On tour now", onTour, "In progress", "/quotations?status=IN_PROGRESS"),
+      ],
+      departures: rows.filter((r) => r.daysAway <= LOOKAHEAD_DAYS && r.needsTransport).slice(0, 8),
+      timeline,
+      fleet,
+      invoices: null,
+    };
+  }
+  const age = (d: Date) => Math.max(Math.floor((Date.parse(`${today}T00:00:00Z`) - d.getTime()) / DAY), 0);
+  return {
+    role,
+    needs: unsettled.slice(0, 8).map((u) => ({ kind: "TODO" as const, id: u.id, reference: u.reference, clientName: u.clientName, detail: `${u.invoiceNumber} · ${formatUsd(u.netCents)} not settled`, when: `issued ${age(u.issuedAt) === 0 ? "today" : `${plural(age(u.issuedAt), "day")} ago`}`, urgent: age(u.issuedAt) >= 30, step: 0 })),
+    tiles: [
+      tile("Not settled", invoices.count, "Invoices", "/quotations?status=CONFIRMED"),
+      tile("Owed", invoices.count ? formatUsd(invoices.cents) : "None", "Net of credit notes", "/quotations?status=CONFIRMED"),
+      tile("Confirmed bookings", rows.filter((r) => r.status === "CONFIRMED").length, "Invoiced, not yet on tour", "/quotations?status=CONFIRMED"),
+    ],
+    departures: [],
+    timeline: null,
+    fleet: null,
+    invoices,
   };
 }

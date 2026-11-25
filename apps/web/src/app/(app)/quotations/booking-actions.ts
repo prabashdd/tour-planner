@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
-import { requirePermission } from "@/modules/identity/server";
+import { requirePermission, requireUser } from "@/modules/identity/server";
 import { updateFlightDetails } from "@/modules/quotation/server";
 import {
   acceptClash,
@@ -26,6 +26,7 @@ import {
   type GuestDetails,
 } from "@/modules/booking/server";
 import { text, toFormState, type FormState } from "@/lib/form-state";
+import { notifySoon } from "@/lib/notify";
 
 const quotationId = (fd: FormData): number => {
   const n = Number(text(fd, "quotationId"));
@@ -56,6 +57,7 @@ function done(id: number, message: string): FormState {
   revalidatePath(`/quotations/${id}`, "layout");
   revalidatePath("/quotations");
   revalidatePath("/");
+  notifySoon(); // ADR 0041: the roles that have to act next are told (the bell and an email); a no-op when nothing was published
   return OK(message);
 }
 
@@ -67,11 +69,11 @@ export async function convertAction(_previous: FormState, formData: FormData): P
   } catch (error) {
     return failed(error, formData);
   }
-  return done(id, "Converted to a reservation. Choose the vehicle and driver, then confirm it.");
+  return done(id, "Converted to a reservation. Transport allocates the vehicle and driver and Reservation books the hotels; then confirm it.");
 }
 
 export async function saveGuestsAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await saveGuestDetails(actor, id, guestsFrom(formData));
@@ -87,7 +89,7 @@ const optionalId = (fd: FormData, name: string): number | null => {
 };
 
 export async function hotelConfirmationAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await saveHotelConfirmation(actor, id, Number(text(formData, "position")), { hotelContact: text(formData, "hotelContact"), reference: text(formData, "reference"), confirmedOn: text(formData, "confirmedOn"), agreedRate: text(formData, "agreedRate"), rateApprovedBy: text(formData, "rateApprovedBy"), remarks: text(formData, "remarks") });
@@ -98,7 +100,7 @@ export async function hotelConfirmationAction(_previous: FormState, formData: Fo
 }
 
 export async function flightDetailsAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await updateFlightDetails(actor, id, { arrivalFlight: text(formData, "arrivalFlight"), arrivalTime: text(formData, "arrivalTime"), departureFlight: text(formData, "departureFlight"), departureTime: text(formData, "departureTime") });
@@ -109,7 +111,7 @@ export async function flightDetailsAction(_previous: FormState, formData: FormDa
 }
 
 export async function assignAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await assignResources(actor, id, { vehicleId: optionalId(formData, "vehicleId"), driverId: optionalId(formData, "driverId") });
@@ -120,7 +122,7 @@ export async function assignAction(_previous: FormState, formData: FormData): Pr
 }
 
 export async function acceptClashAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await acceptClash(actor, id, text(formData, "key"), text(formData, "reason"));
@@ -166,7 +168,7 @@ export async function cancelReservationAction(_previous: FormState, formData: Fo
 }
 
 export async function settleAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   const settled = text(formData, "settled") === "yes";
   try {
@@ -178,7 +180,7 @@ export async function settleAction(_previous: FormState, formData: FormData): Pr
 }
 
 export async function reissueAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   let version = 0;
   try {
@@ -190,7 +192,7 @@ export async function reissueAction(_previous: FormState, formData: FormData): P
 }
 
 export async function creditNoteAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   let number = "";
   try {
@@ -224,7 +226,7 @@ export async function revokeLinkAction(_previous: FormState, formData: FormData)
 }
 
 export async function reissueDocumentsAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
+  const actor = await requireUser();
   const id = quotationId(formData);
   try {
     await reissueDocuments(actor, id, text(formData, "note"));

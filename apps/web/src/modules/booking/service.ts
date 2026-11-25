@@ -1,13 +1,14 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
+import { type SessionUser } from "@/modules/identity";
 import { namesFor } from "./names";
 import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
 import { getQuotation, moveQuotation, visibleQuotationIds, type QuotationView } from "@/modules/quotation/server";
 import { DomainError, parseUsd, zodFieldErrors } from "@/modules/shared";
-import { audit, getDb, type DbOrTx, type Tx } from "@/modules/shared/server";
+import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { checkAvailability, openClashes, type Availability, type Clash, type OtherReservation, type RoomHold } from "./availability";
 import { issueDocuments } from "./documents";
+import { powersOf } from "./powers";
 import { issueCreditNote, issueInvoice } from "./invoicing";
 import { clashOverride, creditNote, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
 
@@ -63,7 +64,12 @@ function parseDetails(input: GuestDetails, q: QuotationView) {
  * clashes, confirm, cancel, set Settled and move a trip along. The Agent only sees the status and the vehicle and driver, read-only. Visibility is
  * already checked by loading the quotation.
  */
-const canOperate = (actor: SessionUser) => hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS);
+const canOperate = (actor: SessionUser) => powersOf(actor).operations;
+/** ADR 0040: the guest details and the flights are the hotel side's too; the vehicle and driver the transport side's; the invoices the money side's. */
+const canHotels = (actor: SessionUser) => powersOf(actor).reservations;
+const canGuests = (actor: SessionUser) => { const p = powersOf(actor); return p.operations || p.reservations; };
+const canTransport = (actor: SessionUser) => { const p = powersOf(actor); return p.operations || p.transport; };
+const canMoney = (actor: SessionUser) => { const p = powersOf(actor); return p.operations || p.accounts; };
 
 const forbidden = () => new DomainError("forbidden", "You do not have permission to do that.");
 
@@ -115,7 +121,7 @@ export type BookingView = {
   } | null;
   convertedAt: Date;
   confirmedAt: Date | null;
-  can: { edit: boolean; hotels: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean; creditNote: boolean };
+  can: { edit: boolean; hotels: boolean; /** The flights: the Manager and Head Office. */ flights: boolean; /** Generate the hotel Reservation Vouchers: Reservation and Head Office, not the Manager. */ hotelVouchers: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean; creditNote: boolean };
 };
 
 /** `office` is true for the Manager and Head Office, who run the booking; an Agent gets a read-only view of the status, vehicle and driver (ADR 0027). */
@@ -167,9 +173,11 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   const q = await getQuotation(actor, quotationId); // throws "not found" for anyone who may not see the quotation
   const db = getDb();
   const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
-  const operator = canOperate(actor);
+  const p = powersOf(actor);
+  const operator = p.operations;
+  const planner = p.operations || p.reservations || p.transport; // sees the working detail: guests, hotels, clashes
   const canConvert = q.status === "AGENT_CONFIRMED" && operator;
-  if (!res) return { quotation: q, booking: null, canConvert, office: operator };
+  if (!res) return { quotation: q, booking: null, canConvert, office: p.sees };
 
   const seatsNeeded = q.priced.summary.seats ?? null;
   const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
@@ -207,7 +215,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   return {
     quotation: q,
     canConvert,
-    office: operator,
+    office: p.sees,
     booking: {
       quotationId,
       reservationId: res.id,
@@ -222,30 +230,32 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       vehicle: vehicle ? { id: vehicle.id, label: vehicleLabel(vehicle) } : null,
       driver: driver ? { id: driver.id, name: driver.name } : null,
       // ADR 0027: an Agent sees the status and the vehicle and driver, read-only; the working detail and the invoice are the office's.
-      hotels: operator
+      hotels: p.operations || p.reservations
         ? q.priced.stays.map((s) => {
             const c = confirmationRows.find((x) => x.position === s.position);
             return { position: s.position, property: s.property, destination: s.destination, checkIn: s.checkIn, checkOut: s.checkOut, confirmation: c ? { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn, agreedRate: c.agreedRate, rateApprovedBy: c.rateApprovedBy, remarks: c.remarks } : null };
           })
         : [],
-      clashes: operator ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
-      blockers: operator ? blockers : [],
-      freeVehicles: operator ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
-      freeDrivers: operator ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
-      invoice: operator && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows, creditNotes: creditRows } : null,
+      clashes: planner ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
+      blockers: planner ? blockers : [],
+      freeVehicles: p.operations || p.transport ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
+      freeDrivers: p.operations || p.transport ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
+      invoice: (p.operations || p.accounts) && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows, creditNotes: creditRows } : null,
       convertedAt: res.convertedAt,
       confirmedAt: res.confirmedAt,
       can: {
-        edit: status === "CONVERTED" && operator,
-        hotels: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && operator,
-        assign: status === "CONVERTED" && operator,
-        override: status === "CONVERTED" && operator,
+        edit: status === "CONVERTED" && (p.operations || p.reservations),
+        hotels: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && p.reservations,
+        flights: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && p.operations,
+        hotelVouchers: ["CONFIRMED", "IN_PROGRESS"].includes(status) && p.reservations,
+        assign: status === "CONVERTED" && (p.operations || p.transport),
+        override: status === "CONVERTED" && planner,
         confirm: status === "CONVERTED" && operator,
         advance: (status === "CONFIRMED" || status === "IN_PROGRESS") && operator,
         cancel: (status === "CONVERTED" || status === "CONFIRMED") && operator,
-        settle: res.invoiceNumber !== null && operator,
-        reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && operator,
-        creditNote: res.invoiceNumber !== null && operator,
+        settle: res.invoiceNumber !== null && (p.operations || p.accounts),
+        reissue: ["CONFIRMED", "IN_PROGRESS"].includes(status) && (p.operations || p.reservations || p.transport),
+        creditNote: res.invoiceNumber !== null && (p.operations || p.accounts),
       },
     },
   };
@@ -332,7 +342,7 @@ async function loadForChange(actor: SessionUser, quotationId: number, tx: Tx) {
 export async function saveGuestDetails(actor: SessionUser, quotationId: number, input: GuestDetails): Promise<void> {
   await getDb().transaction(async (tx) => {
     const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (q.status !== "CONVERTED" || !canOperate(actor)) throw forbidden();
+    if (q.status !== "CONVERTED" || !canGuests(actor)) throw forbidden();
     const details = parseDetails(input, q);
     await tx.update(reservation).set({ leadName: details.leadName, leadEmail: details.leadEmail, leadPhone: details.leadPhone, requests: details.requests, updatedAt: new Date() }).where(eq(reservation.id, res.id));
     await writeGuests(tx, res.id, details);
@@ -354,7 +364,7 @@ const hotelConfirmationSchema = z.object({
  * recorded or corrected from Converted on, so a confirmation that comes after the booking is Confirmed can still be written down.
  */
 export async function saveHotelConfirmation(actor: SessionUser, quotationId: number, position: number, input: { hotelContact: string; reference?: string; confirmedOn: string; agreedRate?: string; rateApprovedBy?: string; remarks?: string }): Promise<void> {
-  if (!canOperate(actor)) throw forbidden();
+  if (!canHotels(actor)) throw forbidden(); // ADR 0040: the hotel side is Reservation's (and Head Office's); a Manager reads it
   const parsed = hotelConfirmationSchema.safeParse(input);
   if (!parsed.success) throw new DomainError("invalid", "Check the hotel's confirmation.", zodFieldErrors(parsed.error));
   await getDb().transaction(async (tx) => {
@@ -376,7 +386,7 @@ export async function assignResources(actor: SessionUser, quotationId: number, p
   await getDb().transaction(async (tx) => {
     await serialize(tx);
     const { q, res } = await loadForChange(actor, quotationId, tx);
-    if (q.status !== "CONVERTED" || !canOperate(actor)) throw forbidden();
+    if (q.status !== "CONVERTED" || !canTransport(actor)) throw forbidden();
     const { availability } = await availabilityFor(tx, { ...res, vehicleId: null, driverId: null }, q.priced.summary.seats ?? null);
     if (pick.vehicleId !== null && !availability.freeVehicles.some((v) => v.id === pick.vehicleId)) throw new DomainError("invalid", "That vehicle is not free for the trip dates.", { vehicleId: "Choose one of the vehicles that are free" });
     if (pick.driverId !== null && !availability.freeDrivers.some((d) => d.id === pick.driverId)) throw new DomainError("invalid", "That driver is not free for the trip dates.", { driverId: "Choose one of the drivers who are free" });
@@ -384,12 +394,33 @@ export async function assignResources(actor: SessionUser, quotationId: number, p
     // a changed vehicle or driver starts without the old one's accepted clash
     await tx.delete(clashOverride).where(and(eq(clashOverride.reservationId, res.id), inArray(clashOverride.key, ["vehicle", "driver"])));
     await audit(tx, { actor: actor.id, action: "booking.assigned", subjectType: "quotation", subjectId: String(quotationId), detail: pick });
+    if (pick.vehicleId !== null && pick.driverId !== null) {
+      // ADR 0041: the Managers are told that the booking has its vehicle and driver and can be confirmed
+      await publishEvent(tx, {
+        type: "booking.resources_ready",
+        subjectType: "quotation",
+        subjectId: String(quotationId),
+        payload: {
+          quotationId,
+          reference: q.reference,
+          agentId: q.agentId,
+          clientName: q.clientName,
+          actorId: actor.id,
+          vehicle: (() => {
+            const v = availability.freeVehicles.find((x) => x.id === pick.vehicleId);
+            return v ? vehicleLabel(v) : "";
+          })(),
+          driver: availability.freeDrivers.find((d) => d.id === pick.driverId)?.name ?? "",
+        },
+      });
+    }
   });
 }
 
 /** FR-11.3: a Manager or Head Office accepts a clash, with the reason, so the booking can be confirmed. */
 export async function acceptClash(actor: SessionUser, quotationId: number, key: string, reason: string): Promise<void> {
-  if (!canOperate(actor)) throw forbidden();
+  // ADR 0040: a room clash is the hotel side's to accept, a vehicle or driver clash the transport side's; a Manager may accept any.
+  if (!(key.startsWith("room") ? canGuests(actor) : canTransport(actor))) throw forbidden();
   const why = reason.trim();
   if (why.length < 5) throw new DomainError("invalid", "Say why the clash is acceptable (at least a few words).", { reason: "Write a short reason" });
   if (why.length > 500) throw new DomainError("invalid", "Keep the reason under 500 characters.", { reason: "At most 500 characters" });
@@ -426,7 +457,7 @@ export async function confirmReservation(actor: SessionUser, quotationId: number
     await tx.update(reservation).set({ confirmedAt: now, updatedAt: now }).where(eq(reservation.id, res.id));
     const issued = await issueInvoice(tx, { reservationId: res.id, quotation: moved, actorId: actor.id, note: null, now });
     // FR-12.1: the Reservation Voucher (and the Itinerary and Service Vouchers) at confirmation, from the frozen quotation
-    await issueDocuments(tx, { reservationId: res.id, source: { reference: moved.reference, plan: moved.plan, priced: moved.priced, startDate: moved.startDate ?? res.startDate, endDate: moved.endDate ?? res.endDate, flights: moved.flights }, actorId: actor.id, note: null, now });
+    await issueDocuments(tx, { reservationId: res.id, only: (spec) => spec.kind !== "RESERVATION_VOUCHER" /* ADR 0040: Reservation issues the hotel vouchers once the hotels are booked */, source: { reference: moved.reference, plan: moved.plan, priced: moved.priced, startDate: moved.startDate ?? res.startDate, endDate: moved.endDate ?? res.endDate, flights: moved.flights }, actorId: actor.id, note: null, now });
     await audit(tx, { actor: actor.id, action: "booking.confirmed", subjectType: "quotation", subjectId: String(quotationId), detail: { invoice: issued.number } });
     return { invoiceNumber: issued.number };
   });
@@ -456,7 +487,7 @@ export async function cancelReservation(actor: SessionUser, quotationId: number,
 
 /** FR-12.5: the office's own Settled / Not settled flag. */
 export async function setSettled(actor: SessionUser, quotationId: number, settled: boolean): Promise<void> {
-  if (!canOperate(actor)) throw forbidden();
+  if (!canMoney(actor)) throw forbidden();
   await getDb().transaction(async (tx) => {
     const { res } = await loadForChange(actor, quotationId, tx);
     if (!res.invoiceNumber) throw new DomainError("state", "There is no invoice yet.");
@@ -467,7 +498,7 @@ export async function setSettled(actor: SessionUser, quotationId: number, settle
 
 /** FR-12.6: issue a new version of the invoice from the quotation as it stands, keeping every earlier one. */
 export async function reissueInvoice(actor: SessionUser, quotationId: number, note: string): Promise<{ number: string; version: number }> {
-  if (!canOperate(actor)) throw forbidden();
+  if (!canMoney(actor)) throw forbidden();
   const why = note.trim();
   if (why.length < 3) throw new DomainError("invalid", "Say what changed.", { note: "Write a short note" });
   const q = await getQuotation(actor, quotationId);
@@ -487,7 +518,7 @@ export async function reissueInvoice(actor: SessionUser, quotationId: number, no
 
 /** ADR 0034: a Manager or Head Office issues a credit note against the booking's invoice, for an amount in US dollars and a reason. */
 export async function createCreditNote(actor: SessionUser, quotationId: number, input: { amount: string; reason: string }): Promise<{ number: string }> {
-  if (!canOperate(actor)) throw forbidden();
+  if (!canMoney(actor)) throw forbidden();
   const reason = input.reason.trim();
   if (reason.length < 3) throw new DomainError("invalid", "Say what the credit note is for.", { reason: "Write a short reason" });
   if (reason.length > 300) throw new DomainError("invalid", "Keep the reason under 300 characters.", { reason: "At most 300 characters" });
@@ -516,7 +547,7 @@ export async function createCreditNote(actor: SessionUser, quotationId: number, 
 /** A credit note as a PDF. Managers and Head Office only. */
 export async function getCreditNotePdf(actor: SessionUser, quotationId: number, creditNoteId: number): Promise<{ filename: string; bytes: Buffer } | null> {
   await getQuotation(actor, quotationId);
-  if (!canOperate(actor)) return null;
+  if (!canMoney(actor)) return null;
   const [row] = await getDb()
     .select({ number: creditNote.number, pdf: creditNote.pdf })
     .from(creditNote)
@@ -529,7 +560,7 @@ export async function getCreditNotePdf(actor: SessionUser, quotationId: number, 
 /** An invoice version as a PDF (the latest when no version is given). Managers and Head Office only: an Agent never sees an invoice (ADR 0027). */
 export async function getInvoicePdf(actor: SessionUser, quotationId: number, version?: number): Promise<{ filename: string; bytes: Buffer } | null> {
   await getQuotation(actor, quotationId);
-  if (!canOperate(actor)) return null;
+  if (!canMoney(actor)) return null;
   const db = getDb();
   const [res] = await db.select().from(reservation).where(eq(reservation.quotationId, quotationId)).limit(1);
   if (!res) return null;

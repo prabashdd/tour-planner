@@ -18,8 +18,8 @@ export {
   setSettled,
 } from "./service";
 export type { BookingState, BookingView, DriverOption, GuestDetails, HotelStay, VehicleOption } from "./service";
-export { ALERT_DAYS, buildTimeline, LOOKAHEAD_DAYS, managerDashboard, TIMELINE_DAYS } from "./dashboard";
-export type { DepartureRow, ManagerDashboard, NeedsRow, Timeline, TimelineBar, TimelineLane } from "./dashboard";
+export { ALERT_DAYS, buildTimeline, LOOKAHEAD_DAYS, managerDashboard, TIMELINE_DAYS, workDashboard } from "./dashboard";
+export type { DepartureRow, ManagerDashboard, NeedsRow, Timeline, TimelineBar, TimelineLane, WorkDashboard, WorkTile } from "./dashboard";
 export { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./client-link";
 export type { ClientLinkView, SharedView } from "./client-link";
 export { getDocumentPdf, listDocuments, reissueDocuments } from "./documents";

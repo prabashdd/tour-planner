@@ -713,9 +713,10 @@ describe("FR-10: the review workflow", () => {
     expect(q.events.map((e) => e.kind)).toEqual(["CREATED", "SUBMITTED", "RETURNED", "SUBMITTED", "RETURNED", "SUBMITTED", "APPROVED"]);
     expect(q.events.find((e) => e.kind === "RETURNED")?.actorName).toContain("MANAGER");
     const published = await getDb().select().from(domainEvent).orderBy(domainEvent.at);
-    expect(published.map((e) => e.type)).toEqual(["quotation.returned", "quotation.returned", "quotation.finalized"]);
-    expect(published[0]!.payload).toMatchObject({ agentId: agent.id, comment: "Raise the markup to 8%." });
-    expect(published[2]!.payload).toMatchObject({ by: "APPROVED" });
+    // every submission also tells the Managers (ADR 0041), so each loop publishes a "submitted" before the Manager's answer
+    expect(published.map((e) => e.type)).toEqual(["quotation.submitted", "quotation.returned", "quotation.submitted", "quotation.returned", "quotation.submitted", "quotation.finalized"]);
+    expect(published[1]!.payload).toMatchObject({ agentId: agent.id, comment: "Raise the markup to 8%." });
+    expect(published[5]!.payload).toMatchObject({ by: "APPROVED" });
   });
 
   it("the Agent can withdraw a submitted quotation", async () => {

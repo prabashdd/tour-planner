@@ -50,6 +50,8 @@ export type QuotationView = {
   priced: PricedQuotation;
   itinerary: ItineraryDay[];
   frozen: boolean;
+  /** False for a reader who may not see prices (Transport, ADR 0040): every amount in `priced` is then zero and the page leaves prices out. */
+  seePrices: boolean;
   /** What prices it: the Agent's plan, or the Manager's costing sheet (ADR 0007). */
   pricingBasis: "PLAN" | "SHEET";
   step: number;
@@ -215,6 +217,23 @@ export async function savePlan(actor: SessionUser, id: number, change: (plan: Pl
   });
 }
 
+/** The same quotation with every amount taken out, for a reader who may not see prices (ADR 0040). The plan, the stays and the itinerary stay. */
+function withoutPrices(p: PricedQuotation): PricedQuotation {
+  return {
+    ...p,
+    lines: p.lines.map((l) => ({ ...l, unitCents: 0, costCents: 0, sellCents: 0 })),
+    costCents: 0,
+    markupPercent: 0,
+    markupCents: 0,
+    subtotalCents: 0,
+    taxCents: 0,
+    discounts: p.discounts.map((d) => ({ ...d, cents: 0 })),
+    discountCents: 0,
+    totalCents: 0,
+    perPerson: undefined,
+  };
+}
+
 /** Look at a quotation: it is built fresh while it can still change, and read from the frozen snapshot after. */
 export async function getQuotation(actor: SessionUser, id: number): Promise<QuotationView> {
   const db = getDb();
@@ -234,6 +253,8 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
   const owner = isOwner(actor, row);
   const editable = canEdit(actor, row);
+  const seePrices = hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
+  if (!seePrices) priced = withoutPrices(priced);
   return {
     id: row.id,
     reference: row.reference,
@@ -250,6 +271,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     priced,
     itinerary: priced.itinerary,
     frozen,
+    seePrices,
     pricingBasis: row.pricingBasis === "SHEET" ? "SHEET" : "PLAN",
     step: row.step,
     reviewRequired: reviewNeeded,
@@ -258,7 +280,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     validUntil: row.validUntil,
     validityDays: Number(validityDays),
     paymentTerms: String(paymentTerms),
-    misc,
+    misc: seePrices ? misc : [], // amounts: not for a reader without the prices permission
     extraKm: { km: additions.extraKm, note: additions.extraKmNote },
     events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: e.comment })),
     can: {
@@ -332,7 +354,7 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
       endDate: r.endDate,
       nights: r.nights,
       guests: r.adults + r.kids + r.infants,
-      totalCents: r.totalCents,
+      totalCents: hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW) ? r.totalCents : null,
       agentId: r.agentId,
       agentName: names.get(r.agentId) ?? "Agent",
       reviewRequired: r.reviewRequired,
@@ -417,6 +439,13 @@ export async function submitForReview(actor: SessionUser, id: number): Promise<v
       })
       .where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "SUBMITTED", null, { total: priced.priced.totalCents, reviewRequired: review.required });
+    // ADR 0041: the Managers are told that a quotation waits for review (not for one that needs nobody else's review)
+    await publishEvent(tx, {
+      type: "quotation.submitted",
+      subjectType: "quotation",
+      subjectId: String(id),
+      payload: { quotationId: id, reference: row.reference, agentId: row.agentId, clientName: row.clientName, actorId: actor.id, totalCents: priced.priced.totalCents, reviewRequired: review.required },
+    });
     await audit(tx, { actor: actor.id, action: "quotation.submitted", subjectType: "quotation", subjectId: String(id), detail: { reviewRequired: review.required } });
   });
 }

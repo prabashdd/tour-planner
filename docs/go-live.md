@@ -4,12 +4,14 @@ Kept up to date as the build goes on. The live view of the demo data is **Master
 
 ## 0. Pending in every live environment (tick off per environment)
 
-- [ ] **Apply migrations 0026 to 0030** with `npm run db:migrate` (0026 AGENT_CONFIRMED status, 0027 hotel confirmations, 0028 drops manager assignment and team policy, 0029 credit notes and the hotel order's rate, approver and remarks, **0030 flight details at the Agent's confirmation**). Done in the local development database only.
+- [ ] **Apply migrations 0026 to 0031** with `npm run db:migrate` (0026 AGENT_CONFIRMED status, 0027 hotel confirmations, 0028 drops manager assignment and team policy, 0029 credit notes and the hotel order's rate, approver and remarks, 0030 flight details at the Agent's confirmation, **0031 the Reservation, Transport and Accounts roles and their permissions**). Done in the local development database only.
+- [ ] **Create the Reservation, Transport and Accounts users** (Admin > Users) and tell the Manager that the **hotel vouchers are no longer made when the tour is confirmed**: Reservation makes them afterwards (ADR 0040). Until a Reservation user exists, Head Office makes them. On bookings already Confirmed, the hotel vouchers already exist.
+- [ ] **Notifications for the office roles (ADR 0041):** no migration. Check that the email provider is set up in the environment (the Resend key, ADR 0011) and that each Reservation, Transport and Accounts user has a real email address: the bell works without email, but the email is what reaches them away from the portal. Until a role has a user, Head Office is told instead.
 - [ ] **Settings to enter** (Head Office): VAT registration number, fax, accounts office address and email, the six bank fields and the credit note prefix, the hotel reference pattern and confirm-after days, and the Itinerary's emergency contacts, important notes and tips (see section 4).
 - [ ] Check the **standard arrival and departure times** (Settings > Quotations, 12:00 and 18:00 to start): they plan the first and last day while a flight is not known (ADR 0035). Tell Agents the flights are now asked for when they confirm.
 - [ ] Set `BLOB_READ_WRITE_TOKEN` (uploaded pictures, ADR 0025).
 - [ ] Documents issued before the changes: click "Issue documents again" on each live booking to get the new vouchers.
-- [ ] Update the FRS text for the changed flow (sections 2.4, FR-2.5, FR-5.4, FR-10, FR-11, FR-12; ADRs 0026 to 0035).
+- [ ] Update the FRS text for the changed flow (sections 2.4, FR-2.5, FR-5.4, FR-10, FR-11, FR-12; ADRs 0026 to 0040, including the three office roles and who sees the prices).
 
 ## 1. Demo data to replace, then remove
 

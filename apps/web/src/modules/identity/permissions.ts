@@ -35,7 +35,16 @@ export const PERMISSIONS = {
    * availability clash with a reason, confirm, cancel, set an invoice Settled, move a trip In Progress or Completed, and read every document (Managers and Head Office).
    */
   BOOKING_OPERATIONS: "booking_operations_access",
+  /** See the booking pages of every quotation that has left Draft (the Manager and the three office roles, ADR 0040). */
   BOOKING_VIEW_TEAM: "booking_view_team_access",
+  /** The hotel side of a booking (ADR 0040): the guests, each hotel's confirmation, the flights, and generating the hotel Reservation Vouchers. Reservation and Head Office; a Manager sees the vouchers but cannot generate them. */
+  BOOKING_RESERVATIONS: "booking_reservations_access",
+  /** The transport side (ADR 0040): allocate the vehicle and driver, accept a vehicle or driver clash, issue the driver, guide and activity vouchers. Transport, Managers and Head Office. */
+  BOOKING_TRANSPORT: "booking_transport_access",
+  /** The money side (ADR 0040): invoices, credit notes and the Settled flag. Accounts, Managers and Head Office. */
+  BOOKING_ACCOUNTS: "booking_accounts_access",
+  /** See the prices on a quotation (totals and lines). Everyone but Transport (ADR 0040). */
+  QUOTATION_PRICES_VIEW: "quotation_prices_view_access",
   BOOKING_VIEW_ALL: "booking_view_all_access",
   /** See photos of a chosen attraction while planning (looked up on Google, never stored): Agents. */
   PLACE_PHOTOS: "place_photos_view_access",
@@ -60,19 +69,27 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     PERMISSIONS.QUOTATION_REVIEW,
     PERMISSIONS.QUOTATION_MISC_COSTS,
     PERMISSIONS.QUOTATION_COSTING_SHEET,
+    PERMISSIONS.QUOTATION_PRICES_VIEW,
     PERMISSIONS.BOOKING_MANAGE,
     PERMISSIONS.BOOKING_OPERATIONS,
     PERMISSIONS.BOOKING_VIEW_TEAM,
+    PERMISSIONS.BOOKING_TRANSPORT,
+    PERMISSIONS.BOOKING_ACCOUNTS,
     PERMISSIONS.REPORTS_VIEW,
     PERMISSIONS.INFO_VIEW,
   ],
   AGENT: [
     PERMISSIONS.QUOTATION_CREATE,
+    PERMISSIONS.QUOTATION_PRICES_VIEW,
     PERMISSIONS.PLACE_PHOTOS,
     PERMISSIONS.BOOKING_MANAGE,
     PERMISSIONS.PACKAGES_MANAGE,
     PERMISSIONS.INFO_VIEW,
   ],
+  // ADR 0040: they see every quotation that has left Draft, and do their own part of the booking.
+  RESERVATION: [PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_PRICES_VIEW, PERMISSIONS.BOOKING_VIEW_TEAM, PERMISSIONS.BOOKING_RESERVATIONS, PERMISSIONS.INFO_VIEW],
+  TRANSPORT: [PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.BOOKING_VIEW_TEAM, PERMISSIONS.BOOKING_TRANSPORT, PERMISSIONS.INFO_VIEW],
+  ACCOUNTS: [PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_PRICES_VIEW, PERMISSIONS.BOOKING_VIEW_TEAM, PERMISSIONS.BOOKING_ACCOUNTS, PERMISSIONS.INFO_VIEW],
 };
 
 export function isPermission(value: unknown): value is Permission {

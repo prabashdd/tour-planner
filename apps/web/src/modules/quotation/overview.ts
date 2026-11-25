@@ -155,11 +155,13 @@ export type ManagerOverview = {
   drafts: OwnDraft[];
   /** Quotations that were billed or can be: Confirmed, In progress or Completed (the invoice card looks at their invoices). */
   billedIds: number[];
+  billed: { id: number; reference: string; clientName: string }[];
 };
 
 /** The Manager's (or Head Office's) dashboard figures. `today` is passed in so the waiting days can be tested. */
 export async function managerOverview(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerOverview> {
-  if (!hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW)) throw forbidden();
+  // a reviewer, or one of the office roles that see every quotation that has left Draft (ADR 0040)
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_REVIEW) && !hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM) && !hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL)) throw forbidden();
   const db = getDb();
   const rows = await db
     .select({
@@ -187,7 +189,7 @@ export async function managerOverview(actor: SessionUser, today: string = new Da
     .where(and(visibilityFilter(actor), inArray(quotation.status, ["DRAFT", "SUBMITTED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS"])))
     .orderBy(asc(quotation.updatedAt));
   const billed = await db
-    .select({ id: quotation.id })
+    .select({ id: quotation.id, reference: quotation.reference, clientName: quotation.clientName })
     .from(quotation)
     .where(and(visibilityFilter(actor), inArray(quotation.status, ["CONFIRMED", "IN_PROGRESS", "COMPLETED"])));
 
@@ -242,5 +244,6 @@ export async function managerOverview(actor: SessionUser, today: string = new Da
       }),
     drafts: rows.filter((r) => r.status === "DRAFT" && r.agentId === actor.id && r.step < STEPS.length).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 2).map((r) => ({ id: r.id, reference: r.reference, clientName: name(r), step: r.step })),
     billedIds: billed.map((b) => b.id),
+    billed: billed.map((b) => ({ id: b.id, reference: b.reference, clientName: b.clientName?.trim() || "No client name yet" })),
   };
 }

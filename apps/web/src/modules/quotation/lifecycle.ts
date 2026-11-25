@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { DomainError, zodFieldErrors } from "@/modules/shared";
-import { audit, getDb, type Tx } from "@/modules/shared/server";
+import { audit, getDb, publishEvent, type Tx } from "@/modules/shared/server";
 import { canView, forbidden, isOwner, notFound } from "./access";
 import { effectiveFlights, flightInputSchema, flightProblems, toFlightDetails, type FlightDetails, type FlightInput } from "./flights";
 import { planSchema, type Plan } from "./plan";
@@ -92,6 +92,23 @@ export async function updateFlightDetails(actor: SessionUser, id: number, flight
     requireFlights(flights, plan.tripType);
     await tx.update(quotation).set({ flightDetails: flights, updatedAt: new Date() }).where(eq(quotation.id, id));
     await recordEvent(tx, id, actor.id, "FLIGHTS_CHANGED");
+    if (["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(row.status)) {
+      // ADR 0041: Transport (the airport transfers) and Reservation (the check-in) are told, once the booking is theirs
+      const clock = (t: string | null) => t ?? "time not known";
+      await publishEvent(tx, {
+        type: "quotation.flights_changed",
+        subjectType: "quotation",
+        subjectId: String(id),
+        payload: {
+          quotationId: id,
+          reference: row.reference,
+          agentId: row.agentId,
+          clientName: plan.clientName,
+          actorId: actor.id,
+          flights: `arrives ${clock(flights.arrivalTime)} (${flights.arrivalFlight || "flight not given"}); departs ${clock(flights.departureTime)} (${flights.departureFlight || "flight not given"})`,
+        },
+      });
+    }
     await audit(tx, { actor: actor.id, action: "quotation.flights_changed", subjectType: "quotation", subjectId: String(id), detail: { ...flights } });
   });
 }
@@ -117,5 +134,26 @@ export async function moveQuotation(tx: Tx, actorId: string, id: number, to: Quo
   await recordEvent(tx, id, actorId, EVENT[to] ?? to, comment);
   await audit(tx, { actor: actorId, action: `quotation.${to.toLowerCase()}`, subjectType: "quotation", subjectId: String(id), detail: { from: row.status } });
   const plan = planSchema.parse(row.plan);
+  // ADR 0041: the roles that have to act on the new status are told by the notification module (nothing to do when a trip merely starts)
+  if (to !== "IN_PROGRESS") {
+    await publishEvent(tx, {
+      type: "quotation.moved",
+      subjectType: "quotation",
+      subjectId: String(id),
+      payload: {
+        quotationId: id,
+        reference: row.reference,
+        agentId: row.agentId,
+        clientName: plan.clientName,
+        actorId,
+        from: row.status,
+        to,
+        comment,
+        startDate: row.startDate,
+        endDate: row.endDate,
+        needsTransport: plan.tripType === "ROUND_TOUR" || plan.tripType === "TRANSPORT_ONLY",
+      },
+    });
+  }
   return { id: row.id, reference: row.reference, agentId: row.agentId, managerId: row.managerId, clientName: plan.clientName, status: to, plan, priced: row.priced as PricedQuotation, startDate: row.startDate, endDate: row.endDate, flights: effectiveFlights(plan, row.flightDetails) };
 }

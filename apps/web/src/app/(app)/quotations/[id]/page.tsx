@@ -127,7 +127,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           </Alert>
         ) : null}
         {q.status === "AGENT_CONFIRMED" ? (
-          <Alert tone="success">Confirmed by the Agent. The Manager now makes the reservation and allocates the vehicle and driver. The itinerary and price stay locked.</Alert>
+          <Alert tone="success">Confirmed by the Agent. The Manager now converts it to a reservation; Transport then allocates the vehicle and driver and Reservation books the hotels. The itinerary and price stay locked.</Alert>
         ) : null}
         {q.shownStatus === "EXPIRED" ? <Alert tone="error">This quotation was valid until {q.validUntil ? shortDate(q.validUntil) : "a date that has passed"} and has expired. Copy it into a new Draft to quote again at today&apos;s prices.</Alert> : null}
         {q.status === "CANCELLED" ? <Alert tone="error">This quotation was cancelled.</Alert> : null}
@@ -173,7 +173,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           <h2 id="quote-heading" className="text-lg font-extrabold">
             Quotation
           </h2>
-          <QuoteTable priced={priced} showMargin={q.pricingBasis !== "SHEET" || q.can.seeSheet} />
+          {q.seePrices ? <QuoteTable priced={priced} showMargin={q.pricingBasis !== "SHEET" || q.can.seeSheet} /> : <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">Prices are not shown to your role.</p>}
           <div className="rounded-lg border border-line bg-surface p-4 text-sm">
             <KeyValue
               items={[
@@ -198,7 +198,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
 
         {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
 
-        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} canWrite={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} /> : null}
+        {documents.length ? <DocumentsCard quotationId={id} groups={documents} canReissue={booking?.booking?.can.reissue ?? false} canHotelVouchers={booking?.booking?.can.hotelVouchers ?? false} canWrite={hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS) && ["CONFIRMED", "IN_PROGRESS"].includes(q.status)} /> : null}
 
         {mayShare ? <ClientLinkCard quotationId={id} links={links} appUrl={getEnv().APP_URL} canCreate /> : null}
 

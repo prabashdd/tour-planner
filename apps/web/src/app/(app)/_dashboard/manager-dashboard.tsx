@@ -13,7 +13,7 @@ const TIME_ZONE = "Asia/Colombo";
 
 const date = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-function greeting(now: Date): { hello: string; today: string; iso: string } {
+export function greeting(now: Date): { hello: string; today: string; iso: string } {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: TIME_ZONE }).format(now));
   return {
     hello: hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening",
@@ -82,7 +82,7 @@ async function Body({ user, today, extra }: { user: SessionUser; today: string; 
   );
 }
 
-function Skeleton() {
+export function Skeleton() {
   return (
     <div className="flex flex-col gap-6" aria-hidden>
       <div className="h-28 animate-pulse rounded-lg bg-divider" />
@@ -96,21 +96,22 @@ function Skeleton() {
   );
 }
 
-const LABEL: Record<NeedsRow["kind"], string> = { REVIEW: "Review", CONVERT: "Convert", CONFIRM: "Confirm", SOON: "Trip soon", DRAFT: "Draft" };
+const LABEL: Record<NeedsRow["kind"], string> = { REVIEW: "Review", CONVERT: "Convert", CONFIRM: "Confirm", SOON: "Trip soon", DRAFT: "Draft", TODO: "To do" };
 const TONE: Record<NeedsRow["kind"], string> = {
   REVIEW: "bg-status-review-bg text-status-review-fg",
   CONVERT: "bg-status-finalized-bg text-status-finalized-fg",
   CONFIRM: "bg-status-finalized-bg text-status-finalized-fg",
   SOON: "bg-status-review-bg text-status-review-fg",
   DRAFT: "bg-divider text-ink-2",
+  TODO: "bg-status-finalized-bg text-status-finalized-fg",
 };
 
-function NeedsYou({ items }: { items: NeedsRow[] }) {
+export function NeedsYou({ items, empty = "Nothing is waiting on you. New quotations to review and bookings to convert appear here." }: { items: NeedsRow[]; empty?: string }) {
   if (!items.length) {
     return (
       <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
         <h2 className="mb-1 text-sm font-bold">Needs you</h2>
-        <p className="text-sm text-muted">Nothing is waiting on you. New quotations to review and bookings to convert appear here.</p>
+        <p className="text-sm text-muted">{empty}</p>
       </section>
     );
   }
@@ -143,15 +144,23 @@ function NeedsYou({ items }: { items: NeedsRow[] }) {
 }
 
 function Tiles({ tiles }: { tiles: Dashboard["tiles"] }) {
-  const items: { label: string; value: number; caption: string; href: string }[] = [
-    { label: "To review", value: tiles.toReview, caption: "Waiting for a Manager", href: "/quotations?review=1" },
-    { label: "To convert", value: tiles.toConvert, caption: "Agent confirmed", href: "/quotations?status=AGENT_CONFIRMED" },
-    { label: "To confirm", value: tiles.toConfirm, caption: "Being booked", href: "/quotations?status=CONVERTED" },
-    { label: "Leaving soon", value: tiles.leavingSoon, caption: `Within ${ALERT_DAYS} days`, href: "/quotations?status=BOOKINGS" },
-    { label: "On tour now", value: tiles.onTour, caption: "In progress", href: "/quotations?status=IN_PROGRESS" },
-  ];
   return (
-    <ul className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+    <TileGrid
+      items={[
+        { label: "To review", value: String(tiles.toReview), caption: "Waiting for a Manager", href: "/quotations?review=1" },
+        { label: "To convert", value: String(tiles.toConvert), caption: "Agent confirmed", href: "/quotations?status=AGENT_CONFIRMED" },
+        { label: "To confirm", value: String(tiles.toConfirm), caption: "Being booked", href: "/quotations?status=CONVERTED" },
+        { label: "Leaving soon", value: String(tiles.leavingSoon), caption: `Within ${ALERT_DAYS} days`, href: "/quotations?status=BOOKINGS" },
+        { label: "On tour now", value: String(tiles.onTour), caption: "In progress", href: "/quotations?status=IN_PROGRESS" },
+      ]}
+    />
+  );
+}
+
+/** A row of figures that each link to a list (the Manager's and the office roles' dashboards). */
+export function TileGrid({ items }: { items: { label: string; value: string; caption: string; href: string }[] }) {
+  return (
+    <ul className={`grid gap-4 sm:grid-cols-3 ${items.length >= 5 ? "lg:grid-cols-5" : items.length === 4 ? "lg:grid-cols-4" : ""}`}>
       {items.map((t) => (
         <li key={t.label}>
           <Link href={t.href} className="block h-full rounded-lg border border-line bg-surface p-4 transition-colors hover:border-brand/50">
@@ -190,7 +199,7 @@ function Chip({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${ok ? "bg-status-confirmed-bg text-status-confirmed-fg" : "bg-status-review-bg text-status-review-fg"}`}>{children}</span>;
 }
 
-function Departures({ rows }: { rows: DepartureRow[] }) {
+export function Departures({ rows }: { rows: DepartureRow[] }) {
   return (
     <Card title="Departures" description={`Trips starting in the next ${LOOKAHEAD_DAYS} days or under way, with what each still lacks.`}>
       {rows.length === 0 ? (
@@ -219,7 +228,7 @@ function Departures({ rows }: { rows: DepartureRow[] }) {
                 {r.documents === null ? (
                   <span className="rounded-md bg-divider px-2 py-0.5 text-xs font-semibold text-ink-2">Not confirmed yet</span>
                 ) : (
-                  <Chip ok={r.documents === "current"}>{r.documents === "current" ? "Documents" : r.documents === "stale" ? "Documents out of date" : "Documents not issued"}</Chip>
+                  <Chip ok={r.documents === "current"}>{r.documents === "current" ? "Documents" : r.documents === "stale" ? "Documents out of date" : "Hotel vouchers not issued"}</Chip>
                 )}
               </div>
             </li>
@@ -230,7 +239,7 @@ function Departures({ rows }: { rows: DepartureRow[] }) {
   );
 }
 
-function Fleet({ fleet }: { fleet: Dashboard["fleet"] }) {
+export function Fleet({ fleet }: { fleet: Dashboard["fleet"] }) {
   return (
     <Card title="Vehicles and drivers" description={`On a trip in the next ${ALERT_DAYS} days.`}>
       <ul className="flex flex-col gap-2 text-sm">
@@ -251,7 +260,7 @@ function Fleet({ fleet }: { fleet: Dashboard["fleet"] }) {
   );
 }
 
-function Invoices({ invoices }: { invoices: Dashboard["invoices"] }) {
+export function Invoices({ invoices }: { invoices: Dashboard["invoices"] }) {
   return (
     <Card title="Invoices" description="Confirmed bookings not yet marked settled, net of credit notes.">
       <p className="flex items-center justify-between gap-3 text-sm">

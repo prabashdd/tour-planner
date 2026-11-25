@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AgentDashboard } from "./_dashboard/agent-dashboard";
 import { ManagerDashboard } from "./_dashboard/manager-dashboard";
+import { WorkDashboard } from "./_dashboard/work-dashboard";
 import { SystemStatus, SystemStatusSkeleton } from "@/components/system-status";
 import { StatusBadge } from "@/components/status-badge";
 import { Card, PageHeader } from "@/components/ui/layout";
@@ -18,6 +19,8 @@ export default async function DashboardPage() {
   const user = await requireUser();
   if (user.role === "AGENT") return <AgentDashboard user={user} />;
   const isAdmin = hasPermission(user, PERMISSIONS.USERS_MANAGE);
+  // ADR 0040: Reservation, Transport and Accounts each get their own list of work.
+  if (!hasPermission(user, PERMISSIONS.BOOKING_OPERATIONS) && [PERMISSIONS.BOOKING_RESERVATIONS, PERMISSIONS.BOOKING_TRANSPORT, PERMISSIONS.BOOKING_ACCOUNTS].some((p) => hasPermission(user, p))) return <WorkDashboard user={user} />;
   // ADR 0036: Managers and Head Office get the dashboard of what waits on a Manager; Head Office's own cards sit beside it.
   if (hasPermission(user, PERMISSIONS.QUOTATION_REVIEW) && hasPermission(user, PERMISSIONS.BOOKING_OPERATIONS)) {
     return (

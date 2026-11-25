@@ -26,6 +26,7 @@ async function fails(promise: Promise<unknown>) {
 let w: World;
 let manager: Awaited<ReturnType<typeof makeUser>>;
 let agent: Awaited<ReturnType<typeof makeUser>>;
+let hotelDesk: Awaited<ReturnType<typeof makeUser>>;
 let otherAgent: Awaited<ReturnType<typeof makeUser>>;
 let fleet: { car1: number; driver1: number };
 
@@ -44,6 +45,7 @@ beforeEach(async () => {
   await resetDatabase();
   w = await buildWorld();
   manager = await makeUser("MANAGER");
+  hotelDesk = await makeUser("RESERVATION");
   agent = await makeUser("AGENT");
   otherAgent = await makeUser("AGENT");
   const db = getDb();
@@ -53,7 +55,8 @@ beforeEach(async () => {
   fleet = { car1: car!.id, driver1: driver!.id };
 });
 
-async function confirmed(): Promise<number> {
+/** The Manager has confirmed the tour: the Itinerary and the service vouchers are made, the hotel vouchers wait for Reservation (ADR 0040). */
+async function confirmedByManager(): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
@@ -61,6 +64,13 @@ async function confirmed(): Promise<number> {
   await convertToReservation(manager.user, id, guests);
   await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
   await confirmReservation(manager.user, id);
+  return id;
+}
+
+/** ... and Reservation has made the hotel vouchers too: every document of the booking exists. */
+async function confirmed(): Promise<number> {
+  const id = await confirmedByManager();
+  await reissueDocuments(hotelDesk.user, id, "Hotels booked");
   return id;
 }
 
@@ -178,20 +188,21 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
 });
 
 describe("who at the hotel confirmed, and which Manager took it (ADR 0030)", () => {
-  it("a Manager records it for each hotel; it shows in the booking and on that hotel's voucher only", async () => {
+  it("Reservation records it for each hotel; it shows in the booking and on that hotel's voucher only", async () => {
     const id = await confirmed();
-    const before = (await getBooking(manager.user, id)).booking!;
+    const before = (await getBooking(hotelDesk.user, id)).booking!;
     expect(before.hotels.map((h) => [h.property, h.confirmation])).toEqual([["Hill Hotel", null], ["Rock Hotel", null]]);
     expect(before.can.hotels).toBe(true); // also after the booking is Confirmed
+    expect((await getBooking(manager.user, id)).booking!.can.hotels).toBe(false); // a Manager reads it, Reservation writes it (ADR 0040)
 
-    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02" });
-    const after = (await getBooking(manager.user, id)).booking!;
-    expect(after.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02", managerName: expect.stringContaining(manager.user.firstName) });
+    await saveHotelConfirmation(hotelDesk.user, id, 0, { hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02" });
+    const after = (await getBooking(hotelDesk.user, id)).booking!;
+    expect(after.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, front office", reference: "HH-4471", confirmedOn: "2027-01-02", managerName: expect.stringContaining(hotelDesk.user.firstName) });
     expect(after.hotels[1]!.confirmation).toBeNull();
 
     // changing it replaces the one row; the voucher reads it on the next issue
-    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal, reservations", confirmedOn: "2027-01-03" });
-    expect((await getBooking(manager.user, id)).booking!.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, reservations", reference: "" });
+    await saveHotelConfirmation(hotelDesk.user, id, 0, { hotelContact: "Kamal, reservations", confirmedOn: "2027-01-03" });
+    expect((await getBooking(manager.user, id)).booking!.hotels[0]!.confirmation).toMatchObject({ hotelContact: "Kamal, reservations", reference: "" }); // the Manager sees it
     const q = await getQuotation(agent.user, id);
     const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
     const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
@@ -199,24 +210,59 @@ describe("who at the hotel confirmed, and which Manager took it (ADR 0030)", () 
     expect(ctx.stays[1]!.confirmation).toBeNull();
     const [hill, rock] = documentSpecs(ctx).filter((x) => x.kind === "RESERVATION_VOUCHER");
     for (const spec of [hill!, rock!]) expect((await renderDocument(spec, ctx)).subarray(0, 5).toString()).toBe("%PDF-");
-    expect((await reissueDocuments(manager.user, id, "Hotel confirmation recorded")).issued).toBe(6);
+    expect((await reissueDocuments(hotelDesk.user, id, "Hotel confirmation recorded")).issued).toBe(2); // the two hotel vouchers
   });
 
-  it("only a Manager or Head Office, for a real hotel stay, with a name", async () => {
+  it("only Reservation or Head Office, for a real hotel stay, with a name", async () => {
     const id = await confirmed();
     const ok = { hotelContact: "Kamal", confirmedOn: "2027-01-02" };
     expect((await fails(saveHotelConfirmation(agent.user, id, 0, ok))).code).toBe("forbidden");
-    expect((await fails(saveHotelConfirmation(manager.user, id, 5, ok))).code).toBe("not_found");
-    expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, hotelContact: " " }))).fieldErrors).toHaveProperty("hotelContact");
-    expect((await fails(saveHotelConfirmation(manager.user, id, 0, { ...ok, confirmedOn: "soon" }))).fieldErrors).toHaveProperty("confirmedOn");
+    expect((await fails(saveHotelConfirmation(manager.user, id, 0, ok))).code).toBe("forbidden"); // a Manager sees the hotel side but does not do it
+    expect((await fails(saveHotelConfirmation(hotelDesk.user, id, 5, ok))).code).toBe("not_found");
+    expect((await fails(saveHotelConfirmation(hotelDesk.user, id, 0, { ...ok, hotelContact: " " }))).fieldErrors).toHaveProperty("hotelContact");
+    expect((await fails(saveHotelConfirmation(hotelDesk.user, id, 0, { ...ok, confirmedOn: "soon" }))).fieldErrors).toHaveProperty("confirmedOn");
     expect((await getBooking(agent.user, id)).booking!.hotels).toEqual([]); // an Agent does not see it
+  });
+});
+
+describe("who makes which documents (ADR 0040)", () => {
+  it("confirming makes the Itinerary and the service vouchers; the hotel vouchers wait for Reservation, and a Manager cannot make them", async () => {
+    const id = await confirmedByManager();
+    expect((await listDocuments(manager.user, id)).map((d) => d.kind)).toEqual(["ITINERARY", "SERVICE_VOUCHER", "SERVICE_VOUCHER", "SERVICE_VOUCHER"]);
+    expect((await getBooking(hotelDesk.user, id)).booking!.can.hotelVouchers).toBe(true);
+    expect((await getBooking(manager.user, id)).booking!.can.hotelVouchers).toBe(false);
+
+    expect(await reissueDocuments(manager.user, id, "Anything")).toEqual({ issued: 4 }); // never the hotel vouchers
+    expect((await listDocuments(manager.user, id)).some((d) => d.kind === "RESERVATION_VOUCHER")).toBe(false);
+
+    expect(await reissueDocuments(hotelDesk.user, id, "Hotels booked")).toEqual({ issued: 2 });
+    const docs = await listDocuments(manager.user, id);
+    expect(docs.filter((d) => d.kind === "RESERVATION_VOUCHER").map((d) => d.title)).toEqual(["Reservation voucher: Hill Hotel", "Reservation voucher: Rock Hotel"]);
+    // a Manager sees and downloads them
+    const voucher = docs.find((d) => d.kind === "RESERVATION_VOUCHER")!;
+    expect((await getDocumentPdf(manager.user, id, voucher.latest.id))!.bytes.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("each office role sees the documents of its own part and the Itinerary, and issues only its own", async () => {
+    const id = await confirmed();
+    const transport = await makeUser("TRANSPORT");
+    const accounts = await makeUser("ACCOUNTS");
+    const kinds = async (u: typeof manager) => [...new Set((await listDocuments(u.user, id)).map((d) => d.kind))];
+    expect(await kinds(hotelDesk)).toEqual(["ITINERARY", "RESERVATION_VOUCHER"]);
+    expect(await kinds(transport)).toEqual(["ITINERARY", "SERVICE_VOUCHER"]);
+    expect(await kinds(accounts)).toEqual(["ITINERARY"]);
+
+    expect(await reissueDocuments(transport.user, id, "Driver changed")).toEqual({ issued: 3 }); // the service vouchers
+    expect((await fails(reissueDocuments(accounts.user, id, "Nothing to do"))).code).toBe("forbidden");
+    const hotelVoucher = (await listDocuments(hotelDesk.user, id)).find((d) => d.kind === "RESERVATION_VOUCHER")!;
+    expect(await getDocumentPdf(transport.user, id, hotelVoucher.latest.id)).toBeNull();
   });
 });
 
 describe("the hotel order's rate, remarks and sign-off (ADR 0034)", () => {
   it("keeps the agreed rate, who approved it and the remarks, and puts them on the voucher context with the nights and who issued it", async () => {
     const id = await confirmed();
-    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02", agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee", remarks: "Good rooms with a view\nRooms next to each other" });
+    await saveHotelConfirmation(hotelDesk.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02", agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee", remarks: "Good rooms with a view\nRooms next to each other" });
     expect((await getBooking(manager.user, id)).booking!.hotels[0]!.confirmation).toMatchObject({ agreedRate: "DBL BB 85 USD PRPN", rateApprovedBy: "Ms Nadee", remarks: "Good rooms with a view\nRooms next to each other" });
     const q = await getQuotation(agent.user, id);
     const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
@@ -246,7 +292,7 @@ describe("the flights on the documents (ADR 0035)", () => {
     expect(ctx.departure).toEqual({ flight: "UL 505", time: "21:30" });
 
     await updateFlightDetails(manager.user, id, { arrivalFlight: "EK 650", arrivalTime: "09:05", departureFlight: "UL 505", departureTime: "21:30" });
-    expect((await reissueDocuments(manager.user, id, "Flight changed")).issued).toBe(6);
+    expect((await reissueDocuments(manager.user, id, "Flight changed")).issued).toBe(4); // the Itinerary and the three service vouchers
   });
 });
 
@@ -294,13 +340,13 @@ describe("the Manager's dashboard (ADR 0036)", () => {
     expect(d.needs).toEqual([expect.objectContaining({ kind: "SOON", id, urgent: true, detail: "hotel confirmation missing (0 of 2)", when: "starts in 5 days" })]);
     expect(d.fleet).toMatchObject({ vehiclesOnTour: 1, driversOnTour: 1 });
 
-    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
-    await saveHotelConfirmation(manager.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
+    await saveHotelConfirmation(hotelDesk.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
+    await saveHotelConfirmation(hotelDesk.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
     d = await managerDashboard(manager.user, TODAY);
     expect(d.departures[0]).toMatchObject({ hotelsConfirmed: 2, documents: "stale" }); // confirmed after the documents were issued
     expect(d.needs[0]!.detail).toBe("documents need issuing again");
 
-    await reissueDocuments(manager.user, id, "Hotel confirmations recorded");
+    await reissueDocuments(hotelDesk.user, id, "Hotel confirmations recorded");
     d = await managerDashboard(manager.user, TODAY);
     expect(d.departures[0]).toMatchObject({ documents: "current" });
     expect(d.needs).toEqual([]);
@@ -314,9 +360,9 @@ describe("the Manager's dashboard (ADR 0036)", () => {
     let d = await managerDashboard(manager.user, TODAY);
     const lane = d.timeline.lanes.find((l) => l.label === "CAR-1")!;
     expect(lane.rows[0]![0]).toMatchObject({ id, startCol: 5, span: 5, ready: false, gaps: ["hotel confirmation missing (0 of 2)"] });
-    await saveHotelConfirmation(manager.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
-    await saveHotelConfirmation(manager.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
-    await reissueDocuments(manager.user, id, "Hotel confirmations recorded");
+    await saveHotelConfirmation(hotelDesk.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
+    await saveHotelConfirmation(hotelDesk.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
+    await reissueDocuments(hotelDesk.user, id, "Hotel confirmations recorded");
     d = await managerDashboard(manager.user, TODAY);
     expect(d.timeline.lanes.find((l) => l.label === "CAR-1")!.rows[0]![0]!.ready).toBe(true);
   });
@@ -357,7 +403,8 @@ describe("issuing the documents again (FR-12.6)", () => {
     const id = await confirmed();
     expect((await fails(reissueDocuments(agent.user, id, "Hotel changed phone"))).code).toBe("forbidden");
     expect((await fails(reissueDocuments(manager.user, id, " "))).code).toBe("invalid");
-    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 6 });
+    expect(await reissueDocuments(manager.user, id, "Driver changed")).toEqual({ issued: 4 }); // the Itinerary and the service vouchers: the hotel vouchers are Reservation's
+    expect(await reissueDocuments(hotelDesk.user, id, "Driver changed")).toEqual({ issued: 2 });
     const docs = await listDocuments(manager.user, id);
     expect(docs.every((d) => d.latest.version === 2 && d.latest.note === "Driver changed" && d.earlier.map((e) => e.version).join() === "1")).toBe(true);
     const old = await getDocumentPdf(manager.user, id, docs[0]!.earlier[0]!.id);

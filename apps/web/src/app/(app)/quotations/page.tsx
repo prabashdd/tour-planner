@@ -40,6 +40,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
   const page = Math.max(Number(one(sp.page)) || 1, 1);
   const [result, counts] = await Promise.all([listQuotations(actor, { status, q, page, awaitingMyReview: awaiting }), quotationCounts(actor)]);
   const canCreate = hasPermission(actor, PERMISSIONS.QUOTATION_CREATE);
+  const seePrices = hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
   const showAgent = !canCreate || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL);
   const select = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm";
   const label = "flex flex-col gap-1 text-xs font-bold uppercase tracking-wider text-muted";
@@ -97,7 +98,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
               <th className={TH}>Client</th>
               <th className={TH}>Trip</th>
               {showAgent ? <th className={TH}>Agent</th> : null}
-              <th className={`${TH} text-right`}>Total</th>
+              {seePrices ? <th className={`${TH} text-right`}>Total</th> : null}
               <th className={TH}>Status</th>
               <th className={TH}>Updated</th>
             </tr>
@@ -118,7 +119,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
                   </span>
                 </td>
                 {showAgent ? <td className={TD}>{i.agentName}</td> : null}
-                <td className={`${TD} text-right tabular-nums`}>{i.totalCents ? formatUsd(i.totalCents) : <span className="text-muted">-</span>}</td>
+                {seePrices ? <td className={`${TD} text-right tabular-nums`}>{i.totalCents ? formatUsd(i.totalCents) : <span className="text-muted">-</span>}</td> : null}
                 <td className={TD}>
                   <StatusBadge status={badgeFor(i.status)} label={STATUS_LABEL[i.status]} />
                   {i.status === "SUBMITTED" && i.reviewRequired ? <span className="ml-2 text-xs text-muted">review needed</span> : null}

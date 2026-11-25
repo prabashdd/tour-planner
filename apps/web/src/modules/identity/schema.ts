@@ -51,7 +51,7 @@ export const users = identitySchema.table(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    check("users_role_check", sql`${table.role} in ('ADMIN', 'MANAGER', 'AGENT')`),
+    check("users_role_check", sql`${table.role} in ('ADMIN', 'MANAGER', 'AGENT', 'RESERVATION', 'TRANSPORT', 'ACCOUNTS')`),
     check("users_username_lower", sql`${table.username} = lower(${table.username})`),
     check("users_email_lower", sql`${table.email} = lower(${table.email})`),
     index("users_company_idx").on(table.companyId),
