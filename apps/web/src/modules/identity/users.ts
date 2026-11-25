@@ -341,6 +341,17 @@ export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: st
  * How to reach people, for the notification module only (it has no permission to check: the caller is the system acting
  * on an event). Unknown ids are left out. `active` is false for a deactivated account.
  */
+/**
+ * The ids of the active people who hold a role, for a notification that goes to a whole role (ADR 0041). With nobody holding it, Head Office is the
+ * fallback, the same as for the hotel vouchers (ADR 0040), so a notification is never lost for lack of a person in the role.
+ */
+export async function activeUserIdsWithRole(role: Role): Promise<string[]> {
+  const db = getDb();
+  const ofRole = async (r: Role) => (await db.select({ id: users.id }).from(users).where(and(eq(users.role, r), eq(users.active, true)))).map((x) => x.id);
+  const ids = await ofRole(role);
+  return ids.length || role === "ADMIN" ? ids : ofRole("ADMIN");
+}
+
 export async function contactsFor(ids: readonly string[]): Promise<Map<string, { id: string; email: string; firstName: string; lastName: string; phone: string | null; active: boolean; companyName: string | null; companyAddress: string | null }>> {
   const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
   if (unique.length === 0) return new Map();

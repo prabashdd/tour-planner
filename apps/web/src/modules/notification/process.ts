@@ -1,14 +1,40 @@
 import { and, asc, eq, isNull, lt, notInArray } from "drizzle-orm";
-import { contactsFor } from "@/modules/identity/server";
+import type { Role } from "@/modules/identity";
+import { activeUserIdsWithRole, contactsFor } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { domainEvent, getDb, getEnv, queueEmail, type DbOrTx } from "@/modules/shared/server";
-import { intentsFor } from "./handlers";
+import { intentsFor, type Audience, type Intent } from "./handlers";
 import { inbox, log } from "./schema";
 
 /** An event that keeps failing is given up on after this many tries (the error stays on the event row). */
 export const MAX_ATTEMPTS = 5;
 
 type Outcome = { handled: number; failed: number };
+
+const ROLE_OF: Record<Audience, Role> = { OPERATIONS: "MANAGER", RESERVATION: "RESERVATION", TRANSPORT: "TRANSPORT", ACCOUNTS: "ACCOUNTS" };
+
+/**
+ * ADR 0041: turn "tell the Transport role" into one notification per person in it (Head Office when nobody holds the role). Whoever caused the event
+ * (`actorId` in its payload) is left out, and nobody is sent the same message twice.
+ */
+async function expandAudiences(intents: Intent[], actorId: unknown): Promise<(Intent & { userId: string })[]> {
+  const out: (Intent & { userId: string })[] = [];
+  const told = new Set<string>();
+  const add = (userId: string, intent: Intent) => {
+    // the same message is never sent twice, but Head Office covering two roles is told what each one has to do
+    const key = `${userId}|${intent.title}`;
+    if (userId === actorId || told.has(key)) return;
+    told.add(key);
+    out.push({ ...intent, userId, audience: undefined });
+  };
+  // a person named directly comes first, so a role notification never replaces their own
+  for (const intent of intents) if (intent.userId) add(intent.userId, intent);
+  for (const intent of intents) {
+    if (!intent.audience) continue;
+    for (const id of await activeUserIdsWithRole(ROLE_OF[intent.audience])) add(id, intent);
+  }
+  return out;
+}
 
 /** FR-13.4: one row in the log. */
 export async function writeLog(db: DbOrTx, row: typeof log.$inferInsert): Promise<void> {
@@ -38,7 +64,7 @@ export async function processEvents(limit = 25): Promise<Outcome> {
         if (!event) return false;
         current = event.id;
         const ctx = { appUrl: getEnv().APP_URL, companyName: await getSetting("company.name", tx) };
-        const intents = intentsFor(event, ctx);
+        const intents = await expandAudiences(intentsFor(event, ctx), (event.payload as { actorId?: unknown } | null)?.actorId);
         const contacts = await contactsFor(intents.map((x) => x.userId));
         for (const intent of intents) {
           const who = contacts.get(intent.userId);

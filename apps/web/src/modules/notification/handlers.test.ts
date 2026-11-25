@@ -41,3 +41,65 @@ describe("intentsFor", () => {
     expect(intentsFor({ type: "quotation.returned", subjectType: "quotation", subjectId: "1", payload: null }, ctx)).toEqual([]);
   });
 });
+
+describe("intentsFor: the office roles (ADR 0041)", () => {
+  const base = { quotationId: 21, reference: "QT-2026-0021", agentId, clientName: "The Smith family", actorId: "22222222-2222-4222-8222-222222222222", startDate: "2027-02-10", endDate: "2027-02-14", needsTransport: true };
+  const moved = (to: string, over: Record<string, unknown> = {}) => intentsFor({ type: "quotation.moved", subjectType: "quotation", subjectId: "21", payload: { ...base, from: "X", to, ...over } }, ctx);
+  const who = (list: ReturnType<typeof moved>) => list.map((i) => i.userId ?? i.audience);
+
+  it("a submitted quotation tells the Managers, but only when it needs a review", () => {
+    const submitted = (reviewRequired: boolean) => intentsFor({ type: "quotation.submitted", subjectType: "quotation", subjectId: "21", payload: { ...base, totalCents: 57038, reviewRequired } }, ctx);
+    expect(submitted(true)).toHaveLength(1);
+    expect(submitted(true)[0]).toMatchObject({ audience: "OPERATIONS", title: "QT-2026-0021 is waiting for review", link: "/quotations/21" });
+    expect(submitted(true)[0]!.body).toContain("$570.38");
+    expect(submitted(false)).toEqual([]);
+  });
+
+  it("each status change tells the role that has to act next", () => {
+    expect(who(moved("AGENT_CONFIRMED"))).toEqual(["OPERATIONS"]);
+    expect(who(moved("CONVERTED"))).toEqual(["TRANSPORT", "RESERVATION"]);
+    expect(who(moved("CONFIRMED"))).toEqual([agentId, "RESERVATION", "TRANSPORT", "ACCOUNTS"]);
+    expect(who(moved("COMPLETED"))).toEqual(["ACCOUNTS"]);
+    expect(who(moved("IN_PROGRESS"))).toEqual([]);
+    const [reservation] = moved("CONFIRMED").filter((i) => i.audience === "RESERVATION");
+    expect(reservation!.title).toBe("QT-2026-0021 is confirmed: make the hotel vouchers");
+    expect(reservation!.body).toContain("10 Feb 2027 to 14 Feb 2027");
+  });
+
+  it("a trip that needs no vehicle does not trouble Transport", () => {
+    expect(who(moved("CONVERTED", { needsTransport: false }))).toEqual(["RESERVATION"]);
+    expect(who(moved("CONFIRMED", { needsTransport: false }))).toEqual([agentId, "RESERVATION", "ACCOUNTS"]);
+  });
+
+  it("a cancellation tells everyone involved, with the reason and what each has to undo", () => {
+    const list = moved("CANCELLED", { comment: "The client changed plans" });
+    expect(who(list)).toEqual([agentId, "OPERATIONS", "RESERVATION", "TRANSPORT", "ACCOUNTS"]);
+    expect(list.every((i) => i.body.includes("The client changed plans"))).toBe(true);
+    expect(list.find((i) => i.audience === "RESERVATION")!.emailText("Ravi")).toContain("Release the hotels.");
+    expect(list.find((i) => i.audience === "ACCOUNTS")!.emailText("Anusha")).toContain("credit note");
+  });
+
+  it("the other events: flights changed, vehicle and driver allocated, hotel vouchers made", () => {
+    const flights = intentsFor({ type: "quotation.flights_changed", subjectType: "quotation", subjectId: "21", payload: { ...base, flights: "arrives 11:15 (UL 504); departs 20:15 (UL 505)" } }, ctx);
+    expect(who(flights)).toEqual(["TRANSPORT", "RESERVATION"]);
+    expect(flights[0]!.body).toContain("arrives 11:15 (UL 504)");
+
+    const ready = intentsFor({ type: "booking.resources_ready", subjectType: "quotation", subjectId: "21", payload: { ...base, vehicle: "KX-9876 · Car, 2 seats", driver: "SANATH DE SILVA" } }, ctx);
+    expect(ready).toHaveLength(1);
+    expect(ready[0]).toMatchObject({ audience: "OPERATIONS", title: "QT-2026-0021 has its vehicle and driver" });
+    expect(ready[0]!.body).toContain("vehicle KX-9876 · Car, 2 seats and driver SANATH DE SILVA");
+
+    const first = intentsFor({ type: "booking.hotel_vouchers_issued", subjectType: "quotation", subjectId: "21", payload: { ...base, again: false } }, ctx);
+    const again = intentsFor({ type: "booking.hotel_vouchers_issued", subjectType: "quotation", subjectId: "21", payload: { ...base, again: true } }, ctx);
+    expect(first[0]!.title).toBe("QT-2026-0021: hotel vouchers made");
+    expect(again[0]!.title).toBe("QT-2026-0021: hotel vouchers issued again");
+  });
+
+  it("every email greets the person and links to the booking", () => {
+    for (const intent of moved("CONVERTED")) {
+      const text = intent.emailText("Tharindu");
+      expect(text.startsWith("Hello Tharindu,")).toBe(true);
+      expect(text).toContain("https://app.example.test/quotations/21");
+    }
+  });
+});

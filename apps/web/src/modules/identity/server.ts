@@ -15,6 +15,7 @@ export {
   signOut,
 } from "./session";
 export {
+  activeUserIdsWithRole,
   assignCompany,
   changeUserRole,
   contactsFor,

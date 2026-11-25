@@ -1,8 +1,15 @@
 import { formatUsd } from "@/modules/shared";
 
-/** One notification to one person, as a handler describes it. The processor decides how to deliver it. */
+/**
+ * A whole role to tell (ADR 0041): OPERATIONS is the Managers, the others are the role of that name. With nobody in the role, Head Office is told
+ * instead; the person who caused the event is never told about their own action.
+ */
+export type Audience = "OPERATIONS" | "RESERVATION" | "TRANSPORT" | "ACCOUNTS";
+
+/** One notification to one person (`userId`) or to a whole role (`audience`), as a handler describes it. The processor decides how to deliver it. */
 export type Intent = {
-  userId: string;
+  userId?: string;
+  audience?: Audience;
   /** Dotted name, shown in the log. */
   kind: string;
   /** Short line for the inbox and the email subject. */
@@ -82,6 +89,82 @@ export function intentsFor(event: EventRow, ctx: Context): Intent[] {
         emailText: (first) => frame(ctx, first, [`${manager} returned quotation ${reference}${about} to you for changes.`, ...(comment ? ["", `Comment: ${comment}`] : [])], link),
       },
     ];
+  }
+
+  // ADR 0041: the status changes after the Agent's quotation is approved, told to the role that has to act, so nothing is missed.
+  const kindOf = (suffix: string) => `quotation.${suffix}`;
+  const to = (target: { userId: string } | { audience: Audience }, kind: string, title: string, body: string, more: string[] = []): Intent => ({
+    ...target,
+    kind,
+    title,
+    body,
+    link,
+    ref,
+    emailText: (first) => frame(ctx, first, [body, ...more], link),
+  });
+  const trip = str(p.startDate) && str(p.endDate) ? ` (${shortDate(str(p.startDate))} to ${shortDate(str(p.endDate))})` : "";
+
+  if (event.type === "quotation.submitted") {
+    if (p.reviewRequired !== true) return []; // a Manager's own quotation needs no one else's review
+    const total = num(p.totalCents);
+    return [to({ audience: "OPERATIONS" }, kindOf("submitted"), `${reference} is waiting for review`, `Submitted${about}${total !== null ? `, total ${formatUsd(total)}` : ""}. Any Manager can review it.`)];
+  }
+
+  if (event.type === "quotation.moved") {
+    const status = str(p.to);
+    const needsTransport = p.needsTransport !== false;
+    const kind = kindOf(status.toLowerCase());
+    if (status === "AGENT_CONFIRMED") {
+      return [to({ audience: "OPERATIONS" }, kind, `${reference} is confirmed by the Agent`, `The client accepted${about}${trip}. It is ready to convert to a reservation.`)];
+    }
+    if (status === "CONVERTED") {
+      return [
+        ...(needsTransport ? [to({ audience: "TRANSPORT" }, kind, `${reference}: allocate the vehicle and driver`, `Converted to a reservation${about}${trip}. Choose a vehicle and a driver that are free on these dates.`)] : []),
+        to({ audience: "RESERVATION" }, kind, `${reference}: book the hotels`, `Converted to a reservation${about}${trip}. Book the hotels and record each hotel's confirmation.`),
+      ];
+    }
+    if (status === "CONFIRMED") {
+      return [
+        to({ userId: agentId }, kind, `${reference} is confirmed`, `Your booking${about}${trip} is confirmed.`),
+        to({ audience: "RESERVATION" }, kind, `${reference} is confirmed: make the hotel vouchers`, `The booking${about}${trip} is confirmed. Once the hotels are booked and their confirmations recorded, make the hotel vouchers.`),
+        ...(needsTransport ? [to({ audience: "TRANSPORT" }, kind, `${reference} is confirmed`, `The booking${about}${trip} is confirmed with its vehicle and driver. The service vouchers are made.`)] : []),
+        to({ audience: "ACCOUNTS" }, kind, `${reference} is confirmed: invoice issued`, `The booking${about}${trip} is confirmed and its invoice is issued. Follow it until it is settled.`),
+      ];
+    }
+    if (status === "COMPLETED") {
+      return [to({ audience: "ACCOUNTS" }, kind, `${reference}: the trip is completed`, `The trip${about}${trip} is completed. Make sure its invoice is settled.`)];
+    }
+    if (status === "CANCELLED") {
+      const reason = str(p.comment);
+      const what = `Cancelled${about}${trip}${reason ? `: ${reason}` : "."}`;
+      return [
+        to({ userId: agentId }, kind, `${reference} is cancelled`, what),
+        to({ audience: "OPERATIONS" }, kind, `${reference} is cancelled`, what),
+        to({ audience: "RESERVATION" }, kind, `${reference} is cancelled`, what, ["Release the hotels."]),
+        ...(needsTransport ? [to({ audience: "TRANSPORT" }, kind, `${reference} is cancelled`, what, ["The vehicle and driver are free again."])] : []),
+        to({ audience: "ACCOUNTS" }, kind, `${reference} is cancelled`, what, ["Check its invoice and any credit note."]),
+      ];
+    }
+    return []; // In Progress: nothing to do for anyone
+  }
+
+  if (event.type === "quotation.flights_changed") {
+    const flights = str(p.flights);
+    const kind = kindOf("flights_changed");
+    return [
+      to({ audience: "TRANSPORT" }, kind, `${reference}: the flights changed`, `The flights${about} are now: ${flights}. Plan the airport transfers for the new times.`),
+      to({ audience: "RESERVATION" }, kind, `${reference}: the flights changed`, `The flights${about} are now: ${flights}. Tell the hotels the new arrival time.`),
+    ];
+  }
+
+  if (event.type === "booking.resources_ready") {
+    const who = [str(p.vehicle) && `vehicle ${str(p.vehicle)}`, str(p.driver) && `driver ${str(p.driver)}`].filter(Boolean).join(" and ");
+    return [to({ audience: "OPERATIONS" }, "booking.resources_ready", `${reference} has its vehicle and driver`, `Allocated${about}: ${who || "a vehicle and a driver"}. It is ready to be confirmed.`)];
+  }
+
+  if (event.type === "booking.hotel_vouchers_issued") {
+    const again = p.again === true;
+    return [to({ audience: "OPERATIONS" }, "booking.hotel_vouchers_issued", `${reference}: hotel vouchers ${again ? "issued again" : "made"}`, `The hotel vouchers${about} were ${again ? "issued again" : "made"}.`)];
   }
   return [];
 }
