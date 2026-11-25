@@ -20,7 +20,7 @@ import {
   vehicleFor,
   vehicleRatePerKm,
 } from "./server";
-import { hotelWebsiteLink } from "./booking-facts";
+import { hotelWebsiteLink, hotelWebsiteLinks } from "./booking-facts";
 import * as t from "./schema";
 
 const ACTOR = "11111111-1111-1111-1111-111111111111";
@@ -210,6 +210,15 @@ describe("hotels", () => {
     await w.db.update(t.property).set({ website: "javascript:alert(1)" }).where(eq(t.property.id, w.hotel.id));
     expect(await hotelWebsiteLink(w.hotel.id)).toBeNull(); // only web links
     expect(await hotelWebsiteLink(999999)).toBeNull();
+  });
+
+  it("gives the websites of a whole list of hotels in one go, leaving out those with none (the buttons while an Agent chooses)", async () => {
+    expect(await hotelWebsiteLinks([])).toEqual(new Map());
+    expect(await hotelWebsiteLinks([w.hotel.id, 999999])).toEqual(new Map()); // none on file
+    await w.db.update(t.property).set({ website: "www.hill.example/rooms" }).where(eq(t.property.id, w.hotel.id));
+    expect(await hotelWebsiteLinks([w.hotel.id, w.hotel.id, 999999])).toEqual(new Map([[w.hotel.id, "https://www.hill.example/rooms"]]));
+    await w.db.update(t.property).set({ website: "javascript:alert(1)" }).where(eq(t.property.id, w.hotel.id));
+    expect((await hotelWebsiteLinks([w.hotel.id])).size).toBe(0); // only web links
   });
 
   const stay = { checkIn: "2027-01-10", nights: 3, mealPlan: "BB", adults: 2 };

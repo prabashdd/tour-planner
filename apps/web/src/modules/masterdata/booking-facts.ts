@@ -85,6 +85,19 @@ export async function hotelWebsiteLink(propertyId: number, db: DbOrTx = getDb())
   return websiteLink(row?.website);
 }
 
+/** The websites of several hotels in one query, as absolute links; a hotel with no usable website is left out (the "Hotel website" buttons of a list). */
+export async function hotelWebsiteLinks(propertyIds: readonly number[], db: DbOrTx = getDb()): Promise<Map<number, string>> {
+  const ids = [...new Set(propertyIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db.select({ id: t.property.id, website: t.property.website }).from(t.property).where(inArray(t.property.id, ids));
+  const links = new Map<number, string>();
+  for (const r of rows) {
+    const link = websiteLink(r.website);
+    if (link) links.set(r.id, link);
+  }
+  return links;
+}
+
 /** The names of destinations, to match a day's place to its destination (the pictures of the Itinerary). */
 export async function destinationNames(ids: readonly number[], db: DbOrTx = getDb()): Promise<{ id: number; name: string }[]> {
   const wanted = [...new Set(ids)];

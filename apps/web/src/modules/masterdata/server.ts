@@ -90,7 +90,7 @@ export { getDemoInventory } from "./demo-inventory";
 export type { DemoAttraction, DemoInventory, DemoItem } from "./demo-inventory";
 export { activityDirectory, destinationDirectory, guideDirectory, hotelDirectory, publishedInfoArticles, transportDirectory } from "./info-directory";
 export type { ActivityEntry, DestinationEntry, GuideEntry, HotelEntry, InfoArticleView, VehicleTypeEntry } from "./info-directory";
-export { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, hotelWebsiteLink, roomUnits, vehicleTypeByName } from "./booking-facts";
+export { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, hotelWebsiteLink, hotelWebsiteLinks, roomUnits, vehicleTypeByName } from "./booking-facts";
 export type { DriverCandidate, FleetCandidate, HotelContact, PlaceName, RoomUnitInfo } from "./booking-facts";
 export { classifyDestination } from "./destination-rules";
 export {

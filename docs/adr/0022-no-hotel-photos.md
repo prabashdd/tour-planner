@@ -18,3 +18,7 @@ Hotels had pictures in three ways: Head Office's own uploads (ADR 0018: stored r
 - The hotel's website is only as good as the address Head Office typed on the hotel record.
 - The Google Places cost falls further: only attractions look up photos.
 - The `sharp` package, which only the photo upload used, is no longer needed by the code.
+
+## Update (ADR 0042)
+
+The button also shows on each hotel offered while the Agent is choosing (the stay step), not only after a hotel is chosen.

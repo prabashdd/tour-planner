@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { buttonClass } from "@/components/ui/button";
 import { HotelWebsiteButton } from "@/components/hotel-website-button";
+import { hotelWebsiteLinks } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import type { QuotationView, StayOptions } from "@/modules/quotation/server";
 import { chooseStayAction, removeStayAction } from "../actions";
@@ -154,7 +155,7 @@ export function StayStep({
   );
 }
 
-function Suggestions({
+async function Suggestions({
   quotation,
   position,
   options,
@@ -176,6 +177,8 @@ function Suggestions({
 }) {
   const { suggestions, excluded } = options.result;
   const infants = quotation.plan.infants;
+  // ADR 0042: each hotel offered carries a link to its own website (when it has one), so the Agent can look at it before choosing
+  const websites = await hotelWebsiteLinks(suggestions.map((s) => s.propertyId));
   return (
     <div className="flex flex-col gap-4">
       <h3 className="text-sm font-bold uppercase tracking-wider text-muted">{title}</h3>
@@ -199,6 +202,9 @@ function Suggestions({
                 ) : options.dietaryIds.length ? (
                   <p className="mt-1 text-sm text-status-confirmed-fg">Serves every dietary need on this trip</p>
                 ) : null}
+                <div className="mt-2">
+                  <HotelWebsiteButton propertyId={s.propertyId} href={websites.get(s.propertyId) ?? null} />
+                </div>
               </div>
               <p className="text-right text-sm">
                 <span className="block text-xs text-muted">from, hotel cost</span>
