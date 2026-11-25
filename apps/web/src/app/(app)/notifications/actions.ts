@@ -10,12 +10,12 @@ export async function openNotificationAction(formData: FormData): Promise<void> 
   const actor = await requireUser();
   const id = formData.get("id");
   const link = typeof id === "string" ? await openNotification(actor, id) : null;
-  revalidatePath("/notifications");
+  revalidatePath("/", "layout"); // the bell is in the layout: its number must drop now, not at the next full page load
   redirect(link && link.startsWith("/") && !link.startsWith("//") ? link : "/notifications");
 }
 
 export async function markAllReadAction(): Promise<void> {
   const actor = await requireUser();
   await markAllRead(actor);
-  revalidatePath("/notifications");
+  revalidatePath("/", "layout"); // clears the number on the bell too
 }

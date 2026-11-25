@@ -6,6 +6,7 @@ import { saveSettings } from "@/modules/settings/server";
 import { domainEvent, emailOutbox, getDb, publishEvent, queueEmail } from "@/modules/shared/server";
 import { deliverEmails, emailStatus, listInbox, listNotificationLog, markAllRead, openNotification, processEvents, runNotificationWork, unreadCount, type EmailMessage, type EmailProvider } from "./server";
 import { MAX_ATTEMPTS } from "./process";
+import { inbox } from "./schema";
 
 /** A provider that records what it is asked to send and answers as told. */
 function fake(answer: (m: EmailMessage) => ReturnType<EmailProvider["send"]> = async () => ({ ok: true, note: "fake" })) {
@@ -104,6 +105,23 @@ describe("notification: events to inbox, email and log (FR-10.5, FR-13.1, FR-13.
     await finalized(other.id);
     await processEvents();
     expect((await listInbox(other.user)).map((i) => i.current)).toEqual([true]);
+  });
+
+  it("the bell counts only unread notifications that can still be acted on, even for rows made before the rule, and Mark all as read clears it", async () => {
+    const hour = 3_600_000;
+    const row = (title: string, link: string | null, ago: number) => ({ userId: agent.id, kind: "quotation.submitted", title, body: "", link, createdAt: new Date(Date.now() - ago * hour) });
+    await getDb().insert(inbox).values([
+      row("QT-5 waiting for review", "/quotations/5", 3), // replaced by the next two, never opened
+      row("QT-5 confirmed by the Agent", "/quotations/5", 2), // replaced by the next one
+      row("QT-5 has its vehicle and driver", "/quotations/5", 1), // the latest about 5: counts
+      row("QT-6 waiting for review", "/quotations/6", 1), // the only one about 6: counts
+      row("A message with no link", null, 1), // nothing to replace it: counts
+    ]);
+    expect(await unreadCount(agent.user)).toBe(3);
+    expect(await unreadCount(other.user)).toBe(0); // someone else's bell is their own
+
+    await markAllRead(agent.user);
+    expect(await unreadCount(agent.user)).toBe(0);
   });
 
   it("two runs at the same time still produce one notification", async () => {

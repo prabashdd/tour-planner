@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/modules/shared/server";
 import type { SessionUser } from "@/modules/identity";
 import { inbox } from "./schema";
@@ -18,10 +18,17 @@ export type InboxItem = {
   current: boolean;
 };
 
-/** Everyone sees only their own notifications: the person comes from the session, never from the request. */
+/**
+ * The number on the bell: the person's unread notifications that can still be acted on. One that a newer notification about the same quotation has
+ * replaced (ADR 0042) does not count, even if it was never opened, so the number is right for older rows too. Everyone sees only their own
+ * notifications: the person comes from the session, never from the request.
+ */
 export async function unreadCount(actor: SessionUser): Promise<number> {
-  const [row] = await getDb().select({ n: count() }).from(inbox).where(and(eq(inbox.userId, actor.id), isNull(inbox.readAt)));
-  return row?.n ?? 0;
+  const result = await getDb().execute(sql`
+    select count(*)::int as n from notification.inbox o
+    where o.user_id = ${actor.id} and o.read_at is null
+      and not exists (select 1 from notification.inbox n where n.user_id = o.user_id and n.link = o.link and (n.created_at, n.id) > (o.created_at, o.id))`);
+  return (result.rows[0] as { n: number } | undefined)?.n ?? 0;
 }
 
 export async function listInbox(actor: SessionUser, limit = 50): Promise<InboxItem[]> {
