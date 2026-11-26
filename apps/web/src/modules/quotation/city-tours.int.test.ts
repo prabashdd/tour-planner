@@ -73,6 +73,18 @@ describe("city tours on a quotation (ADR 0015)", () => {
     expect(choices.days.find((d) => d.date === "2027-01-13")!.cityTours).toEqual([]);
   });
 
+  it("the suggestion follows where the group is that day: on a move day, the place they arrive, not the one they leave", async () => {
+    const { id: rock } = await saveCityTour(ACTOR, null, { destinationId: w.sigiriya.id, name: "Sigiriya City Tour", durationMinutes: 120, active: true, stops: [free("Village")] });
+    const id = await draft(); // Kandy 10-12 Jan, Sigiriya 12-14 Jan
+    const names = async (date: string) => (await activityChoices(agent.user, id)).days.find((d) => d.date === date)!.cityTours.map((t) => t.name);
+    expect(await names("2027-01-10")).toEqual(["Kandy City Tour"]); // arrival day
+    expect(await names("2027-01-11")).toEqual(["Kandy City Tour"]);
+    expect(await names("2027-01-12")).toEqual(["Sigiriya City Tour"]); // the move day: not Kandy, which they leave
+    expect(await names("2027-01-13")).toEqual(["Sigiriya City Tour"]);
+    expect(await names("2027-01-14")).toEqual(["Sigiriya City Tour"]); // departure day
+    expect(rock).toBeGreaterThan(0);
+  });
+
   it("ticking it charges each paid default stop as its own line per guest; free stops cost nothing; VAT-included is not taxed again", async () => {
     const id = await draft();
     const before = (await getQuotation(agent.user, id)).priced;
