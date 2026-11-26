@@ -184,7 +184,7 @@ export function TripForm({
 
         <fieldset className="flex flex-col gap-4">
           <legend className="mb-3 text-base font-bold">
-            Who is travelling
+            Pax Details
           </legend>
           <div className="grid gap-4 sm:grid-cols-3">
             <TextField
