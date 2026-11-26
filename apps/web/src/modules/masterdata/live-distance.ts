@@ -63,7 +63,7 @@ export function forgetLiveDistanceLimits(): void {
 /** How Google should read a destination: places named only by what they are get their full name. */
 export function placeQuery(name: string): string {
   const n = name.trim();
-  if (/^airport$/i.test(n)) return "Bandaranaike International Airport, Katunayake, Sri Lanka";
+  if (/^airport$/i.test(n) || /bandaranaike international airport/i.test(n)) return "Bandaranaike International Airport, Katunayake, Sri Lanka";
   return `${n}, Sri Lanka`;
 }
 

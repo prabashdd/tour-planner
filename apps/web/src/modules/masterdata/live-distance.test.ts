@@ -24,6 +24,7 @@ describe("reading Google's answer", () => {
   it("names places so that Google reads them as Sri Lankan, and the airport by its full name", () => {
     expect(placeQuery("Kandy")).toBe("Kandy, Sri Lanka");
     expect(placeQuery(" Airport ")).toContain("Bandaranaike International Airport");
+    expect(placeQuery("BIA (Bandaranaike International Airport)")).toBe("Bandaranaike International Airport, Katunayake, Sri Lanka");
   });
 });
 

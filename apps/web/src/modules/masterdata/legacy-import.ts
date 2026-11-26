@@ -54,7 +54,7 @@ const DESTINATION_MERGES: Record<number, number> = {
   358: 227, // Pottuvil into Potuvil (kept, and renamed below)
   312: 311, // Kaudulla into Kaudulla National Park (the entrance fee and the jeep safari are one place)
 };
-const DESTINATION_NAME_FIXES: Record<number, string> = { 151: "Belihuloya", 227: "Pottuvil", 265: "Colombo Bandaranaike International Airport" };
+const DESTINATION_NAME_FIXES: Record<number, string> = { 151: "Belihuloya", 227: "Pottuvil", 265: "BIA (Bandaranaike International Airport)" };
 
 /** Old attractions that repeat another one under the same name and fees (24 = 26, 85 = 97): imported switched off. */
 const ATTRACTIONS_SWITCHED_OFF = new Set([24, 85]);

@@ -47,11 +47,21 @@ export function DestinationsForm({
   );
   const assigned = rows.reduce((s, r) => s + (Number(r.nights) || 0), 0);
   const matches = tripNights !== null && assigned === tripNights;
-  const options = destinations.map((d) => (
+  const toOption = (d: { id: number; name: string }) => (
     <option key={d.id} value={d.id}>
       {d.name}
     </option>
-  ));
+  );
+  const options = destinations.map(toOption);
+  // For the meeting and leaving points the airports are suggested first, above "Not set" and the other places.
+  const isAirport = (d: { name: string }) => /airport/i.test(d.name);
+  const pointOptions = (
+    <>
+      {destinations.filter(isAirport).map(toOption)}
+      <option value="">Not set (no airport transfer)</option>
+      {destinations.filter((d) => !isAirport(d)).map(toOption)}
+    </>
+  );
 
   return (
     <form action={formAction} className="flex flex-col gap-6">
@@ -177,8 +187,7 @@ export function DestinationsForm({
               error={errors.arrivalPointId}
               hint="Usually the airport. The drive from here to the first destination is charged and used to see what fits on day one."
             >
-              <option value="">Not set (no airport transfer)</option>
-              {options}
+              {pointOptions}
             </SelectField>
             <SelectField
               label="The guest is dropped at"
@@ -186,8 +195,7 @@ export function DestinationsForm({
               defaultValue={departurePointId ? String(departurePointId) : ""}
               hint="Usually the airport. Used for the last-day timing."
             >
-              <option value="">Not set (no airport transfer)</option>
-              {options}
+              {pointOptions}
             </SelectField>
           </fieldset>
         ) : (
