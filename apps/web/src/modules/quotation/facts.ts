@@ -92,7 +92,7 @@ export type Facts = {
   nationalityName: string | null;
   feeClass: FeeClass | null;
   seasonName: string | null;
-  settings: { defaultMarkup: number; taxPercent: number; outsideKm: number; outsideRateLkrCents: Cents; usdToLkr: number; /** The standard flight times the first and last day are planned with when no flight is entered (ADR 0035). */ assumedArrival: string; assumedDeparture: string };
+  settings: { defaultMarkup: number; taxPercent: number; outsideKm: number; /** The most one day may be driven (Settings > Quotations). */ maxKmPerDay: number; outsideRateLkrCents: Cents; usdToLkr: number; /** The standard flight times the first and last day are planned with when no flight is entered (ADR 0035). */ assumedArrival: string; assumedDeparture: string };
   destinationNames: Record<number, string>;
   mealPlanNames: Record<string, string>;
   dietaryNames: Record<number, string>;
@@ -147,7 +147,7 @@ export async function eligiblePromotions(plan: Plan, db: DbOrTx, today = iso(new
 }
 
 export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date())): Promise<Facts> {
-  const [defaultMarkup, taxPercent, outsideKm, outsideRate, usdToLkr, assumedArrival, assumedDeparture] = await Promise.all([
+  const [defaultMarkup, taxPercent, outsideKm, outsideRate, usdToLkr, assumedArrival, assumedDeparture, maxKmPerDay] = await Promise.all([
     getSetting("pricing.default_markup_percent", db),
     getSetting("pricing.guest_entry_tax_percent", db),
     getSetting("pricing.outside_meal_extra_km", db),
@@ -155,12 +155,14 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
     getSetting("pricing.usd_to_lkr", db),
     getSetting("quotation.assumed_arrival_time", db),
     getSetting("quotation.assumed_departure_time", db),
+    getSetting("quotation.max_km_per_day", db),
   ]);
   const clock = (value: unknown, fallback: string) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value).trim()) ? String(value).trim() : fallback);
   const settings = {
     defaultMarkup: Number(defaultMarkup),
     taxPercent: Number(taxPercent),
     outsideKm: Number(outsideKm),
+    maxKmPerDay: Number(maxKmPerDay),
     outsideRateLkrCents: Math.round(Number(outsideRate) * 100),
     usdToLkr: Number(usdToLkr),
     assumedArrival: clock(assumedArrival, "12:00"),

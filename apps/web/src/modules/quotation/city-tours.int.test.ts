@@ -259,3 +259,23 @@ describe("what a city tour charges a group (ADR 0015)", () => {
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: twoTowns, stopIds: [] });
   });
 });
+
+describe("the cap on one day's driving", () => {
+  const capIssues = async (id: number) => (await getQuotation(agent.user, id)).priced.issues.filter((i) => i.code.startsWith("max_km_"));
+
+  it("is 420 km by default, so an ordinary trip is not stopped", async () => {
+    const id = await draft();
+    expect(await capIssues(id)).toEqual([]);
+  });
+
+  it("a day driven further than the cap is an error that names the day; the other days are fine", async () => {
+    const id = await draft(); // the drives are 100 km (arrival), 90 km (Kandy to Sigiriya) and 150 km (to the airport)
+    await saveSettings("admin", [{ key: "quotation.max_km_per_day", value: 120, version: 0 }]);
+    const issues = await capIssues(id);
+    expect(issues.map((i) => [i.code, i.severity])).toEqual([["max_km_2027-01-14", "error"]]);
+    expect(issues[0]!.message).toContain("Day 5");
+    expect(issues[0]!.message).toContain("150 km");
+    expect(issues[0]!.message).toContain("120 km a day limit");
+    expect((await getQuotation(agent.user, id)).priced.complete).toBe(false);
+  });
+});

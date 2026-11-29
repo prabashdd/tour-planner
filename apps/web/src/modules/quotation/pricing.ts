@@ -296,6 +296,12 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
 
   // ---- itinerary (FR-8.1) and what fits (FR-2.5, FR-2.6, FR-7.2)
   const itinerary = buildItinerary(plan, facts);
+  // The cap on one day's driving (Settings > Quotations, 420 km to start): an error, so it has to be fixed before the quotation is sent.
+  for (const day of itinerary) {
+    if (day.totalKm > facts.settings.maxKmPerDay) {
+      addIssue(`max_km_${day.date}`, 2, "error", `Day ${day.dayNumber} (${day.date}) is ${day.totalKm} km of driving, over the ${facts.settings.maxKmPerDay} km a day limit. Add a night on the way, choose a nearer stop, or remove the extra distance.`);
+    }
+  }
   for (const day of itinerary) {
     for (const id of day.notFitting) {
       const act = facts.activities.find((a) => a.entry.id === id);
