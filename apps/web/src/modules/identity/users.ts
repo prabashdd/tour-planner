@@ -348,6 +348,17 @@ export async function namesForQuotations(actor: SessionUser, ids: readonly strin
   return new Map(rows.map((r) => [r.id, `${r.first} ${r.last}`.trim()]));
 }
 
+/**
+ * The company each user belongs to, by name (an Agent's company; a Manager or Head Office user has none and is left out). Like `namesForQuotations`,
+ * only for the people named on a quotation the actor may already see.
+ */
+export async function companyNamesForQuotations(actor: SessionUser, ids: readonly string[], options: { authorizedByQuotation?: boolean } = {}): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id) && (options.authorizedByQuotation || id === actor.id)))];
+  if (unique.length === 0) return new Map();
+  const rows = await getDb().select({ id: users.id, company: company.name }).from(users).innerJoin(company, eq(users.companyId, company.id)).where(inArray(users.id, unique));
+  return new Map(rows.map((r) => [r.id, r.company]));
+}
+
 /** The signed-in user's own editable details (the phone number is not kept on the session). */
 export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: string; lastName: string; email: string; phone: string }> {
   const row = await loadUser(getDb(), actor.id);

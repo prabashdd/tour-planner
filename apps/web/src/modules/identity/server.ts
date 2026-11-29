@@ -28,6 +28,7 @@ export {
   getOwnProfile,
   getUser,
   listUsers,
+  companyNamesForQuotations,
   namesForQuotations,
   resetTwoFactor,
   sendPasswordResetLink,
