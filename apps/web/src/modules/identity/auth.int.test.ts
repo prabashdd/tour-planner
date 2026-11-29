@@ -185,6 +185,24 @@ describe("sessions", () => {
     expect(await validateSession(token)).toBeNull();
   });
 
+  it("end after 15 minutes of no use by default, and keep going while the person is busy (ADR 0060)", async () => {
+    const { id } = await makeUser("AGENT");
+    const before = Date.now();
+    const { token, expiresAt } = await createSession(getDb(), id, {});
+    expect(expiresAt.getTime() - before).toBeGreaterThanOrEqual(15 * 60_000 - 1000);
+    expect(expiresAt.getTime() - before).toBeLessThan(15 * 60_000 + 5000);
+    const { sessions } = await import("./schema");
+    // idle for 16 minutes: gone
+    await getDb().update(sessions).set({ lastSeenAt: new Date(Date.now() - 16 * 60_000), expiresAt: new Date(Date.now() - 60_000) });
+    expect(await validateSession(token)).toBeNull();
+    // a person who is using it: last seen two minutes ago, so this request moves the expiry forward by the full 15 minutes
+    const second = await createSession(getDb(), id, {});
+    await getDb().update(sessions).set({ lastSeenAt: new Date(Date.now() - 2 * 60_000), expiresAt: new Date(Date.now() + 13 * 60_000) });
+    expect(await validateSession(second.token)).not.toBeNull();
+    const [row] = await getDb().select().from(sessions);
+    expect(row!.expiresAt.getTime() - Date.now()).toBeGreaterThan(14 * 60_000);
+  });
+
   it("give Head Office every permission and other roles only theirs", async () => {
     const admin = await makeUser("ADMIN");
     const manager = await makeUser("MANAGER");

@@ -143,7 +143,7 @@ export const SETTING_DEFINITIONS = [
 
   // ---- Sign-in and access
   { key: "auth.registration_open", group: "access", label: "Agents can register themselves", type: "boolean", default: true, help: "New registrations still need Head Office to verify them." },
-  { key: "auth.session_idle_hours", group: "access", label: "Sign out after inactivity", type: "integer", default: 12, required: true, min: 1, max: 72, unit: "hours" },
+  { key: "auth.session_idle_minutes", group: "access", label: "Sign out after inactivity", type: "integer", default: 15, required: true, min: 5, max: 720, unit: "minutes", help: "A person who has not used the system for this long is signed out, after a warning a minute before." },
   { key: "auth.password_min_length", group: "access", label: "Minimum password length", type: "integer", default: 10, required: true, min: 8, max: 64, unit: "characters" },
 
   // ---- Google services

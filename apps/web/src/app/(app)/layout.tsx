@@ -3,6 +3,7 @@ import { AppShell } from "@/components/app-shell";
 import { ADMIN_NAV, MAIN_NAV, visibleNav } from "@/lib/navigation";
 import { displayName, ROLE_LABELS } from "@/modules/identity";
 import { requireUser } from "@/modules/identity/server";
+import { getSetting } from "@/modules/settings/server";
 import { getEnv } from "@/modules/shared/server";
 import { NotificationBell } from "@/components/notification-bell";
 import { signOutAction } from "./actions";
@@ -19,6 +20,7 @@ export default function SignedInLayout({ children }: { children: React.ReactNode
 async function Shell({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const env = getEnv().APP_ENV;
+  const idleMinutes = Number(await getSetting("auth.session_idle_minutes"));
   const isLocal = env === "local";
   return (
     <AppShell
@@ -28,6 +30,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       roleLabel={ROLE_LABELS[user.role]}
       envLabel={env === "production" ? null : env === "uat" ? "UAT" : "Local"}
       signOut={signOutAction}
+      idleMinutes={idleMinutes}
       bell={
         <Suspense fallback={null}>
           <NotificationBell user={user} />

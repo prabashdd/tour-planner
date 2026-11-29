@@ -1,11 +1,11 @@
-/** Fixed security parameters. Values Head Office may tune (idle hours, minimum password length) are settings. */
+/** Fixed security parameters. Values Head Office may tune (idle minutes, minimum password length) are settings. */
 export const SESSION_COOKIE = "serene_session";
 
 /** A session never lives longer than this, however active the user is. */
 export const SESSION_ABSOLUTE_DAYS = 7;
 
-/** Extend the idle timer at most this often, so a page view does not write to the database every time. */
-export const SESSION_TOUCH_MINUTES = 10;
+/** Extend the idle timer at most this often, so a page view does not write to the database every time. Well under the shortest idle limit a Head Office user may set (5 minutes). */
+export const SESSION_TOUCH_MINUTES = 1;
 
 /** A password reset link works for this long, once. */
 export const RESET_TOKEN_MINUTES = 60;

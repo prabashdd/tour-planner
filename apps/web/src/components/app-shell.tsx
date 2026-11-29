@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
+import { IdleSignOut } from "./idle-sign-out";
 import { ThemeToggle } from "./theme-toggle";
 import type { NavIcon } from "@/lib/navigation";
 
@@ -17,6 +18,8 @@ type Props = {
   roleLabel: string;
   envLabel: string | null;
   signOut: (formData: FormData) => void | Promise<void>;
+  /** Minutes of no use after which the person is signed out (Settings; ADR 0060). */
+  idleMinutes: number;
   /** The notification bell, rendered on the server. */
   bell?: ReactNode;
   children: ReactNode;
@@ -56,7 +59,7 @@ function NavGroup({ title, items, pathname, onNavigate }: { title: string; items
 }
 
 /** The signed-in frame: sidebar (a drawer on phones), top bar with the user, theme and sign-out. */
-export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, bell, children }: Props) {
+export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, idleMinutes, bell, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
@@ -133,6 +136,7 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
+      <IdleSignOut idleMinutes={idleMinutes} signOut={signOut} />
     </div>
   );
 }

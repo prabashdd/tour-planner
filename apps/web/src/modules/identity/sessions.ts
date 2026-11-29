@@ -29,11 +29,11 @@ export async function createSession(
   userId: string,
   meta: { ip?: string; userAgent?: string },
 ): Promise<{ token: string; expiresAt: Date; absoluteExpiry: Date }> {
-  const idleHours = await getSetting("auth.session_idle_hours", db);
+  const idleMinutes = await getSetting("auth.session_idle_minutes", db);
   const { token, hash } = newToken();
   const now = new Date();
   const absoluteExpiry = new Date(now.getTime() + SESSION_ABSOLUTE_DAYS * DAY);
-  const expiresAt = new Date(Math.min(now.getTime() + idleHours * HOUR, absoluteExpiry.getTime()));
+  const expiresAt = new Date(Math.min(now.getTime() + idleMinutes * MINUTE, absoluteExpiry.getTime()));
   await db.insert(sessions).values({
     userId,
     tokenHash: hash,
@@ -68,10 +68,10 @@ export async function validateSession(token: string, db: DbOrTx = getDb()): Prom
   if (!isRole(row.user.role)) return null;
 
   if (now - row.session.lastSeenAt.getTime() > SESSION_TOUCH_MINUTES * MINUTE) {
-    const idleHours = await getSetting("auth.session_idle_hours", db);
+    const idleMinutes = await getSetting("auth.session_idle_minutes", db);
     await db
       .update(sessions)
-      .set({ lastSeenAt: new Date(now), expiresAt: new Date(Math.min(now + idleHours * HOUR, absoluteExpiry)) })
+      .set({ lastSeenAt: new Date(now), expiresAt: new Date(Math.min(now + idleMinutes * MINUTE, absoluteExpiry)) })
       .where(eq(sessions.id, row.session.id));
   }
 
