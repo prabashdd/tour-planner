@@ -5,8 +5,9 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { getDb, emailOutbox } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
 import { listInbox, processEvents } from "@/modules/notification/server";
-import { agentConfirm, approveQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
+import { approveQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
 import { assignResources, cancelReservation, confirmReservation, convertToReservation, reissueDocuments, type GuestDetails } from "./server";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 type TestUser = Awaited<ReturnType<typeof makeUser>>;
 let w: World;
@@ -68,7 +69,7 @@ describe("who is told along the way (ADR 0041)", () => {
     await approveQuotation(manager.user, id);
     expect(await titles(agent)).toEqual([`${reference} is finalized`]);
 
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     expect(await titles(manager)).toContain(`${reference} is confirmed by the Agent`);
     expect(await titles(agent)).toEqual([`${reference} is finalized`]); // not told of their own act
 
@@ -111,7 +112,7 @@ describe("who is told along the way (ADR 0041)", () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
     await submitForReview(agent.user, id);
     await approveQuotation(manager.user, id);
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     await convertToReservation(manager.user, id, guests); // no Reservation, Transport or Accounts users exist
     const told = await titles(admin);
     expect(told.some((t) => t.endsWith(": allocate the vehicle and driver"))).toBe(true);
@@ -125,7 +126,7 @@ describe("who is told along the way (ADR 0041)", () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
     await submitForReview(agent.user, id);
     await approveQuotation(manager.user, id);
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     await convertToReservation(manager.user, id, guests);
     expect((await titles(second)).length).toBe(1);
     expect(await titles(admin)).toEqual([]); // someone holds the role, so no fallback

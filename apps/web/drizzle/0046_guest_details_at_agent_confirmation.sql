@@ -1,0 +1,1 @@
+ALTER TABLE "quotation"."quotation" ADD COLUMN "guest_details" jsonb;

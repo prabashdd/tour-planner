@@ -44,6 +44,7 @@ import {
   withdrawSubmission,
   type QuotationView,
 } from "./server";
+import { agentConfirmWithGuests, guestsFor } from "@/test/guests";
 
 const ACTOR = "11111111-1111-1111-1111-111111111111";
 
@@ -928,7 +929,7 @@ describe("a Manager planning a tour of their own", () => {
       expect(q.can.finalize).toBe(true);
       await finalizeQuotation(owner.user, id);
       expect((await getQuotation(owner.user, id)).status).toBe("FINALIZED");
-      await agentConfirm(owner.user, id); // they confirm as the owner, then the booking goes on as usual
+      await agentConfirmWithGuests(owner.user, id); // they confirm as the owner, then the booking goes on as usual
       expect((await getQuotation(owner.user, id)).status).toBe("AGENT_CONFIRMED");
     }
   });
@@ -1118,13 +1119,13 @@ describe("the flights, asked for when the Agent confirms (ADR 0035)", () => {
     const id = await approved(false);
     const before = await getQuotation(agent.user, id);
     expect(before.flightsEntered).toBe(false);
-    const missing = await fails(agentConfirm(agent.user, id));
+    const missing = await fails(agentConfirm(agent.user, id, undefined, await guestsFor(agent.user, id)));
     expect(missing.code).toBe("invalid");
     expect(Object.keys(missing.fieldErrors ?? {}).sort()).toEqual(["arrivalFlight", "arrivalTime", "departureFlight", "departureTime"]);
     expect((await fails(agentConfirm(agent.user, id, { ...flights, arrivalTime: "25:00" }))).fieldErrors).toHaveProperty("arrivalTime");
     expect((await getQuotation(agent.user, id)).status).toBe("FINALIZED"); // nothing happened
 
-    await agentConfirm(agent.user, id, flights);
+    await agentConfirmWithGuests(agent.user, id, flights);
     const after = await getQuotation(agent.user, id);
     expect(after.status).toBe("AGENT_CONFIRMED");
     expect(after.flights).toEqual(flights);
@@ -1135,7 +1136,7 @@ describe("the flights, asked for when the Agent confirms (ADR 0035)", () => {
 
   it("flights already on the plan count, so confirming needs nothing more", async () => {
     const id = await approved(true);
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     const q = await getQuotation(agent.user, id);
     expect(q.flights).toEqual({ arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00" });
   });
@@ -1143,7 +1144,7 @@ describe("the flights, asked for when the Agent confirms (ADR 0035)", () => {
   it("a Manager corrects them from the confirmation on; an Agent cannot, and nobody before it", async () => {
     const id = await approved(false);
     expect((await fails(updateFlightDetails(manager.user, id, flights))).code).toBe("state"); // still waiting for the Agent
-    await agentConfirm(agent.user, id, flights);
+    await agentConfirmWithGuests(agent.user, id, flights);
     expect((await fails(updateFlightDetails(agent.user, id, { ...flights, arrivalTime: "09:00" }))).code).toBe("forbidden");
     expect((await fails(updateFlightDetails(manager.user, id, { ...flights, arrivalTime: "" }))).fieldErrors).toHaveProperty("arrivalTime");
     await updateFlightDetails(manager.user, id, { ...flights, arrivalFlight: "EK 650", arrivalTime: "09:05" });

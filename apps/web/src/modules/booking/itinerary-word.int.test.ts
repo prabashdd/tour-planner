@@ -6,9 +6,10 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
+import { approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, getItineraryWord, reissueDocuments, type GuestDetails } from "./server";
 import { document, reservation } from "./schema";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 async function fails(promise: Promise<unknown>) {
   try {
@@ -60,7 +61,7 @@ async function converted(): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
-  await agentConfirm(agent.user, id);
+  await agentConfirmWithGuests(agent.user, id);
   await convertToReservation(manager.user, id, guests);
   return id;
 }

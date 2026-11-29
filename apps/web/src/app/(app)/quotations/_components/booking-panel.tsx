@@ -6,9 +6,10 @@ import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
-import type { BookingState, BookingView } from "@/modules/booking/server";
+import type { BookingState } from "@/modules/booking/server";
 import { KeyValue } from "../../admin/master-data/ui";
 import { FlightFields } from "./flight-fields";
+import { GuestFields, KIND_LABEL, type Party } from "./guest-fields";
 import {
   acceptClashAction,
   advanceAction,
@@ -24,100 +25,6 @@ import {
   settleAction,
 } from "../booking-actions";
 import { shortDate } from "./quote-view";
-
-const KIND_LABEL = { ADULT: "Adult", KID: "Child", INFANT: "Infant" } as const;
-
-type Party = { adults: number; kidAges: number[]; infants: number };
-
-/** The traveller rows to fill in: one per adult, child and infant on the quotation (FR-11.4). */
-function partyRows(
-  party: Party,
-  existing: BookingView["guests"] = [],
-): { kind: "ADULT" | "KID" | "INFANT"; name: string; nationality: string }[] {
-  const kinds = [
-    ...Array<"ADULT">(party.adults).fill("ADULT"),
-    ...Array<"KID">(party.kidAges.length).fill("KID"),
-    ...Array<"INFANT">(party.infants).fill("INFANT"),
-  ] as ("ADULT" | "KID" | "INFANT")[];
-  return kinds.map((kind, i) => ({
-    kind,
-    name: existing[i]?.name ?? "",
-    nationality: existing[i]?.nationality ?? "",
-  }));
-}
-
-function GuestFields({
-  id,
-  party,
-  lead,
-  existing,
-  nationality,
-}: {
-  id: number;
-  party: Party;
-  lead: { name: string; email: string; phone: string; requests: string };
-  existing?: BookingView["guests"];
-  nationality: string;
-}) {
-  const rows = partyRows(party, existing);
-  return (
-    <>
-      <input type="hidden" name="quotationId" value={id} />
-      <input type="hidden" name="guestCount" value={rows.length} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label="Lead guest"
-          name="leadName"
-          defaultValue={lead.name}
-          required
-          autoComplete="off"
-        />
-        <TextField
-          label="Email"
-          name="leadEmail"
-          type="email"
-          defaultValue={lead.email}
-          hint="An email address or a phone number is needed."
-        />
-        <TextField label="Phone" name="leadPhone" defaultValue={lead.phone} />
-      </div>
-      <fieldset className="flex flex-col gap-3">
-        <legend className="text-sm font-semibold text-ink-2">Travellers</legend>
-        {rows.map((r, i) => (
-          <div
-            key={i}
-            className="grid gap-3 sm:grid-cols-[8rem_1fr_1fr] sm:items-end"
-          >
-            <input type="hidden" name={`g${i}kind`} value={r.kind} />
-            <p className="text-sm font-semibold text-muted sm:pb-3">
-              {KIND_LABEL[r.kind]}{" "}
-              {rows.slice(0, i + 1).filter((x) => x.kind === r.kind).length}
-            </p>
-            <TextField
-              label="Full name"
-              name={`g${i}name`}
-              defaultValue={r.name}
-              required
-              autoComplete="off"
-            />
-            <TextField
-              label="Nationality"
-              name={`g${i}nat`}
-              defaultValue={r.nationality || nationality}
-              autoComplete="off"
-            />
-          </div>
-        ))}
-      </fieldset>
-      <TextAreaField
-        label="Special requests"
-        name="requests"
-        defaultValue={lead.requests}
-        hint="Dietary needs, celebrations, anything the hotels and the driver should know."
-      />
-    </>
-  );
-}
 
 /** Reservation actions on the quotation page: convert, guests, vehicle and driver, availability, confirm, invoice, trip status (FR-11, FR-12). */
 export function BookingPanel({ state, nationalityName }: { state: BookingState; nationalityName: string }) {
@@ -174,13 +81,14 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
       <>
       <Card
         title="Convert to a reservation"
-        description="The Agent has confirmed that the client accepted. Give the guest details; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Transport then allocates the vehicle and driver and Reservation books the hotels; confirm the booking once both are done and nothing clashes."
+        description={`The Agent has confirmed that the client accepted${q.guestDetails ? " and gave the guest details below: check them, correct anything that is wrong" : ". Give the guest details"}; the system then re-checks that the rooms, a vehicle and a driver are free for these dates. Transport then allocates the vehicle and driver and Reservation books the hotels; confirm the booking once both are done and nothing clashes.`}
       >
         <ActionForm action={convertAction} className="flex flex-col gap-5">
           <GuestFields
             id={q.id}
             party={party}
-            lead={{ name: q.clientName, email: "", phone: "", requests: "" }}
+            lead={{ name: q.guestDetails?.leadName ?? q.clientName, email: q.guestDetails?.leadEmail ?? "", phone: q.guestDetails?.leadPhone ?? "", requests: q.guestDetails?.requests ?? "" }}
+            existing={q.guestDetails?.guests}
             nationality={nationality}
           />
           <div>

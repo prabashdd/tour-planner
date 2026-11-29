@@ -23,6 +23,7 @@ import {
   type GuestDetails,
 } from "./server";
 import { formatInvoiceNumber } from "./invoicing";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 async function fails(promise: Promise<unknown>) {
   try {
@@ -88,7 +89,7 @@ async function approved(owner: SessionUser = agent.user): Promise<number> {
 /** Agent confirmed (ADR 0027): approved, then the owner confirmed that the client accepted. This is what the Manager converts. */
 async function finalized(owner: SessionUser = agent.user): Promise<number> {
   const id = await approved(owner);
-  await agentConfirm(owner, id);
+  await agentConfirmWithGuests(owner, id);
   return id;
 }
 
@@ -372,7 +373,7 @@ describe("what the Agent sees and cannot do (ADR 0027)", () => {
     expect((await getQuotation(agent.user, id)).can.agentConfirm).toBe(true);
     expect((await fails(agentConfirm(manager.user, id))).code).toBe("forbidden"); // only the owner confirms that their client accepted
     expect((await fails(agentConfirm(otherAgent.user, id))).code).toBe("not_found");
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     const after = await getQuotation(agent.user, id);
     expect(after.status).toBe("AGENT_CONFIRMED");
     expect(after.can.agentConfirm).toBe(false);

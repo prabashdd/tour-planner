@@ -6,12 +6,13 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { agentConfirm, approveQuotation, getQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
+import { approveQuotation, getQuotation, submitForReview, updateFlightDetails } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, createCreditNote, getBooking, getCreditNotePdf, getDocumentPdf, listDocuments, managerDashboard, reissueDocuments, saveHotelConfirmation, setSettled, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { documentSpecs } from "./doc-context";
 import { renderDocument } from "./documents-pdf";
 import { reservation } from "./schema";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 async function fails(promise: Promise<unknown>) {
   try {
@@ -60,7 +61,7 @@ async function confirmedByManager(): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
-  await agentConfirm(agent.user, id);
+  await agentConfirmWithGuests(agent.user, id);
   await convertToReservation(manager.user, id, guests);
   await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });
   await confirmReservation(manager.user, id);
@@ -373,7 +374,7 @@ describe("the Manager's dashboard (ADR 0036)", () => {
     const convert = await completeDraft(w, agent.user, { markup: 8 });
     await submitForReview(agent.user, convert);
     await approveQuotation(manager.user, convert);
-    await agentConfirm(agent.user, convert);
+    await agentConfirmWithGuests(agent.user, convert);
     const own = await completeDraft(w, manager.user, { markup: 8 });
     await submitForReview(manager.user, own);
 
@@ -418,7 +419,7 @@ describe("issuing the documents again (FR-12.6)", () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
     await submitForReview(agent.user, id);
     await approveQuotation(manager.user, id);
-    await agentConfirm(agent.user, id);
+    await agentConfirmWithGuests(agent.user, id);
     await convertToReservation(manager.user, id, guests);
     expect((await fails(reissueDocuments(manager.user, id, "Too early"))).code).toBe("state");
     expect(await listDocuments(manager.user, id)).toEqual([]); // nothing is issued before confirmation

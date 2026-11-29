@@ -31,6 +31,6 @@ This replaces FRS v2.1 section 2.4 and FR-10.1 (the markup rule), FR-10.4, FR-11
 ## Trade-offs
 
 - Every booking now waits for the Manager at two points (approval, then conversion). That is the product owner's choice; the dashboard counts for "Agent confirmed, to convert" are there so the Manager can see the queue.
-- The guest details are entered by the Manager at conversion, from what the Agent told them. The Agent no longer types them.
+- The guest details are entered by the Manager at conversion, from what the Agent told them. The Agent no longer types them. *Superseded by ADR 0059: the Agent now gives them when confirming, and the Manager checks them at conversion.*
 - `FINALIZED` in the code now means "H/O confirmed"; older notes and tests that say "finalized" mean the same state.
 - The Agent can still make a client link from H/O confirmed on, which shows the itinerary without prices, as before.

@@ -202,7 +202,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           />
         ) : null}
 
-        <AgentActions quotation={q} />
+        <AgentActions quotation={q} nationalityName={nationality?.name ?? ""} />
 
         {booking ? <BookingPanel state={booking} nationalityName={nationality?.name ?? ""} /> : null}
 

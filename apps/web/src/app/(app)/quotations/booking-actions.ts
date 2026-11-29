@@ -23,9 +23,9 @@ import {
   saveGuestDetails,
   saveHotelConfirmation,
   setSettled,
-  type GuestDetails,
 } from "@/modules/booking/server";
 import { text, toFormState, type FormState } from "@/lib/form-state";
+import { guestsFrom } from "./guests-from-form";
 import { notifySoon } from "@/lib/notify";
 
 const quotationId = (fd: FormData): number => {
@@ -41,16 +41,6 @@ function failed(error: unknown, fd: FormData): FormState {
   const state = toFormState(error, fd);
   const details = state.fieldErrors ? Object.values(state.fieldErrors).join(". ") : "";
   return details && !state.message?.includes(details) ? { ...state, message: `${state.message ?? ""} ${details}.`.trim() } : state;
-}
-
-function guestsFrom(fd: FormData): GuestDetails {
-  const count = Math.min(Math.max(Number(text(fd, "guestCount")) || 0, 0), 200);
-  const guests: GuestDetails["guests"] = [];
-  for (let i = 0; i < count; i++) {
-    const kind = text(fd, `g${i}kind`);
-    guests.push({ name: text(fd, `g${i}name`), nationality: text(fd, `g${i}nat`), kind: kind === "KID" || kind === "INFANT" ? kind : "ADULT" });
-  }
-  return { leadName: text(fd, "leadName"), leadEmail: text(fd, "leadEmail"), leadPhone: text(fd, "leadPhone"), requests: text(fd, "requests"), guests };
 }
 
 function done(id: number, message: string): FormState {

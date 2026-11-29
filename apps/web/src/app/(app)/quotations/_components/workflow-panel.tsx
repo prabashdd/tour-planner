@@ -5,14 +5,13 @@ import { formatUsd } from "@/modules/shared";
 import type { PromotionRef } from "@/modules/masterdata/server";
 import { GUIDE_TYPE_LABEL } from "@/modules/quotation";
 import type { QuotationView } from "@/modules/quotation/server";
-import { FlightFields } from "./flight-fields";
+import { AgentConfirmForm } from "./agent-confirm-form";
 import { TransportExtras } from "./transport-extras";
 import {
   addGuideAccommodationAction,
   addMiscCostAction,
   approveAction,
   cancelAction,
-  agentConfirmAction,
   finalizeAction,
   removeMiscCostAction,
   returnAction,
@@ -65,29 +64,21 @@ export function PricingPanel({ quotation, promotions }: { quotation: QuotationVi
 }
 
 /** Send, confirm, withdraw or cancel: what the Agent can do with this quotation now (FR-10.2, FR-10.4; ADR 0027). */
-export function AgentActions({ quotation }: { quotation: QuotationView }) {
+export function AgentActions({ quotation, nationalityName }: { quotation: QuotationView; nationalityName: string }) {
   const { can, status } = quotation;
   if (!can.submit && !can.finalize && !can.withdraw && !can.cancel && !can.edit && !can.agentConfirm) return null;
   return (
     <Card title="What next">
       <div className="flex flex-col gap-5">
         {can.agentConfirm ? (
-          <ActionForm action={agentConfirmAction} className="flex flex-col gap-3">
-            <p className="text-sm text-muted">
-              Your Manager approved this quotation (H/O confirmed): the itinerary and price are locked. Once the client accepts it, confirm it here. Your Manager then converts it to a reservation; the office allocates the vehicle and driver and books the hotels.
-            </p>
-            <input type="hidden" name="quotationId" value={quotation.id} />
-            {quotation.plan.tripType !== "ACCOMMODATION_ONLY" ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-sm font-semibold">The client&apos;s flights</p>
-                <p className="text-xs text-muted">The office needs them to meet the guests at the airport and to plan the first and last day. Times are local airport times.</p>
-                <FlightFields flights={quotation.flights} />
-              </div>
-            ) : null}
-            <div>
-              <SubmitButton>Confirm: the client has accepted</SubmitButton>
-            </div>
-          </ActionForm>
+          <AgentConfirmForm
+            quotationId={quotation.id}
+            party={{ adults: quotation.plan.adults, kidAges: quotation.plan.kidAges, infants: quotation.plan.infants }}
+            lead={{ name: quotation.guestDetails?.leadName ?? quotation.clientName, email: quotation.guestDetails?.leadEmail ?? "", phone: quotation.guestDetails?.leadPhone ?? "", requests: quotation.guestDetails?.requests ?? "" }}
+            existing={quotation.guestDetails?.guests}
+            nationality={nationalityName}
+            flights={quotation.plan.tripType !== "ACCOMMODATION_ONLY" ? quotation.flights : null}
+          />
         ) : null}
         {can.edit ? (
           <div className="flex flex-col gap-3">

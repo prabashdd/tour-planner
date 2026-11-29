@@ -47,6 +47,7 @@ import {
 import { SPECIAL_EVENT_CODES } from "@/modules/masterdata";
 import { STEPS, stepApplies, type StepNumber } from "@/modules/quotation";
 import { isDomainError, parseUsd } from "@/modules/shared";
+import { guestsFrom } from "./guests-from-form";
 import { bool, errorState, ids, idOrNull, intOrNull, numOrNull, str } from "@/lib/form-data";
 import type { FormState } from "@/lib/form-state";
 
@@ -475,7 +476,8 @@ export async function agentConfirmAction(_previous: FormState, formData: FormDat
   await requirePermission(PERMISSIONS.QUOTATION_CREATE);
   // ADR 0035: the flights come with the confirmation (the form has none for Accommodation Only).
   const flights = formData.has("arrivalTime") ? { arrivalFlight: str(formData, "arrivalFlight"), arrivalTime: str(formData, "arrivalTime"), departureFlight: str(formData, "departureFlight"), departureTime: str(formData, "departureTime") } : undefined;
-  return workflow(formData, (actor, id) => agentConfirm(actor, id, flights), "Confirmed. Your Manager now converts it to a reservation; the office then allocates the vehicle and driver and books the hotels.");
+  // ADR 0059: so do the guest details, which the Manager checks when converting
+  return workflow(formData, (actor, id) => agentConfirm(actor, id, flights, guestsFrom(formData)), "Confirmed and sent. Your Manager now converts it to a reservation; the office then allocates the vehicle and driver and books the hotels.");
 }
 
 export async function withdrawAction(_previous: FormState, formData: FormData): Promise<FormState> {

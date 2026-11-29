@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, date, index, integer, jsonb, numeric, pgSchema, serial, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { GuestDetails } from "./guests";
 import type { Plan } from "./plan";
 import type { Sheet } from "./sheet";
 import type { PricedQuotation } from "./engine/types";
@@ -58,6 +59,8 @@ export const quotation = quotationSchema.table(
     lastComment: text("last_comment"),
     /** ADR 0035: the flights entered when the Agent confirmed (or a Manager corrected later). Null until then; the plan's own arrival and departure apply. */
     flightDetails: jsonb("flight_details").$type<{ arrivalFlight: string; arrivalTime: string | null; departureFlight: string; departureTime: string | null }>(),
+    /** ADR 0059: the guest details the Agent gave when they confirmed that the client accepted. Null until then (and on a quotation confirmed before ADR 0059). The Manager checks them when converting. */
+    guestDetails: jsonb("guest_details").$type<GuestDetails>(),
     validUntil: date("valid_until", { mode: "string" }),
     submittedAt: stamp("submitted_at"),
     finalizedAt: stamp("finalized_at"),

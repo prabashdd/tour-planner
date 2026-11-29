@@ -6,10 +6,11 @@ import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import { getCityTours, saveCityTour } from "@/modules/citytour/server";
 import * as md from "@/modules/masterdata/server";
-import { addCityTour, agentConfirm, approveQuotation, getItineraryForClient, getQuotation, setCityTourTexts, submitForReview } from "@/modules/quotation/server";
+import { addCityTour, approveQuotation, getItineraryForClient, getQuotation, setCityTourTexts, submitForReview } from "@/modules/quotation/server";
 import { assignResources, confirmReservation, convertToReservation, getDocumentPdf, getItineraryPrompt, listDocuments, type GuestDetails } from "./server";
 import { gatherContext } from "./documents";
 import { reservation } from "./schema";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 async function fails(promise: Promise<unknown>) {
   try {
@@ -68,7 +69,7 @@ async function booking(upTo: "draft" | "finalized" | "confirmed"): Promise<numbe
   if (upTo === "draft") return id;
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
-  await agentConfirm(agent.user, id);
+  await agentConfirmWithGuests(agent.user, id);
   if (upTo === "finalized") return id;
   await convertToReservation(manager.user, id, guests);
   await assignResources(manager.user, id, { vehicleId: fleet.car1, driverId: fleet.driver1 });

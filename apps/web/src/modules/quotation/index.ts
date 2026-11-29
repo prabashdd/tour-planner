@@ -7,6 +7,8 @@
  */
 export const MODULE = "quotation" as const;
 export { costingSheetEnabled } from "./feature";
+export { checkGuestDetails, guestDetailsSchema, travellerKinds } from "./guests";
+export type { GuestDetails } from "./guests";
 
 export {
   GUIDE_TYPES,

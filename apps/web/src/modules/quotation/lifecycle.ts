@@ -3,6 +3,7 @@ import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity
 import { DomainError, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, publishEvent, type Tx } from "@/modules/shared/server";
 import { canView, forbidden, isOwner, notFound } from "./access";
+import { checkGuestDetails, type GuestDetails, type GuestDetailsChecked } from "./guests";
 import { effectiveFlights, flightInputSchema, flightProblems, toFlightDetails, type FlightDetails, type FlightInput } from "./flights";
 import { planSchema, type Plan } from "./plan";
 import type { PricedQuotation } from "./engine/types";
@@ -50,19 +51,43 @@ const EVENT: Partial<Record<QuotationStatus, string>> = {
  * ADR 0027: the Agent who owns a quotation the reviewer has approved ("H/O confirmed") gives the final confirmation that the client accepted it.
  * Only then does the Manager convert it to a reservation. It has to happen within the quotation's validity.
  */
-export async function agentConfirm(actor: SessionUser, id: number, flightInput?: FlightInput): Promise<void> {
+export async function agentConfirm(actor: SessionUser, id: number, flightInput?: FlightInput, guestInput?: GuestDetails): Promise<void> {
   await getDb().transaction(async (tx) => {
     const row = await lockRow(tx, id);
     if (!canView(actor, row)) throw notFound();
     if (!isOwner(actor, row) || !hasPermission(actor, PERMISSIONS.QUOTATION_CREATE)) throw forbidden();
     if (row.status !== "FINALIZED") throw new DomainError("state", "Only a quotation the Manager has approved can be confirmed.");
-    // ADR 0035: the flights are asked for here. What the form sends wins; with none sent, the ones already on the plan count.
     const plan = planSchema.parse(row.plan);
-    const flights = flightInput ? parseFlights(flightInput) : effectiveFlights(plan, row.flightDetails);
-    requireFlights(flights, plan.tripType);
-    await tx.update(quotation).set({ flightDetails: flights }).where(eq(quotation.id, id));
-    await audit(tx, { actor: actor.id, action: "quotation.flights_recorded", subjectType: "quotation", subjectId: String(id), detail: { ...flights } });
+    // refuses an expired quotation; if the details below are not complete the whole confirmation is rolled back
     await moveQuotation(tx, actor.id, id, "AGENT_CONFIRMED");
+    // ADR 0035: the flights are asked for here. What the form sends wins; with none sent, the ones already on the plan count.
+    // ADR 0059: so are the guest details. What the form sends wins; with none sent, the ones already kept count.
+    const problems = new Map<string, string>();
+    const messages: string[] = [];
+    const note = (error: unknown) => {
+      if (!(error instanceof DomainError)) throw error;
+      messages.push(error.message);
+      for (const [field, message] of Object.entries(error.fieldErrors ?? {})) problems.set(field, message);
+    };
+    let flights: FlightDetails | null = null;
+    try {
+      flights = flightInput ? parseFlights(flightInput) : effectiveFlights(plan, row.flightDetails);
+      requireFlights(flights, plan.tripType);
+    } catch (error) {
+      note(error);
+    }
+    let guests: GuestDetailsChecked | null = null;
+    try {
+      const given = guestInput ?? row.guestDetails ?? null;
+      if (!given) throw new DomainError("invalid", "Enter the guest details first: the lead guest, how to reach them, and every traveller's name.", { leadName: "Enter the lead guest's name" });
+      guests = checkGuestDetails(given, plan);
+    } catch (error) {
+      note(error);
+    }
+    if (messages.length || !flights || !guests) throw new DomainError("invalid", messages.join(" "), Object.fromEntries(problems));
+    await tx.update(quotation).set({ flightDetails: flights, guestDetails: guests }).where(eq(quotation.id, id));
+    await audit(tx, { actor: actor.id, action: "quotation.flights_recorded", subjectType: "quotation", subjectId: String(id), detail: { ...flights } });
+    await audit(tx, { actor: actor.id, action: "quotation.guest_details_recorded", subjectType: "quotation", subjectId: String(id), detail: { lead: guests.leadName, travellers: guests.guests.length } });
   });
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type SessionUser } from "@/modules/identity";
 import { namesFor } from "./names";
 import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
+import { checkGuestDetails, guestDetailsSchema, type GuestDetails } from "@/modules/quotation";
 import { getQuotation, moveQuotation, visibleQuotationIds, type QuotationView } from "@/modules/quotation/server";
 import { DomainError, parseUsd, zodFieldErrors } from "@/modules/shared";
 import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
@@ -16,43 +17,11 @@ import { clashOverride, creditNote, hotelConfirmation, invoice, reservation, res
 // Input
 // ---------------------------------------------------------------------------------------------------------------------
 
-const guestSchema = z.object({
-  name: z.string().trim().min(1, "Enter the traveller's name").max(120),
-  nationality: z.string().trim().max(60).default(""),
-  kind: z.enum(["ADULT", "KID", "INFANT"]),
-});
-
-export const guestDetailsSchema = z
-  .object({
-    leadName: z.string().trim().min(1, "Enter the lead guest's name").max(120),
-    leadEmail: z
-      .string()
-      .trim()
-      .max(200)
-      .refine((v) => v === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), "Enter a valid email address"),
-    leadPhone: z.string().trim().max(40).default(""),
-    requests: z.string().trim().max(1000).default(""),
-    guests: z.array(guestSchema).max(200),
-  })
-  .refine((v) => v.leadEmail !== "" || v.leadPhone !== "", { path: ["leadEmail"], message: "Give an email address or a phone number for the lead guest" });
-
-export type GuestDetails = z.input<typeof guestDetailsSchema>;
+// The guest details and their check live in the quotation module: the Agent gives them when confirming (ADR 0059), the Manager checks them here.
+export { guestDetailsSchema, type GuestDetails };
 
 function parseDetails(input: GuestDetails, q: QuotationView) {
-  const parsed = guestDetailsSchema.safeParse(input);
-  if (!parsed.success) throw new DomainError("invalid", "Check the guest details.", zodFieldErrors(parsed.error));
-  const want = { ADULT: q.plan.adults, KID: q.plan.kidAges.length, INFANT: q.plan.infants };
-  const have = { ADULT: 0, KID: 0, INFANT: 0 };
-  for (const g of parsed.data.guests) have[g.kind]++;
-  if (want.ADULT !== have.ADULT || want.KID !== have.KID || want.INFANT !== have.INFANT) {
-    const part = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-    throw new DomainError(
-      "invalid",
-      `The quotation is for ${part(want.ADULT, "adult", "adults")}, ${part(want.KID, "child", "children")} and ${part(want.INFANT, "infant", "infants")}: name each traveller.`,
-      { guests: "Name every traveller on the quotation" },
-    );
-  }
-  return parsed.data;
+  return checkGuestDetails(input, q.plan);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

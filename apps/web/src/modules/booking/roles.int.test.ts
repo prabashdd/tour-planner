@@ -4,7 +4,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { agentConfirm, approveQuotation, getQuotation, listQuotations, submitForReview } from "@/modules/quotation/server";
+import { approveQuotation, getQuotation, listQuotations, submitForReview } from "@/modules/quotation/server";
 import {
   acceptClash,
   advanceReservation,
@@ -23,6 +23,7 @@ import {
   workDashboard,
   type GuestDetails,
 } from "./server";
+import { agentConfirmWithGuests } from "@/test/guests";
 
 async function fails(promise: Promise<unknown>) {
   try {
@@ -72,7 +73,7 @@ async function agentConfirmed(): Promise<number> {
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
-  await agentConfirm(agent.user, id);
+  await agentConfirmWithGuests(agent.user, id);
   return id;
 }
 
