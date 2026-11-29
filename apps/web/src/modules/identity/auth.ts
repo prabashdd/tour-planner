@@ -11,6 +11,7 @@ import { isRole } from "./roles";
 import { company, passwordResets, users } from "./schema";
 import { createSession, isAccountEnabled, loadPermissions, purgeExpiredSessions, revokeUserSessions } from "./sessions";
 import { hashToken, newToken } from "./tokens";
+import { openChallenge, twoFactorRequired, type ChallengeMode, type SignedIn } from "./twofactor";
 import type { SessionUser } from "./types";
 
 const GENERIC_LOGIN_ERROR = "Wrong username or password.";
@@ -27,16 +28,11 @@ export async function minPasswordLength(db: DbOrTx = getDb()): Promise<number> {
 }
 
 /**
- * Sign in with a username or email and a password.
+ * The password step of signing in, with a username or email and a password.
  * Wrong password and unknown account give the same answer in the same time. The account's state (pending, deactivated)
  * is revealed only to someone who knows the right password.
  */
-export async function login(input: { identifier: string; password: string; ip: string; userAgent?: string }): Promise<{
-  token: string;
-  expiresAt: Date;
-  absoluteExpiry: Date;
-  user: SessionUser;
-}> {
+async function checkPassword(input: { identifier: string; password: string; ip: string }) {
   const db = getDb();
   const identifier = input.identifier.trim().toLowerCase();
   if (!identifier || !input.password) throw new IdentityError("INVALID_CREDENTIALS", GENERIC_LOGIN_ERROR);
@@ -64,23 +60,36 @@ export async function login(input: { identifier: string; password: string; ip: s
   if (!isRole(user.role)) throw new IdentityError("INVALID_CREDENTIALS", GENERIC_LOGIN_ERROR);
 
   await clear(db, `login:id:${identifier}`);
-  const session = await createSession(db, user.id, { ip: input.ip, userAgent: input.userAgent });
+  return user;
+}
+
+async function startSession(user: typeof users.$inferSelect, meta: { ip: string; userAgent?: string }): Promise<SignedIn> {
+  const db = getDb();
+  const session = await createSession(db, user.id, meta);
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
   if (Math.random() < 0.02) await purgeExpiredSessions(db); // housekeeping, now and then
-
+  const role = user.role as SessionUser["role"];
   return {
     ...session,
-    user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      role: user.role,
-      companyId: user.companyId,
-      permissions: await loadPermissions(db, user.role),
-    },
+    user: { id: user.id, username: user.username, email: user.email, firstName: user.firstName, lastName: user.lastName, role, companyId: user.companyId, permissions: await loadPermissions(db, role) },
   };
+}
+
+/**
+ * Sign in with a password alone. For anyone who must also use an authenticator app (twoFactorRequired) this throws
+ * TWO_FACTOR_REQUIRED instead of making a session: the sign-in page uses beginSignIn, which carries on to the second step.
+ */
+export async function login(input: { identifier: string; password: string; ip: string; userAgent?: string }): Promise<SignedIn> {
+  const user = await checkPassword(input);
+  if (twoFactorRequired(user)) throw new IdentityError("TWO_FACTOR_REQUIRED", "This account signs in with an authenticator app.");
+  return startSession(user, input);
+}
+
+/** The password step of the sign-in page: a session, or (when an authenticator is needed) a challenge to carry to the second step. */
+export async function beginSignIn(input: { identifier: string; password: string; ip: string; userAgent?: string }): Promise<({ kind: "SESSION" } & SignedIn) | { kind: "CHALLENGE"; token: string; mode: ChallengeMode }> {
+  const user = await checkPassword(input);
+  if (!twoFactorRequired(user)) return { kind: "SESSION", ...(await startSession(user, input)) };
+  return { kind: "CHALLENGE", ...(await openChallenge(getDb(), user, input)) };
 }
 
 /**

@@ -29,6 +29,7 @@ Travel agents build a day-by-day tour for a guest and watch the price change as 
 | **Booking** | Convert, enter the guests, allocate a vehicle and driver, re-check availability (rooms, vehicles, drivers), confirm, then invoice, credit notes and a Settled flag. |
 | **Documents** | A client **Itinerary**, a **Reservation Voucher** per hotel and a **Service Voucher** per supplier, as versioned PDFs with no prices. Managers can also download the Itinerary as a **Word file** to edit. |
 | **AI-written itinerary** | With an OpenAI key, a Manager can have an intro and a story for each day drafted, edit it, and issue it into the Itinerary. |
+| **Two-step sign-in** | Every user sets up an authenticator app at their first sign-in and enters its 6-digit code after the password. Head Office can reset it for a lost phone. |
 | **Notifications** | The role that has to act next is told in the app (the bell) and by email, and only the latest notification about a quotation can be acted on. |
 | **Dashboards** | One for Agents, one with charts for Managers, and a work list for Reservation, Transport and Accounts. |
 | **Master data and rates** | Hotels, rooms, vehicles, drivers, attractions, city tours and info articles, with hotel rates that can sync from a Google Sheet. Everything rate-like is data, not code. |
@@ -125,6 +126,7 @@ Run these in `apps/web`.
 | `npm run seed:dev` · `npm run seed:demo` | Local demo accounts · demo master data |
 | `npm run etl:legacy` | Copy master data from the old database (read-only on the source) |
 | `npm run admin:create` | Create the first Head Office user of an environment |
+| `npm run admin:reset-2fa -- <username>` | Start a user's authenticator set-up again (the only Head Office user lost their phone) |
 
 ---
 
@@ -155,7 +157,7 @@ flowchart TD
 - **Money is integer US cents** (ADR 0003); no `Number` arithmetic on prices.
 - **Every server action declares who may call it**, and a test fails if one does not. Pages declare their permission too.
 - **Design tokens, not hex.** Colours come from the token utilities so dark mode works; the brand red is `#C41E3A`, the font Plus Jakarta Sans.
-- **Decisions are written down.** There is one short ADR per decision, with its trade-off, in [`docs/adr`](docs/adr) (43 so far).
+- **Decisions are written down.** There is one short ADR per decision, with its trade-off, in [`docs/adr`](docs/adr) (44 so far).
 
 **Stack:** Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL with Drizzle ORM and SQL migrations in git · zod · `@react-pdf/renderer` for PDFs · `docx` for Word · Vitest.
 

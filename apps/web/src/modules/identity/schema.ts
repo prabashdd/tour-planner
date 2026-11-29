@@ -46,6 +46,11 @@ export const users = identitySchema.table(
     active: boolean("active").notNull().default(true),
     companyId: uuid("company_id").references(() => company.id, { onDelete: "restrict" }),
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The authenticator-app secret, encrypted (ADR 0044). Null until the person has set it up; Head Office can clear it to start again. */
+    totpSecret: text("totp_secret"),
+    totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+    /** The last 30-second step a code was accepted for: a code is good once. */
+    totpLastStep: integer("totp_last_step"),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -75,6 +80,30 @@ export const sessions = identitySchema.table(
     ip: text("ip"),
   },
   (table) => [index("sessions_user_idx").on(table.userId), index("sessions_expires_idx").on(table.expiresAt)],
+);
+
+/**
+ * The step between a correct password and a session (ADR 0044). The cookie holds a random token; only its hash is stored. `mode` is VERIFY
+ * (the person has an authenticator: ask for the code) or ENROL (they have none yet: show the QR code, keep the new secret here, encrypted,
+ * until they prove it works). No session exists until the challenge is passed. Single use, short life, a few tries.
+ */
+export const signInChallenges = identitySchema.table(
+  "sign_in_challenges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    mode: text("mode").notNull(),
+    pendingSecret: text("pending_secret"),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    userAgent: text("user_agent"),
+    ip: text("ip"),
+  },
+  (table) => [index("sign_in_challenges_user_idx").on(table.userId), check("sign_in_challenges_mode", sql`${table.mode} in ('VERIFY', 'ENROL')`)],
 );
 
 export const passwordResets = identitySchema.table(

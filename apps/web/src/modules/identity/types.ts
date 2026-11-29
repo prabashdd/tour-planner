@@ -30,6 +30,8 @@ export type UserView = {
   companyVerified: boolean | null;
   createdAt: Date;
   lastLoginAt: Date | null;
+  /** Has set up the authenticator app (ADR 0044). */
+  twoFactor: boolean;
 };
 
 export type CompanyView = {

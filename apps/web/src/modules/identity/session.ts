@@ -2,11 +2,12 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getEnv } from "@/modules/shared/server";
-import { changePassword, login, registerAgent, requestPasswordReset, resetPassword } from "./auth";
-import { SESSION_COOKIE } from "./config";
+import { beginSignIn, changePassword, registerAgent, requestPasswordReset, resetPassword } from "./auth";
+import { CHALLENGE_COOKIE, CHALLENGE_MINUTES, SESSION_COOKIE } from "./config";
 import { forbidden } from "./errors";
 import type { Permission } from "./permissions";
 import { revokeSession, validateSession } from "./sessions";
+import { cancelChallenge, completeChallenge, describeChallenge } from "./twofactor";
 import { hasPermission, type SessionUser } from "./types";
 
 /**
@@ -52,9 +53,7 @@ export async function requirePagePermission(permission: Permission): Promise<Ses
   return user;
 }
 
-export async function signIn(identifier: string, password: string): Promise<SessionUser> {
-  const h = await headers();
-  const result = await login({ identifier, password, ip: await clientIp(), userAgent: h.get("user-agent") ?? undefined });
+async function setSessionCookie(result: { token: string; absoluteExpiry: Date }): Promise<void> {
   (await cookies()).set({
     name: SESSION_COOKIE,
     value: result.token,
@@ -64,7 +63,58 @@ export async function signIn(identifier: string, password: string): Promise<Sess
     path: "/",
     expires: result.absoluteExpiry,
   });
-  return result.user;
+}
+
+async function setChallengeCookie(token: string | null): Promise<void> {
+  const jar = await cookies();
+  if (token === null) {
+    jar.delete(CHALLENGE_COOKIE);
+    return;
+  }
+  jar.set({
+    name: CHALLENGE_COOKIE,
+    value: token,
+    httpOnly: true,
+    secure: getEnv().APP_ENV !== "local",
+    sameSite: "lax",
+    path: "/login",
+    maxAge: CHALLENGE_MINUTES * 60,
+  });
+}
+
+/**
+ * The password step. Returns "SESSION" when the person is signed in, or "CHALLENGE" when they must now give an authenticator code
+ * (or set the app up first): the sign-in page then goes to /login/verify (ADR 0044).
+ */
+export async function signIn(identifier: string, password: string): Promise<{ next: "SESSION" | "CHALLENGE" }> {
+  const h = await headers();
+  const result = await beginSignIn({ identifier, password, ip: await clientIp(), userAgent: h.get("user-agent") ?? undefined });
+  if (result.kind === "SESSION") {
+    await setSessionCookie(result);
+    return { next: "SESSION" };
+  }
+  await setChallengeCookie(result.token);
+  return { next: "CHALLENGE" };
+}
+
+/** The second step: the typed authenticator code. On success the person is signed in. */
+export async function completeSignIn(code: string): Promise<void> {
+  const h = await headers();
+  const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
+  const result = await completeChallenge(token, code, { ip: await clientIp(), userAgent: h.get("user-agent") ?? undefined });
+  await setSessionCookie(result);
+  await setChallengeCookie(null);
+}
+
+/** What the second-step page shows, or null when there is no sign-in waiting (the page sends the person back to the password). */
+export async function currentChallenge() {
+  return describeChallenge((await cookies()).get(CHALLENGE_COOKIE)?.value);
+}
+
+/** Go back from the second step: forget the half-finished sign-in. */
+export async function abandonSignIn(): Promise<void> {
+  await cancelChallenge((await cookies()).get(CHALLENGE_COOKIE)?.value);
+  await setChallengeCookie(null);
 }
 
 export async function signOut(): Promise<void> {

@@ -17,7 +17,8 @@
     "seed:dev": "tsx --tsconfig tsconfig.scripts.json scripts/seed-dev.ts",
     "etl:legacy": "tsx --tsconfig tsconfig.scripts.json scripts/etl-legacy.ts",
     "seed:demo": "tsx --tsconfig tsconfig.scripts.json scripts/seed-demo.ts",
-    "admin:create": "tsx --tsconfig tsconfig.scripts.json scripts/create-admin.ts"
+    "admin:create": "tsx --tsconfig tsconfig.scripts.json scripts/create-admin.ts",
+    "admin:reset-2fa": "tsx --tsconfig tsconfig.scripts.json scripts/reset-2fa.ts"
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "^5.3.0",

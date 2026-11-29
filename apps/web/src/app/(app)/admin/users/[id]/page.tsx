@@ -13,6 +13,7 @@ import { isDomainError } from "@/modules/shared";
 import {
   assignCompanyAction,
   changeRoleAction,
+  resetTwoFactorAction,
   sendResetLinkAction,
   setActiveAction,
   verifyUserAction,
@@ -62,6 +63,8 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
               </dd>
               <dt className="text-muted">Created</dt>
               <dd>{user.createdAt.toISOString().slice(0, 10)}</dd>
+              <dt className="text-muted">Authenticator app</dt>
+              <dd>{user.twoFactor ? "Set up" : "Not set up yet (asked at their next sign-in)"}</dd>
               <dt className="text-muted">Last sign-in</dt>
               <dd>{user.lastLoginAt ? user.lastLoginAt.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "Never"}</dd>
             </dl>
@@ -101,6 +104,16 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
               <div>
                 <SubmitButton variant="secondary" pendingLabel="Sending…">
                   Send password reset link
+                </SubmitButton>
+              </div>
+            </ActionForm>
+
+            <ActionForm action={resetTwoFactorAction}>
+              <input type="hidden" name="id" value={user.id} />
+              <p className="text-sm text-ink-2">For a lost or replaced phone: signs them out and shows the set-up QR code again at their next sign-in. Be sure it is really them first.</p>
+              <div>
+                <SubmitButton variant="secondary" pendingLabel="Resetting…">
+                  Reset two-step sign-in
                 </SubmitButton>
               </div>
             </ActionForm>

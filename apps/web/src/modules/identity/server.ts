@@ -13,7 +13,11 @@ export {
   requireUser,
   signIn,
   signOut,
+  completeSignIn,
+  currentChallenge,
+  abandonSignIn,
 } from "./session";
+export { clearTwoFactor, resetTwoFactorByUsername } from "./twofactor";
 export {
   activeUserIdsWithRole,
   assignCompany,
@@ -25,6 +29,7 @@ export {
   getUser,
   listUsers,
   namesForQuotations,
+  resetTwoFactor,
   sendPasswordResetLink,
   setUserActive,
   updateOwnProfile,

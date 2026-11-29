@@ -9,6 +9,7 @@ import { PERMISSIONS, type Permission } from "./permissions";
 import { isRole, type Role } from "./roles";
 import { company, users } from "./schema";
 import { revokeUserSessions } from "./sessions";
+import { clearTwoFactor } from "./twofactor";
 import { hasPermission, type Page, type SessionUser, type UserView } from "./types";
 
 function assertPermission(actor: SessionUser, permission: Permission): void {
@@ -30,12 +31,13 @@ const viewColumns = {
   companyVerified: company.verified,
   createdAt: users.createdAt,
   lastLoginAt: users.lastLoginAt,
+  totpEnabledAt: users.totpEnabledAt,
 };
 
 type ViewRow = {
   id: string; username: string; email: string; firstName: string; lastName: string; phone: string | null; role: string;
   verified: boolean; active: boolean;
-  companyId: string | null; companyName: string | null; companyVerified: boolean | null; createdAt: Date; lastLoginAt: Date | null;
+  companyId: string | null; companyName: string | null; companyVerified: boolean | null; createdAt: Date; lastLoginAt: Date | null; totpEnabledAt: Date | null;
 };
 
 function toView(row: ViewRow): UserView {
@@ -54,6 +56,7 @@ function toView(row: ViewRow): UserView {
     companyVerified: row.companyVerified,
     createdAt: row.createdAt,
     lastLoginAt: row.lastLoginAt,
+    twoFactor: row.totpEnabledAt !== null,
   };
 }
 
@@ -288,6 +291,20 @@ async function saveProfile(id: string, actorId: string, rawInput: unknown): Prom
       .set({ firstName: input.firstName, lastName: input.lastName, email: input.email, phone: input.phone ?? null, updatedAt: new Date() })
       .where(eq(users.id, id));
     await audit(tx, { actor: actorId, action: "user.profile_updated", subjectType: "user", subjectId: id, detail: { emailChanged: target.email !== input.email } });
+  });
+}
+
+/**
+ * Head Office starts someone's authenticator set-up again, for a lost or replaced phone (ADR 0044): the old secret is forgotten and the
+ * person is signed out everywhere; at the next sign-in, after the password, they are shown the QR code again. There is no way round it
+ * for the person themselves, so Head Office should be sure it is them (a call or a message on another channel).
+ */
+export async function resetTwoFactor(actor: SessionUser, id: string): Promise<void> {
+  assertPermission(actor, PERMISSIONS.USERS_MANAGE);
+  await getDb().transaction(async (tx) => {
+    const target = await loadUser(tx, id);
+    await clearTwoFactor(tx, target.id);
+    await audit(tx, { actor: actor.id, action: "user.two_factor_reset", subjectType: "user", subjectId: id });
   });
 }
 

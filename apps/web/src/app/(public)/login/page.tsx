@@ -19,7 +19,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   if ((await getCurrentUser()) && !parseSplash(preview)) redirect(next ?? "/");
   // ADR 0039: the welcome screen, every visit or once per session (Settings); ?splash=ARCH previews a design.
   const [setting, frequency, jar] = await Promise.all([getSetting("system.splash_design"), getSetting("system.splash_frequency"), cookies()]);
-  const quiet = params.signedout === "1" || params.reset === "1" || params.registered === "1";
+  const quiet = params.signedout === "1" || params.reset === "1" || params.registered === "1" || params.timeout === "1";
   const splash = chooseSplash(setting, preview, jar.has(SPLASH_COOKIE), frequency, quiet);
 
   return (
@@ -32,6 +32,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         ) : null}
         {params.reset === "1" ? <Alert tone="success">Your password was changed. Sign in with the new one.</Alert> : null}
         {params.signedout === "1" ? <Alert tone="info">You have been signed out.</Alert> : null}
+        {params.timeout === "1" ? <Alert tone="info">That sign-in timed out or could not be finished. Please sign in again.</Alert> : null}
       </div>
       <LoginForm next={next} />
     </>

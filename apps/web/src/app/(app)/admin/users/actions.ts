@@ -7,6 +7,7 @@ import {
   changeUserRole,
   createUser,
   requirePermission,
+  resetTwoFactor,
   sendPasswordResetLink,
   setUserActive,
   updateUserProfile,
@@ -95,6 +96,16 @@ export async function updateProfileAction(_previous: FormState, formData: FormDa
     return toFormState(error, formData);
   }
   return { ok: true, message: "The details were saved." };
+}
+
+export async function resetTwoFactorAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.USERS_MANAGE);
+  try {
+    await resetTwoFactor(actor, text(formData, "id"));
+  } catch (error) {
+    return toFormState(error);
+  }
+  return { ok: true, message: "Two-step sign-in was reset. They are signed out and will set up the authenticator app again at their next sign-in." };
 }
 
 export async function sendResetLinkAction(_previous: FormState, formData: FormData): Promise<FormState> {

@@ -10,7 +10,11 @@ export type IdentityErrorCode =
   | "CONFLICT"
   | "FORBIDDEN"
   | "INVALID_TOKEN"
-  | "REGISTRATION_CLOSED";
+  | "REGISTRATION_CLOSED"
+  | "TWO_FACTOR_REQUIRED"
+  | "TWO_FACTOR_UNAVAILABLE"
+  | "CHALLENGE_EXPIRED"
+  | "INVALID_CODE";
 
 export class IdentityError extends DomainError {
   declare readonly code: IdentityErrorCode;
