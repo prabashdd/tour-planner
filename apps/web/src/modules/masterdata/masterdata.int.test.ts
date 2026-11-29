@@ -403,15 +403,14 @@ describe("expressways", () => {
     ]);
   });
 
-  it("hold the toll for each journey and vehicle category, read from highwaybus.lk and not yet verified", async () => {
+  it("hold the toll for each journey and vehicle category, read from highwaybus.lk", async () => {
     const summary = await expresswayTollSummary();
-    expect(summary).toMatchObject({ trips: 770, verified: 0, source: "highwaybus.lk Toll Fee Finder", retrievedOn: "2026-11-29" });
+    expect(summary).toMatchObject({ trips: 770, source: "highwaybus.lk Toll Fee Finder", retrievedOn: "2026-11-29" });
     expect(summary.interchanges).toHaveLength(29);
     const toll = (await expresswayTollFor("Kottawa", "Pinnaduwa"))!;
     expect(toll.fees).toEqual([{ category: 1, feeLkr: 500 }, { category: 2, feeLkr: 900 }, { category: 3, feeLkr: 1500 }]);
     expect(Number(toll.distanceKm)).toBe(96);
     expect(toll.travelSeconds).toBe(57 * 60);
-    expect(toll.verified).toBe(false);
     expect(await expresswayTollFor("Kottawa", "Kottawa")).toBeNull();
   });
 

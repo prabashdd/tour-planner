@@ -120,7 +120,6 @@ export {
   saveExpressway,
   saveExpresswayCategory,
   saveExpresswayTrip,
-  setExpresswayTripsVerified,
 } from "./manage-expressways";
 export type { ExpresswayCategoryInput, ExpresswayInput, ExpresswayTripFilter, ExpresswayTripInput, ExpresswayTripRow } from "./manage-expressways";
 export type { AttractionInput, AttractionListItem, DestinationInput, DestinationListItem, DistanceView, RoadDistanceInput } from "./manage-places";

@@ -7,7 +7,6 @@ import { Alert, Card, EmptyState, PageHeader, TableWrap, TD, TH } from "@/compon
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/status-badge";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { TextField } from "@/components/ui/field";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import {
@@ -20,7 +19,7 @@ import {
   listInterchanges,
 } from "@/modules/masterdata/server";
 import { numParam, one, SubNav } from "../ui";
-import { deleteExpresswayTripAction, markTripsCheckedAction, saveExpresswayAction, saveExpresswayCategoryAction, saveExpresswayTripAction } from "./actions";
+import { deleteExpresswayTripAction, saveExpresswayAction, saveExpresswayCategoryAction, saveExpresswayTripAction } from "./actions";
 
 export const metadata: Metadata = { title: "Expressways" };
 const BASE = "/admin/master-data/expressways";
@@ -33,7 +32,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
   const sp = await searchParams;
   const entrance = one(sp.entrance);
   const exit = one(sp.exit);
-  const verified = one(sp.checked) === "yes" || one(sp.checked) === "no" ? (one(sp.checked) as "yes" | "no") : undefined;
   const page = numParam(sp.page) ?? 1;
   const roadParam = one(sp.road);
   const categoryId = numParam(sp.category);
@@ -44,7 +42,7 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
     listExpresswayCategories(),
     expresswayTollSummary(),
     listInterchanges(),
-    listExpresswayTrips({ entrance, exit, verified, page }),
+    listExpresswayTrips({ entrance, exit, page }),
     roadParam && roadParam !== "new" ? getExpressway(Number(roadParam)) : Promise.resolve(null),
     tripParam && tripParam !== "new" ? getExpresswayTrip(Number(tripParam)) : Promise.resolve(null),
   ]);
@@ -52,7 +50,7 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
   const today = new Date().toISOString().slice(0, 10);
   const select = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm normal-case tracking-normal";
   const label = "flex flex-col gap-1 text-xs font-bold uppercase tracking-wider text-muted";
-  const filterParams = { entrance, exit, checked: verified };
+  const filterParams = { entrance, exit };
   const keep = new URLSearchParams(Object.entries(filterParams).filter((e): e is [string, string] => !!e[1])).toString();
   const back = keep ? `${BASE}?${keep}#tolls` : `${BASE}#tolls`;
   const cats = categories.map((c) => `Category ${String(c.category).padStart(2, "0")}`);
@@ -193,8 +191,8 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
               cancelHref={back}
               values={
                 trip
-                  ? { entrance: trip.entrance, exit: trip.exit, distanceKm: trip.distanceKm, travelMinutes: trip.travelMinutes, fee1: trip.fees[0], fee2: trip.fees[1], fee3: trip.fees[2], source: trip.source, retrievedOn: trip.retrievedOn, verified: trip.verified }
-                  : { entrance: entrance ?? "", exit: exit ?? "", source: "Road Development Authority gazette", retrievedOn: today, verified: false }
+                  ? { entrance: trip.entrance, exit: trip.exit, distanceKm: trip.distanceKm, travelMinutes: trip.travelMinutes, fee1: trip.fees[0], fee2: trip.fees[1], fee3: trip.fees[2], source: trip.source, retrievedOn: trip.retrievedOn }
+                  : { entrance: entrance ?? "", exit: exit ?? "", source: "Road Development Authority gazette", retrievedOn: today }
               }
               fields={[
                 { kind: "text", name: "entrance", label: "Entrance", required: true, hint: "The interchange name, as in the list below" },
@@ -206,7 +204,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
                 { kind: "text", name: "travelMinutes", label: "Driving time (minutes)", inputMode: "numeric" },
                 { kind: "text", name: "source", label: "Where the figures come from", required: true, wide: true },
                 { kind: "date", name: "retrievedOn", label: "Date of the figures", required: true },
-                { kind: "checkbox", name: "verified", label: "Checked against the Road Development Authority's gazette" },
               ]}
             />
             {trip ? (
@@ -227,11 +224,7 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
       <Card title="Tolls" description="The toll for each journey, for each vehicle category.">
         <p className="mb-4 text-sm text-ink-2">
           {summary.trips.toLocaleString("en-US")} journeys between {summary.interchanges.length} interchanges.{" "}
-          {summary.trips === 0
-            ? "None held yet."
-            : summary.verified === summary.trips
-              ? "All checked against the gazette."
-              : `${summary.verified.toLocaleString("en-US")} checked against the Road Development Authority's gazette; the first load was read from ${summary.source ?? "another site"} on ${summary.retrievedOn}, so check a toll before quoting from it.`}
+          {summary.trips === 0 ? "None held yet." : `The first load was read from ${summary.source ?? "another site"} on ${summary.retrievedOn}; each journey says where its figures came from.`}
         </p>
         <form method="get" action={BASE} className="mb-5 flex flex-wrap items-end gap-3">
           <label className={label}>
@@ -256,14 +249,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
               ))}
             </select>
           </label>
-          <label className={label}>
-            Checked
-            <select name="checked" defaultValue={verified ?? ""} className={select}>
-              <option value="">Either</option>
-              <option value="yes">Checked</option>
-              <option value="no">Not checked yet</option>
-            </select>
-          </label>
           <Button type="submit" variant="secondary">
             Filter
           </Button>
@@ -276,22 +261,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
             </LinkButton>
           ) : null}
         </form>
-
-        {canWrite && (entrance || exit) && trips.total > 0 ? (
-          <div className="mb-5 rounded-lg border border-line bg-page p-4">
-            <ActionForm action={markTripsCheckedAction} className="flex flex-wrap items-end gap-3">
-              <input type="hidden" name="entrance" value={entrance ?? ""} />
-              <input type="hidden" name="exit" value={exit ?? ""} />
-              <input type="hidden" name="mode" value="check" />
-              <div className="min-w-72 flex-1">
-                <TextField label={`Mark the journeys for ${[entrance && `entrance ${entrance}`, exit && `exit ${exit}`].filter(Boolean).join(" and ")} as checked`} name="source" defaultValue="Road Development Authority gazette" hint="Say which gazette or notice you checked them against" required />
-              </div>
-              <SubmitButton variant="secondary" pendingLabel="Marking…">
-                Mark as checked
-              </SubmitButton>
-            </ActionForm>
-          </div>
-        ) : null}
 
         {trips.items.length === 0 ? (
           <EmptyState title="No journeys">No journey matches. Clear the filter, or use New journey to add one.</EmptyState>
@@ -308,7 +277,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
                 ))}
                 <th className={TH}>Distance</th>
                 <th className={TH}>Time</th>
-                <th className={TH}>Status</th>
                 {canWrite ? <th className={TH} /> : null}
               </tr>
             </thead>
@@ -324,7 +292,6 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
                   ))}
                   <td className={TD}>{x.distanceKm === null ? "-" : `${x.distanceKm} km`}</td>
                   <td className={TD}>{minutes(x.travelMinutes)}</td>
-                  <td className={TD}>{x.verified ? <StatusBadge status="confirmed" label="Checked" /> : <StatusBadge status="review" label="Not checked" />}</td>
                   {canWrite ? (
                     <td className={TD}>
                       <Link href={`${BASE}?${new URLSearchParams({ ...(keep ? Object.fromEntries(new URLSearchParams(keep)) : {}), trip: String(x.id) }).toString()}#tolls`} className="font-semibold text-link hover:text-link-hover">
@@ -337,7 +304,7 @@ export default async function ExpresswaysPage({ searchParams }: PageProps<"/admi
             </tbody>
           </TableWrap>
         )}
-        <Pagination basePath={BASE} params={{ entrance, exit, checked: verified }} page={trips.page} pageSize={trips.pageSize} total={trips.total} />
+        <Pagination basePath={BASE} params={{ entrance, exit }} page={trips.page} pageSize={trips.pageSize} total={trips.total} />
         {interchanges.length ? <p className="mt-3 text-xs text-muted">Interchanges: {interchanges.join(", ")}.</p> : null}
       </Card>
     </>

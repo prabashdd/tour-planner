@@ -1,0 +1,1 @@
+ALTER TABLE "masterdata"."expressway_trip" DROP COLUMN "verified";

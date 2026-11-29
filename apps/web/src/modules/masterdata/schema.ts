@@ -116,8 +116,8 @@ export const expresswayVehicleCategory = masterdataSchema.table("expressway_vehi
 /**
  * A journey on the expressways from one interchange to another (Kottawa to Pinnaduwa): its distance and driving time. One row for each ordered
  * pair, because a journey and its return are listed separately. The tolls for the journey are in `expressway_trip_fee`, one for each
- * vehicle category. The first load (migration 0037) was read from highwaybus.lk's Toll Fee Finder, not from the Road Development Authority,
- * so `verified` is false until Head Office has checked a row against the gazette.
+ * vehicle category. The first load (migration 0037) was read from highwaybus.lk's Toll Fee Finder, not from the Road Development Authority;
+ * `source` says where a row's figures came from.
  */
 export const expresswayTrip = masterdataSchema.table(
   "expressway_trip",
@@ -130,7 +130,6 @@ export const expresswayTrip = masterdataSchema.table(
     /** Where the figures came from, and when they were read. */
     source: text("source").notNull(),
     retrievedOn: date("retrieved_on").notNull(),
-    verified: boolean("verified").notNull().default(false),
   },
   (t) => [uniqueIndex("expressway_trip_pair_idx").on(t.entrance, t.exit)],
 );

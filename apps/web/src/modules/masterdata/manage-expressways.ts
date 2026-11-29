@@ -1,11 +1,10 @@
 /**
  * Head Office edits the expressways: the roads (E01...), the vehicle categories they charge by, and the toll for each journey from one
  * interchange to another. Reference data for now: nothing is priced from it yet. The first load of the tolls (migration 0037) was read from
- * a third-party site, so each journey carries its source and whether Head Office has checked it against the Road Development Authority.
+ * a third-party site, so each journey carries its source and the date of its figures.
  */
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { DomainError } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { check, duplicate, logChange, notFound } from "./manage-common";
 import * as t from "./schema";
@@ -119,7 +118,6 @@ const tripSchema = z
     fee3: money,
     source: text(120),
     retrievedOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "A date, like 2026-11-29"),
-    verified: z.boolean(),
   })
   .superRefine((v, ctx) => {
     if (v.entrance.toLowerCase() === v.exit.toLowerCase()) ctx.addIssue({ code: "custom", path: ["exit"], message: "The exit must be a different interchange." });
@@ -136,7 +134,6 @@ export type ExpresswayTripRow = {
   travelMinutes: number | null;
   source: string;
   retrievedOn: string;
-  verified: boolean;
   /** The toll in rupees for category 1, 2 and 3 (null where one is missing). */
   fees: [number | null, number | null, number | null];
 };
@@ -160,22 +157,20 @@ async function withFees(db: DbOrTx, trips: (typeof t.expresswayTrip.$inferSelect
       travelMinutes: x.travelSeconds === null ? null : Math.round(x.travelSeconds / 60),
       source: x.source,
       retrievedOn: x.retrievedOn,
-      verified: x.verified,
       fees: [of(1), of(2), of(3)],
     };
   });
 }
 
-export type ExpresswayTripFilter = { entrance?: string; exit?: string; verified?: "yes" | "no"; page?: number; pageSize?: number };
+export type ExpresswayTripFilter = { entrance?: string; exit?: string; page?: number; pageSize?: number };
 
-/** A page of journeys, by entrance and exit, and by whether Head Office has checked them. */
+/** A page of journeys, by entrance and exit. */
 export async function listExpresswayTrips(filter: ExpresswayTripFilter = {}, db: DbOrTx = getDb()): Promise<{ items: ExpresswayTripRow[]; total: number; page: number; pageSize: number }> {
   const page = Math.max(1, filter.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, filter.pageSize ?? 25));
   const where = and(
     filter.entrance ? eq(t.expresswayTrip.entrance, filter.entrance) : undefined,
     filter.exit ? eq(t.expresswayTrip.exit, filter.exit) : undefined,
-    filter.verified ? eq(t.expresswayTrip.verified, filter.verified === "yes") : undefined,
   );
   const [counted] = await db.select({ n: sql<number>`count(*)::int` }).from(t.expresswayTrip).where(where);
   const rows = await db.select().from(t.expresswayTrip).where(where).orderBy(asc(t.expresswayTrip.entrance), asc(t.expresswayTrip.exit)).limit(pageSize).offset((page - 1) * pageSize);
@@ -195,7 +190,7 @@ export async function listInterchanges(db: DbOrTx = getDb()): Promise<string[]> 
 
 /**
  * Create (id null) or update a journey and its three tolls. A journey from one interchange to another is held once; the way back is its own
- * journey. Ticking "checked" says Head Office has compared the figures with the Road Development Authority's gazette.
+ * journey. `source` and `retrievedOn` say where and when its figures were taken.
  */
 export async function saveExpresswayTrip(actor: string, id: number | null, input: ExpresswayTripInput): Promise<{ id: number }> {
   const v = check(tripSchema, input);
@@ -206,7 +201,6 @@ export async function saveExpresswayTrip(actor: string, id: number | null, input
     travelSeconds: v.travelMinutes === null ? null : Number(v.travelMinutes) * 60,
     source: v.source,
     retrievedOn: v.retrievedOn,
-    verified: v.verified,
   };
   try {
     return await getDb().transaction(async (tx) => {
@@ -218,7 +212,7 @@ export async function saveExpresswayTrip(actor: string, id: number | null, input
       } else {
         const old = await getExpresswayTrip(id, tx);
         if (!old) throw notFound("journey");
-        from = { entrance: old.entrance, exit: old.exit, fees: old.fees, verified: old.verified, source: old.source };
+        from = { entrance: old.entrance, exit: old.exit, fees: old.fees, source: old.source };
         await tx.update(t.expresswayTrip).set(columns).where(eq(t.expresswayTrip.id, id));
         tripId = id;
       }
@@ -228,7 +222,7 @@ export async function saveExpresswayTrip(actor: string, id: number | null, input
           .values({ tripId, category, feeLkr: fee })
           .onConflictDoUpdate({ target: [t.expresswayTripFee.tripId, t.expresswayTripFee.category], set: { feeLkr: fee } });
       }
-      await logChange(tx, actor, "expressway_trip", id === null ? "created" : "updated", tripId, { from, to: { entrance: v.entrance, exit: v.exit, fees: [v.fee1, v.fee2, v.fee3], verified: v.verified, source: v.source } });
+      await logChange(tx, actor, "expressway_trip", id === null ? "created" : "updated", tripId, { from, to: { entrance: v.entrance, exit: v.exit, fees: [v.fee1, v.fee2, v.fee3], source: v.source } });
       return { id: tripId };
     });
   } catch (error) {
@@ -242,20 +236,5 @@ export async function deleteExpresswayTrip(actor: string, id: number): Promise<v
     if (!old) throw notFound("journey");
     await tx.delete(t.expresswayTrip).where(eq(t.expresswayTrip.id, id));
     await logChange(tx, actor, "expressway_trip", "deleted", id, { entrance: old.entrance, exit: old.exit, fees: old.fees });
-  });
-}
-
-/** Mark every journey that matches the filter as checked against the gazette (or not), in one audited step. Returns how many changed. */
-export async function setExpresswayTripsVerified(actor: string, filter: Pick<ExpresswayTripFilter, "entrance" | "exit">, verified: boolean, source: string): Promise<number> {
-  const src = check(text(120), source);
-  if (!filter.entrance && !filter.exit) throw new DomainError("invalid", "Choose an entrance or an exit first, so a few journeys are marked at a time.");
-  return getDb().transaction(async (tx) => {
-    const rows = await tx
-      .update(t.expresswayTrip)
-      .set({ verified, source: src })
-      .where(and(filter.entrance ? eq(t.expresswayTrip.entrance, filter.entrance) : undefined, filter.exit ? eq(t.expresswayTrip.exit, filter.exit) : undefined, ne(t.expresswayTrip.verified, verified)))
-      .returning({ id: t.expresswayTrip.id });
-    await logChange(tx, actor, "expressway_trip", "updated", `bulk:${filter.entrance ?? "*"}>${filter.exit ?? "*"}`, { verified, source: src, journeys: rows.length });
-    return rows.length;
   });
 }

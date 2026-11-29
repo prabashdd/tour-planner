@@ -385,7 +385,7 @@ export async function listReference(db: DbOrTx = getDb()) {
 /** What is held of the expressway tolls: how many journeys, the interchanges, and where and when the figures were read. */
 export async function expresswayTollSummary(db: DbOrTx = getDb()) {
   const [counts] = await db
-    .select({ trips: sql<number>`count(*)::int`, verified: sql<number>`count(*) filter (where ${t.expresswayTrip.verified})::int`, source: sql<string | null>`min(${t.expresswayTrip.source})`, retrievedOn: sql<string | null>`min(${t.expresswayTrip.retrievedOn})::text` })
+    .select({ trips: sql<number>`count(*)::int`, source: sql<string | null>`min(${t.expresswayTrip.source})`, retrievedOn: sql<string | null>`min(${t.expresswayTrip.retrievedOn})::text` })
     .from(t.expresswayTrip);
   const entrances = await db.select({ name: t.expresswayTrip.entrance }).from(t.expresswayTrip).groupBy(t.expresswayTrip.entrance).orderBy(asc(t.expresswayTrip.entrance));
   return { ...counts!, interchanges: entrances.map((e) => e.name) };

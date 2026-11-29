@@ -4,7 +4,6 @@ import { isDomainError } from "@/modules/shared";
 import { auditLog, getDb } from "@/modules/shared/server";
 import {
   deleteExpresswayTrip,
-  expresswayTollSummary,
   getExpresswayTrip,
   listExpresswayCategories,
   listExpresswayTrips,
@@ -13,7 +12,6 @@ import {
   saveExpressway,
   saveExpresswayCategory,
   saveExpresswayTrip,
-  setExpresswayTripsVerified,
 } from "./server";
 import * as t from "./schema";
 
@@ -48,7 +46,6 @@ const trip = (over: Record<string, string | boolean> = {}) => ({
   fee3: "500",
   source: "Test notice",
   retrievedOn: "2026-12-01",
-  verified: false,
   ...over,
 });
 
@@ -85,9 +82,9 @@ describe("managing the expressways", () => {
 describe("managing the tolls", () => {
   it("adds a journey with its three tolls, edits them, and removes it with its fees", async () => {
     const { id } = await saveExpresswayTrip(ACTOR, null, trip());
-    expect(await getExpresswayTrip(id)).toMatchObject({ entrance: "Zz Test A", exit: "Zz Test B", distanceKm: 12.5, travelMinutes: 9, fees: [200, 350, 500], verified: false, source: "Test notice" });
-    await saveExpresswayTrip(ACTOR, id, trip({ fee1: "250", fee2: "400.50", fee3: "600", verified: true, source: "RDA gazette", travelMinutes: "" }));
-    expect(await getExpresswayTrip(id)).toMatchObject({ fees: [250, 400.5, 600], verified: true, source: "RDA gazette", travelMinutes: null });
+    expect(await getExpresswayTrip(id)).toMatchObject({ entrance: "Zz Test A", exit: "Zz Test B", distanceKm: 12.5, travelMinutes: 9, fees: [200, 350, 500], source: "Test notice" });
+    await saveExpresswayTrip(ACTOR, id, trip({ fee1: "250", fee2: "400.50", fee3: "600", source: "RDA gazette", travelMinutes: "" }));
+    expect(await getExpresswayTrip(id)).toMatchObject({ fees: [250, 400.5, 600], source: "RDA gazette", travelMinutes: null });
     expect(await listInterchanges()).toEqual(expect.arrayContaining(["Zz Test A", "Zz Test B", "Kottawa"]));
     await deleteExpresswayTrip(ACTOR, id);
     expect(await getExpresswayTrip(id)).toBeNull();
@@ -108,7 +105,7 @@ describe("managing the tolls", () => {
     expect(await getDb().select().from(t.expresswayTrip).where(like(t.expresswayTrip.entrance, "Zz Test C%"))).toEqual([]);
   });
 
-  it("lists journeys by entrance, exit and whether they are checked, a page at a time", async () => {
+  it("lists journeys by entrance and exit, a page at a time", async () => {
     const all = await listExpresswayTrips({});
     expect(all.total).toBeGreaterThanOrEqual(770);
     expect(all.items).toHaveLength(25);
@@ -118,20 +115,6 @@ describe("managing the tolls", () => {
     const one = await listExpresswayTrips({ entrance: "Kottawa", exit: "Pinnaduwa" });
     expect(one.items.map((x) => [x.exit, x.fees])).toEqual([["Pinnaduwa", [500, 900, 1500]]]);
     expect((await listExpresswayTrips({ entrance: "Kottawa", page: 2, pageSize: 10 })).items).toHaveLength(10);
-    expect((await listExpresswayTrips({ entrance: "Kottawa", verified: "yes" })).total).toBe(0);
     expect((await listExpresswayTrips({ entrance: "Nowhere" })).items).toEqual([]);
-  });
-
-  it("marks a whole entrance as checked in one step, only when a filter limits it, and counts what it changed", async () => {
-    await saveExpresswayTrip(ACTOR, null, trip());
-    await saveExpresswayTrip(ACTOR, null, trip({ exit: "Zz Test C" }));
-    const before = (await expresswayTollSummary()).verified;
-    expect((await fails(setExpresswayTripsVerified(ACTOR, {}, true, "RDA gazette"))).message).toContain("Choose an entrance or an exit");
-    expect(await setExpresswayTripsVerified(ACTOR, { entrance: "Zz Test A" }, true, "RDA gazette of 1 Jan 2027")).toBe(2);
-    expect(await setExpresswayTripsVerified(ACTOR, { entrance: "Zz Test A" }, true, "RDA gazette of 1 Jan 2027")).toBe(0); // already marked
-    expect((await listExpresswayTrips({ entrance: "Zz Test A", verified: "yes" })).items.map((x) => x.source)).toEqual(["RDA gazette of 1 Jan 2027", "RDA gazette of 1 Jan 2027"]);
-    expect((await expresswayTollSummary()).verified).toBe(before + 2);
-    await setExpresswayTripsVerified(ACTOR, { entrance: "Zz Test A" }, false, "Taken off");
-    expect((await expresswayTollSummary()).verified).toBe(before);
   });
 });
