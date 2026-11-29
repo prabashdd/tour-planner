@@ -6,9 +6,10 @@ import { Alert, Card, EmptyState, PageHeader, TableWrap, TD, TH } from "@/compon
 import { Pagination } from "@/components/ui/pagination";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getGuide, listLanguages, searchGuides } from "@/modules/masterdata/server";
+import { getGuide, listGuideCosts, listLanguages, searchGuides } from "@/modules/masterdata/server";
 import { numParam, one, SubNav } from "../ui";
 import { addLanguageAction, saveGuideAction } from "./actions";
+import { GuideCostsCard } from "./guide-costs-card";
 
 export const metadata: Metadata = { title: "Guides" };
 const BASE = "/admin/master-data/guides";
@@ -21,7 +22,8 @@ export default async function GuidesPage({ searchParams }: PageProps<"/admin/mas
   const page = numParam(sp.page) ?? 1;
   const editId = numParam(sp.edit);
   const creating = one(sp.new) === "1";
-  const [result, languages, editing] = await Promise.all([searchGuides({ q, page }), listLanguages(), editId ? getGuide(editId) : Promise.resolve(null)]);
+  const [result, languages, editing, guideCosts] = await Promise.all([searchGuides({ q, page }), listLanguages(), editId ? getGuide(editId) : Promise.resolve(null), listGuideCosts()]);
+  const costId = numParam(sp.gc);
   const input = "h-11 w-72 rounded-md border border-line-input bg-surface px-3 text-sm normal-case tracking-normal";
 
   return (
@@ -37,6 +39,8 @@ export default async function GuidesPage({ searchParams }: PageProps<"/admin/mas
           <Alert tone="success">Saved.</Alert>
         </div>
       ) : null}
+
+      <GuideCostsCard items={guideCosts} canWrite={canWrite} editing={costId ? (guideCosts.find((c) => c.id === costId) ?? null) : null} />
 
       {canWrite && (creating || editing) ? (
         <div className="mb-6 grid gap-6 lg:grid-cols-[2fr_1fr]">

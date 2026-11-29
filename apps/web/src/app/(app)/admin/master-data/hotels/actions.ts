@@ -53,6 +53,7 @@ export async function saveHotelAction(_previous: FormState, formData: FormData):
       email: str(formData, "email"),
       website: str(formData, "website"),
       childrenAllowed: bool(formData, "childrenAllowed"),
+      guideAccommodation: bool(formData, "guideAccommodation"),
       babyCot: enumOrNull<"COMPLIMENTARY" | "CHARGEABLE" | "ON_REQUEST" | "NOT_AVAILABLE">("babyCot"),
       extraBeds: enumOrNull<"AVAILABLE" | "ON_REQUEST" | "NOT_AVAILABLE">("extraBeds"),
       checkInTime: str(formData, "checkInTime"),

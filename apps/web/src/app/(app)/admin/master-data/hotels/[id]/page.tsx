@@ -178,6 +178,7 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
               ["Website", p.website],
               ["Check-in / out", [p.checkInTime, p.checkOutTime].filter(Boolean).join(" / ")],
               ["Children allowed", yesNo(p.childrenAllowed)],
+              ["Accommodation for the guide or driver", yesNo(p.guideAccommodation)],
               ["Baby cot", p.babyCot ? words(p.babyCot) : null],
               ["Extra beds", p.extraBeds ? words(p.extraBeds) : null],
               ["Payment terms", p.paymentTerms],

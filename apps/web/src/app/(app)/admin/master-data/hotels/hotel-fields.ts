@@ -20,6 +20,7 @@ export function hotelFields(destinations: Opt[], types: Opt[]): FieldDef[] {
     { kind: "select", name: "babyCot", label: "Baby cot", blankLabel: "Not stated", options: [{ value: "COMPLIMENTARY", label: "Free" }, { value: "CHARGEABLE", label: "Charged (price in the hotel's rates)" }, { value: "ON_REQUEST", label: "On request" }, { value: "NOT_AVAILABLE", label: "Not available" }] },
     { kind: "select", name: "extraBeds", label: "Extra beds", blankLabel: "Not stated", options: [{ value: "AVAILABLE", label: "Available" }, { value: "ON_REQUEST", label: "On request" }, { value: "NOT_AVAILABLE", label: "Not available" }] },
     { kind: "checkbox", name: "childrenAllowed", label: "Children welcome" },
+    { kind: "checkbox", name: "guideAccommodation", label: "Offers accommodation for the guide or driver", hint: "Where it does not, a tour's guide cost adds the guide's room charge for the nights spent here" },
     { kind: "checkbox", name: "vatRegistered", label: "VAT registered" },
     { kind: "textarea", name: "paymentTerms", label: "Payment terms", rows: 3 },
     { kind: "textarea", name: "notes", label: "Notes", rows: 3 },
