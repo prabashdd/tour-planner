@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { ThemeToggle } from "./theme-toggle";
 import type { NavIcon } from "@/lib/navigation";
@@ -59,6 +59,7 @@ function NavGroup({ title, items, pathname, onNavigate }: { title: string; items
 export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, bell, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const signOutDialog = useRef<HTMLDialogElement>(null);
   const close = () => setOpen(false);
 
   return (
@@ -97,12 +98,37 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
             </Link>
             {bell}
             <ThemeToggle />
-            <form action={signOut}>
-              <button type="submit" className="inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3.5 text-sm font-semibold text-ink-2 hover:bg-brand-tint hover:text-brand-ink">
-                <Icon name="logout" className="h-4 w-4" />
-                <span className="hidden sm:inline">Sign out</span>
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={() => signOutDialog.current?.showModal()}
+              aria-haspopup="dialog"
+              className="inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3.5 text-sm font-semibold text-ink-2 hover:bg-brand-tint hover:text-brand-ink"
+            >
+              <Icon name="logout" className="h-4 w-4" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+            {/* Signing out asks first: a stray click should not end the session. A native dialog gives Escape, focus handling and a backdrop. */}
+            <dialog
+              ref={signOutDialog}
+              aria-labelledby="sign-out-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) e.currentTarget.close(); // a click on the backdrop
+              }}
+              className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-6 text-ink shadow-xl backdrop:bg-black/50"
+            >
+              <h2 id="sign-out-title" className="text-lg font-bold">
+                Sign out?
+              </h2>
+              <p className="mt-2 text-sm text-muted">You will need to sign in again to carry on. Drafts you have started are saved.</p>
+              <form action={signOut} className="mt-5 flex justify-end gap-3">
+                <button type="button" autoFocus onClick={() => signOutDialog.current?.close()} className="inline-flex h-11 items-center rounded-md border border-line-input bg-surface px-5 text-sm font-semibold text-ink hover:bg-brand-tint hover:text-brand-ink">
+                  Stay signed in
+                </button>
+                <button type="submit" className="inline-flex h-11 items-center rounded-md bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-700">
+                  Sign out
+                </button>
+              </form>
+            </dialog>
           </div>
         </header>
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
