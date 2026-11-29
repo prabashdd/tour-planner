@@ -126,7 +126,7 @@ export type SpecialFacts = {
 };
 
 /** One charge of the arrival day that applies to this quotation: a mandatory one, or an on-request one the Agent ticked (ADR 0050). */
-export type ArrivalChargeFacts = { id: number; name: string; mandatory: boolean; defaultCents: Cents | null; managerCents: Cents | null; chargedCents: Cents | null };
+export type ArrivalChargeFacts = { id: number; name: string; mandatory: boolean; /** Head Office's default price; null when none is set. */ chargedCents: Cents | null };
 
 /** A default distance that applies to this quotation: driven on the first day (START) or the last (END) (ADR 0051). */
 export type DefaultDistanceFacts = { id: number; position: "START" | "END"; fromName: string; toName: string; km: number; date: string };
@@ -532,13 +532,12 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
     }
   }
 
-  // ---- the arrival day charges (ADR 0050): the mandatory ones and the on-request ones the Agent ticked, from Head Office's defaults and the Manager's amounts
+  // ---- the arrival day charges (ADR 0050): the mandatory ones and the on-request ones the Agent ticked, at Head Office's default prices
   const arrival: ArrivalChargeFacts[] = [];
   if (plan.tripType !== "ACCOMMODATION_ONLY" && plan.startDate) {
     for (const c of await listArrivalCharges(db)) {
       if (!c.active || !(c.mandatory || plan.arrivalCharges.requested.includes(c.id))) continue;
-      const managerCents = plan.arrivalCharges.amounts.find((a) => a.chargeId === c.id)?.amountCents ?? null;
-      arrival.push({ id: c.id, name: c.name, mandatory: c.mandatory, defaultCents: c.priceCents, managerCents, chargedCents: managerCents ?? c.priceCents });
+      arrival.push({ id: c.id, name: c.name, mandatory: c.mandatory, chargedCents: c.priceCents });
     }
   }
 

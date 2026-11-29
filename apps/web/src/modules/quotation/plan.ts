@@ -159,9 +159,8 @@ export const planSchema = z.object({
   arrivalCharges: z
     .object({
       requested: z.array(id).max(20).default([]),
-      amounts: z.array(z.object({ chargeId: id, amountCents: z.number().int().min(0).max(100_000_000) })).max(20).default([]),
     })
-    .default({ requested: [], amounts: [] }),
+    .default({ requested: [] }),
   /** Default distances (Master data > Distances) a Manager took off this quotation: they are added to every tour with transport unless listed here (ADR 0051). */
   defaultDistancesRemoved: z.array(id).max(30).default([]),
   /** The Agent's own note for a day, shown on that day of the itinerary (FR-8.2: the Agent can adjust the generated itinerary). */

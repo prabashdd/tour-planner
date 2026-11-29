@@ -17,7 +17,6 @@ import {
   removeMiscCostAction,
   returnAction,
   savePricingAction,
-  setArrivalChargesAction,
   setDefaultDistancesAction,
   setExtraKmAction,
   submitAction,
@@ -209,45 +208,14 @@ function DefaultDistancesForm({ quotation, distances }: { quotation: QuotationVi
   );
 }
 
-export type ArrivalChargeRow = { id: number; name: string; mandatory: boolean; defaultCents: number | null; managerCents: number | null };
-
-/** The charges of the arrival day on this quotation, with Head Office's default and the Manager's own amount (ADR 0050). */
-function ArrivalChargesForm({ quotation, charges }: { quotation: QuotationView; charges: ArrivalChargeRow[] }) {
-  const money = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2));
-  return (
-    <div className="flex flex-col gap-3">
-      <h3 className="text-sm font-bold">Arrival day charges</h3>
-      <ActionForm action={setArrivalChargesAction} className="flex flex-col gap-3">
-        <input type="hidden" name="quotationId" value={quotation.id} />
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {charges.map((c) => (
-            <label key={c.id} className={label}>
-              {c.name} ({c.mandatory ? "Mandatory" : "On request"}), USD
-              <input name={`amount.${c.id}`} inputMode="decimal" defaultValue={money(c.managerCents)} placeholder={c.defaultCents === null ? "No default price" : `Default ${money(c.defaultCents)}`} className={input} />
-            </label>
-          ))}
-        </div>
-        <div>
-          <SubmitButton variant="secondary">Save amounts</SubmitButton>
-        </div>
-      </ActionForm>
-      <p className="text-xs text-muted">The Agent asks for the charges; the amounts are Head Office&apos;s defaults unless you type one here. Leave a box blank to use the default. Each is its own line, priced with the Agent&apos;s markup. Changes are recorded.</p>
-    </div>
-  );
-}
-
 /** The Manager's review: add costs (FR-18, FR-6.6), then approve or return with comments (FR-10.3). */
 export function ReviewPanel({
   quotation,
-  miscTypes,
   destinations,
-  arrivalCharges,
   defaultDistances,
 }: {
   quotation: QuotationView;
-  arrivalCharges: ArrivalChargeRow[];
   defaultDistances: DefaultDistanceRow[];
-  miscTypes: { id: number; name: string; byNationality: boolean }[];
   destinations: { id: number; name: string; nights: number }[];
 }) {
   const manual = quotation.misc;
@@ -277,39 +245,35 @@ export function ReviewPanel({
               ))}
             </ul>
           ) : null}
-          <ActionForm action={addMiscCostAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_minmax(0,1fr)_auto]">
-            <input type="hidden" name="quotationId" value={quotation.id} />
-            <label className={label}>
-              Cost
-              <select name="miscTypeId" className={input} defaultValue="">
-                <option value="">Other cost (describe it)</option>
-                {miscTypes.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                    {t.byNationality ? " (by nationality)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={label}>
-              Description (for an other cost)
-              <input name="label" maxLength={120} placeholder="For example: Boat ride" className={input} />
-            </label>
-            <label className={label}>
-              Quantity
-              <input name="quantity" inputMode="decimal" defaultValue="1" className={input} />
-            </label>
-            <label className={label}>
-              Amount (USD)
-              <input name="amountUsd" inputMode="decimal" placeholder="Configured rate" className={input} />
-            </label>
-            <label className={label}>
-              Note
-              <input name="note" maxLength={300} className={input} />
-            </label>
-            <SubmitButton variant="secondary">Add</SubmitButton>
+          <ActionForm action={addMiscCostAction}>
+            <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_minmax(0,1fr)_auto]">
+              <input type="hidden" name="quotationId" value={quotation.id} />
+              <label className={label}>
+                Cost
+                <select name="miscTypeId" className={input} defaultValue="">
+                  <option value="">Miscellaneous</option>
+                </select>
+              </label>
+              <label className={label}>
+                Description
+                <input name="label" maxLength={120} placeholder="For example: Boat ride" className={input} />
+              </label>
+              <label className={label}>
+                Quantity
+                <input name="quantity" inputMode="decimal" defaultValue="1" className={input} />
+              </label>
+              <label className={label}>
+                Amount (USD)
+                <input name="amountUsd" inputMode="decimal" placeholder="0.00" className={input} />
+              </label>
+              <label className={label}>
+                Note
+                <input name="note" maxLength={300} className={input} />
+              </label>
+              <SubmitButton variant="secondary">Add</SubmitButton>
+            </div>
           </ActionForm>
-          <p className="mt-2 text-xs text-muted">Leave the amount blank to use the configured rate (the guest&apos;s nationality rate for sightseeing fees); type an amount only where no rate is configured. For an other cost, describe it and type the amount.</p>
+          <p className="mt-2 text-xs text-muted">A cost of your own: describe it and type its amount in US dollars for one. The quantity multiplies it. It is its own line on the quotation, priced with the Agent&apos;s markup.</p>
           <div className="mt-6 border-t border-divider pt-5">
             <ExtraKmForm quotation={quotation} />
           </div>
@@ -318,37 +282,34 @@ export function ReviewPanel({
               <DefaultDistancesForm quotation={quotation} distances={defaultDistances} />
             </div>
           ) : null}
-          {arrivalCharges.length ? (
-            <div className="mt-6 border-t border-divider pt-5">
-              <ArrivalChargesForm quotation={quotation} charges={arrivalCharges} />
-            </div>
-          ) : null}
 
           {national ? (
             <div className="mt-6 border-t border-divider pt-5">
               <h3 className="text-sm font-bold">Extra National Guide accommodation</h3>
               <p className="mt-1 text-xs text-muted">The guide&apos;s room for each night is already in the price (Master data, Guides, Guide Costs). Add more here only for a night the scheme does not cover.</p>
-              <ActionForm action={addGuideAccommodationAction} className="mt-3 grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_auto]">
-                <input type="hidden" name="quotationId" value={quotation.id} />
-                <label className={label}>
-                  Destination
-                  <select name="destinationId" className={input} defaultValue={destinations[0]?.id ?? ""}>
-                    {destinations.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.nights} night{d.nights === 1 ? "" : "s"})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={label}>
-                  Nights
-                  <input name="nights" inputMode="decimal" defaultValue={destinations[0]?.nights ?? 1} className={input} />
-                </label>
-                <label className={label}>
-                  Per night (USD)
-                  <input name="amountUsd" inputMode="decimal" placeholder="Configured rate" className={input} />
-                </label>
-                <SubmitButton variant="secondary">Add</SubmitButton>
+              <ActionForm action={addGuideAccommodationAction} className="mt-3 flex flex-col gap-3">
+                <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_auto]">
+                  <input type="hidden" name="quotationId" value={quotation.id} />
+                  <label className={label}>
+                    Destination
+                    <select name="destinationId" className={input} defaultValue={destinations[0]?.id ?? ""}>
+                      {destinations.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.nights} night{d.nights === 1 ? "" : "s"})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={label}>
+                    Nights
+                    <input name="nights" inputMode="decimal" defaultValue={destinations[0]?.nights ?? 1} className={input} />
+                  </label>
+                  <label className={label}>
+                    Per night (USD)
+                    <input name="amountUsd" inputMode="decimal" placeholder="Configured rate" className={input} />
+                  </label>
+                  <SubmitButton variant="secondary">Add</SubmitButton>
+                </div>
               </ActionForm>
             </div>
           ) : null}

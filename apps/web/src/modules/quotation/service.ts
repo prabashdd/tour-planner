@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { namesForQuotations } from "@/modules/identity/server";
+import { companyNamesForQuotations, namesForQuotations } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
@@ -39,6 +39,8 @@ export type QuotationView = {
   shownStatus: QuotationStatus;
   agentId: string;
   agentName: string;
+  /** The Agent's company; null for a Manager or Head Office user, who belong to none. */
+  agentCompany: string | null;
   managerId: string | null;
   managerName: string | null;
   clientName: string;
@@ -249,6 +251,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
 
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
+  const companies = await companyNamesForQuotations(actor, [row.agentId], { authorizedByQuotation: true });
   const reviewNeeded = row.reviewRequired;
   const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
   const owner = isOwner(actor, row);
@@ -262,6 +265,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     shownStatus: effectiveStatus(row.status as QuotationStatus, row.validUntil, todayIso()),
     agentId: row.agentId,
     agentName: names.get(row.agentId) ?? "Agent",
+    agentCompany: companies.get(row.agentId) ?? null,
     managerId: row.managerId,
     managerName: row.managerId ? names.get(row.managerId) ?? null : null,
     clientName: plan.clientName,
@@ -506,9 +510,9 @@ export async function returnToAgent(actor: SessionUser, id: number, comment: str
 async function lockFinalized(tx: Tx, row: Row, actor: SessionUser, kind: "APPROVED" | "FINALIZED", comment: string | null) {
   const result = await priceFor(tx, row);
   assertComplete(result);
-  // an arrival day charge with no price is only a warning for the Agent; whoever approves must have set it (ADR 0050)
+  // an arrival day charge with no price is only a warning for the Agent; it cannot be approved until Head Office has set a price (ADR 0050)
   const unpriced = result.priced.issues.find((i) => i.code.startsWith("arrival_price_"));
-  if (unpriced) throw new DomainError("incomplete", `This quotation is not complete yet: ${unpriced.message.replace(" It is not in the price yet.", "")} Set the amount under Arrival day charges first.`);
+  if (unpriced) throw new DomainError("incomplete", `This quotation is not complete yet: ${unpriced.message.replace(", so it is not in the price yet.", ".")} Head Office sets the price in Master data first.`);
   const validityDays = Number(await getSetting("quotation.validity_days", tx));
   const until = new Date(Date.now() + validityDays * 86_400_000).toISOString().slice(0, 10);
   const now = new Date();

@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { getNationality, listArrivalCharges, listDefaultDistances, listDestinations, listMiscCostTypes } from "@/modules/masterdata/server";
+import { getNationality, listDefaultDistances, listDestinations } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
 import { getBooking, listClientLinks, listDocuments } from "@/modules/booking/server";
@@ -71,18 +71,10 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         }
       : undefined;
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
-  const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
   // the default distances the Manager may take off this quotation (ADR 0051)
   const defaultDistances =
     q.can.addMisc && plan.tripType !== "ACCOMMODATION_ONLY"
       ? (await listDefaultDistances()).filter((d) => d.active || plan.defaultDistancesRemoved.includes(d.id)).map((d) => ({ id: d.id, position: d.position, fromName: d.fromName, toName: d.toName, km: d.km, kept: !plan.defaultDistancesRemoved.includes(d.id) }))
-      : [];
-  // the arrival day charges that apply to this quotation, for the Manager to set the amount of (ADR 0050)
-  const arrivalCharges =
-    q.can.addMisc && plan.tripType !== "ACCOMMODATION_ONLY"
-      ? (await listArrivalCharges())
-          .filter((c) => c.active && (c.mandatory || plan.arrivalCharges.requested.includes(c.id)))
-          .map((c) => ({ id: c.id, name: c.name, mandatory: c.mandatory, defaultCents: c.priceCents, managerCents: plan.arrivalCharges.amounts.find((a) => a.chargeId === c.id)?.amountCents ?? null }))
       : [];
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
   const documents = booking?.booking && ["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status) ? await listDocuments(actor, id) : [];
@@ -167,6 +159,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
               ["Guide", guideLabel],
               ["Distance", priced.summary.totalKm ? `${priced.summary.totalKm} km` : null],
               ["Agent", q.agentName],
+              ["Company", q.agentCompany],
               ["Reviewed by", q.managerName],
               ["Notes", plan.notes],
             ]}
@@ -204,8 +197,6 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
         {q.can.addMisc || q.can.review || q.can.setExtraKm ? (
           <ReviewPanel
             quotation={q}
-            miscTypes={miscTypes}
-            arrivalCharges={arrivalCharges}
             defaultDistances={defaultDistances}
             destinations={plan.destinations.map((d, i) => ({ id: d.destinationId, name: priced.stays.find((s) => s.position === i)?.destination ?? `Destination ${i + 1}`, nights: d.nights }))}
           />

@@ -34,7 +34,6 @@ import {
   setCityTourStops,
   setCityTourTexts,
   setDayExtraKm,
-  setArrivalChargeAmounts,
   setDefaultDistancesRemoved,
   setManagerExtraKm,
   saveTrip,
@@ -508,7 +507,7 @@ export async function addMiscCostAction(_previous: FormState, formData: FormData
   const id = quotationId(formData);
   try {
     await addMiscCost(actor, id, {
-      miscTypeId: intOrNull(formData, "miscTypeId") ?? 0,
+      miscTypeId: 0, // the Manager adds a Miscellaneous cost of their own; the configured types are not offered (ADR 0058)
       quantity: numOrNull(formData, "quantity") ?? Number.NaN,
       amountUsd: str(formData, "amountUsd"),
       note: str(formData, "note"),
@@ -534,22 +533,6 @@ export async function setDefaultDistancesAction(_previous: FormState, formData: 
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Saved. The distances are in the mileage and the price.");
-}
-
-/** The Manager's own amounts for the arrival day charges of one quotation (ADR 0050). */
-export async function setArrivalChargesAction(_previous: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
-  const id = quotationId(formData);
-  try {
-    const items = [...formData.keys()]
-      .filter((k) => k.startsWith("amount."))
-      .map((k) => ({ chargeId: Number(k.slice(7)), amountUsd: str(formData, k) }));
-    await setArrivalChargeAmounts(actor, id, items);
-  } catch (error) {
-    return errorState(error, formData);
-  }
-  revalidatePath(`/quotations/${id}`, "layout");
-  return OK("Saved. The arrival day charges are in the price.");
 }
 
 export async function setExtraKmAction(_previous: FormState, formData: FormData): Promise<FormState> {

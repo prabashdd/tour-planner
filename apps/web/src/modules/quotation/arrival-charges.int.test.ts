@@ -3,7 +3,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { listArrivalCharges, saveArrivalCharge } from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
-import { approveQuotation, getQuotation, saveMeals, setArrivalChargeAmounts, submitForReview } from "./server";
+import { approveQuotation, getQuotation, saveMeals, submitForReview } from "./server";
 
 const ACTOR = "11111111-1111-1111-1111-111111111111";
 let w: World;
@@ -75,7 +75,7 @@ describe("arrival day charges (ADR 0050)", () => {
     expect((await fails(saveMeals(agent.user, id, [day("2027-01-10")], [999999]))).message).toContain("not on offer");
   });
 
-  it("a charge with no price is a warning the Agent can send on, and the quotation cannot be approved until it has one", async () => {
+  it("a charge with no price is a warning the Agent can send on, and the quotation cannot be approved until Head Office has set one", async () => {
     const id = await completeDraft(w, agent.user, { markup: 0 });
     await saveMeals(agent.user, id, [day("2027-01-10")], [ids["Welcome Garland"]!]);
     const q = await getQuotation(agent.user, id);
@@ -85,7 +85,7 @@ describe("arrival day charges (ADR 0050)", () => {
     expect(q.priced.lines.some((l) => l.label.includes("Welcome Garland"))).toBe(false);
     await submitForReview(agent.user, id);
     expect((await fails(approveQuotation(manager.user, id))).message).toContain("Welcome Garland");
-    await setArrivalChargeAmounts(manager.user, id, [{ chargeId: ids["Welcome Garland"]!, amountUsd: "40" }]);
+    await saveArrivalCharge(ACTOR, ids["Welcome Garland"]!, { name: "Welcome Garland", mandatory: false, price: "40", sort: 4, active: true });
     await approveQuotation(manager.user, id);
     expect((await getQuotation(manager.user, id)).status).toBe("FINALIZED");
   });
@@ -95,34 +95,6 @@ describe("arrival day charges (ADR 0050)", () => {
     const { saveTrip } = await import("./server");
     await saveTrip(agent.user, id, { clientName: "", notes: "", tripType: "ACCOMMODATION_ONLY", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
     expect(await arrivalLines(agent, id)).toEqual([]);
-  });
-
-  it("a Manager sets the amount on the quotation; a blank amount goes back to the default; the Agent cannot", async () => {
-    const id = await completeDraft(w, agent.user, { markup: 0 });
-    await saveMeals(agent.user, id, [day("2027-01-10")], [ids["Welcome Garland"]!]);
-    await submitForReview(agent.user, id);
-    // the Manager sets the missing price, and a different one for the parking
-    await setArrivalChargeAmounts(manager.user, id, [
-      { chargeId: ids["Welcome Garland"]!, amountUsd: "40" },
-      { chargeId: ids["Airport Parking"]!, amountUsd: "30.00" },
-      { chargeId: ids["Airport Entrance"]!, amountUsd: "" },
-    ]);
-    const q = await getQuotation(manager.user, id);
-    expect(q.priced.lines.filter((l) => l.section === "ARRIVAL").map((l) => [l.label, l.costCents, l.detail])).toEqual([
-      ["Arrival day: Airport Parking", 3000, "Mandatory; amount set by the Manager"],
-      ["Arrival day: Airport Entrance", 1050, "Mandatory"],
-      ["Arrival day: Paging Board", 1500, "Mandatory"],
-      ["Arrival day: Welcome Garland", 4000, "Requested; amount set by the Manager"],
-    ]);
-    expect(q.priced.issues.some((i) => i.code.startsWith("arrival_price_"))).toBe(false);
-    expect(q.events.map((e) => e.kind)).toContain("ARRIVAL_CHARGES");
-    // back to the defaults
-    await setArrivalChargeAmounts(manager.user, id, [{ chargeId: ids["Airport Parking"]!, amountUsd: "" }]);
-    expect((await getQuotation(manager.user, id)).priced.lines.find((l) => l.label.endsWith("Airport Parking"))!.costCents).toBe(2500);
-    // checks
-    expect((await fails(setArrivalChargeAmounts(manager.user, id, [{ chargeId: ids["Flower Bouquet"]!, amountUsd: "5" }]))).message).toContain("does not apply"); // not asked for on this quotation
-    expect((await fails(setArrivalChargeAmounts(manager.user, id, [{ chargeId: ids["Airport Parking"]!, amountUsd: "lots" }]))).fieldErrors).toHaveProperty(`amount.${ids["Airport Parking"]}`);
-    expect((await fails(setArrivalChargeAmounts(agent.user, id, []))).code).toBe("forbidden");
   });
 
   it("Head Office edits the list: a price is optional, a name is unique, a switched-off charge is no longer added", async () => {

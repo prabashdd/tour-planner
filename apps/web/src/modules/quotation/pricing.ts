@@ -139,15 +139,15 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
   // ---- the arrival day charges (ADR 0050): once each, on the first day
   for (const c of facts.arrival) {
     if (c.chargedCents === null) {
-      // a warning, so the Agent can still send it for review: the Manager enters the amount there, and the quotation cannot be approved without it (service.ts)
-      addIssue(`arrival_price_${c.id}`, plan.tripType === "TRANSPORT_ONLY" ? 6 : 4, "warning", `No price is set for ${c.name} on the arrival day. The Manager enters it when reviewing, or Head Office sets a default price. It is not in the price yet.`);
+      // a warning, so the Agent can still send it for review; the quotation cannot be approved until Head Office has set a price (service.ts)
+      addIssue(`arrival_price_${c.id}`, plan.tripType === "TRANSPORT_ONLY" ? 6 : 4, "warning", `No price is set for ${c.name} on the arrival day, so it is not in the price yet.`);
       continue;
     }
     lines.push({
       key: `arrival-${c.id}`,
       section: "ARRIVAL",
       label: `Arrival day: ${c.name}`,
-      detail: [c.mandatory ? "Mandatory" : "Requested", c.managerCents !== null ? "amount set by the Manager" : ""].filter(Boolean).join("; "),
+      detail: c.mandatory ? "Mandatory" : "Requested",
       quantity: 1,
       unitCents: c.chargedCents,
       costCents: c.chargedCents,
