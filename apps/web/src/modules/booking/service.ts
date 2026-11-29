@@ -57,7 +57,7 @@ export type HotelStay = {
   confirmation: HotelConfirmationInfo | null;
 };
 
-export type VehicleOption = { id: number; label: string; /** Why its papers do not cover the trip; choosing it then needs a Manager to accept the clash. */ warning: string | null };
+export type VehicleOption = { id: number; label: string; /** The vehicle's usual driver, offered when the vehicle is chosen. */ usualDriverId: number | null; /** Why its papers do not cover the trip; choosing it then needs a Manager to accept the clash. */ warning: string | null };
 export type DriverOption = { id: number; name: string };
 
 export type BookingView = {
@@ -207,7 +207,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
         : [],
       clashes: planner ? availability.clashes.map((c) => ({ ...c, overrideBy: c.override ? (byNames.get(c.override.by) ?? null) : null })) : [],
       blockers: planner ? blockers : [],
-      freeVehicles: p.operations || p.transport ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), warning: v.problem })) : [],
+      freeVehicles: p.operations || p.transport ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), usualDriverId: v.driverId ?? null, warning: v.problem })) : [],
       freeDrivers: p.operations || p.transport ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
       invoice: (p.operations || p.accounts) && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows, creditNotes: creditRows } : null,
       convertedAt: res.convertedAt,

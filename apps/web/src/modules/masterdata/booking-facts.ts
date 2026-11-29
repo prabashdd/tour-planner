@@ -28,6 +28,8 @@ export type FleetCandidate = {
   typeName: string;
   seats: number;
   active: boolean;
+  /** The vehicle's usual driver, if one is set. */
+  driverId: number | null;
   insuranceExpiry: string | null;
   revenueLicenseExpiry: string | null;
 };
@@ -46,6 +48,7 @@ export async function fleetForBooking(db: DbOrTx = getDb()): Promise<FleetCandid
     typeName,
     seats: v.seatingCapacity,
     active: v.active,
+    driverId: v.driverId,
     insuranceExpiry: v.insuranceExpiry,
     revenueLicenseExpiry: v.revenueLicenseExpiry,
   }));

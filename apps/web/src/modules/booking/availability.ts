@@ -8,7 +8,7 @@ export type RoomHold = { propertyId: number; roomId: number; checkIn: string; ch
 
 export type OtherReservation = { id: number; reference: string; vehicleId: number | null; driverId: number | null; startDate: string; endDate: string; holds: RoomHold[] };
 
-export type FleetVehicle = { id: number; registrationNo: string; typeId: number; typeName: string; seats: number; active: boolean; insuranceExpiry: string | null; revenueLicenseExpiry: string | null };
+export type FleetVehicle = { id: number; registrationNo: string; typeId: number; typeName: string; seats: number; active: boolean; /** The vehicle's usual driver (Master data > Vehicles); a starting point when choosing the driver, never a rule. */ driverId?: number | null; insuranceExpiry: string | null; revenueLicenseExpiry: string | null };
 export type FleetDriver = { id: number; name: string; phone: string | null; active: boolean };
 export type RoomUnit = { roomName: string; propertyName: string; unitCount: number | null };
 

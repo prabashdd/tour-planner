@@ -2,7 +2,7 @@ import { ActionForm } from "@/components/action-form";
 import { PlacePhotosButton } from "@/components/place-photos-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card } from "@/components/ui/layout";
-import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
+import { TextAreaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
@@ -10,6 +10,7 @@ import type { BookingState } from "@/modules/booking/server";
 import { KeyValue } from "../../admin/master-data/ui";
 import { FlightFields } from "./flight-fields";
 import { GuestFields, KIND_LABEL, type Party } from "./guest-fields";
+import { VehicleDriverFields } from "./vehicle-driver-fields";
 import {
   acceptClashAction,
   advanceAction,
@@ -25,6 +26,19 @@ import {
   settleAction,
 } from "../booking-actions";
 import { shortDate } from "./quote-view";
+
+/** An example of a reason that fits the clash being accepted (a room, a vehicle's papers, a busy vehicle or driver). */
+function reasonExample(c: { kind: "ROOM" | "VEHICLE" | "DRIVER"; message: string }): string {
+  if (c.kind === "ROOM") return "For example: the hotel confirmed another room by phone";
+  if (c.kind === "VEHICLE") {
+    if (/expires/.test(c.message)) return "For example: the insurance or licence is being renewed before the trip";
+    if (/already on booking/.test(c.message)) return "For example: the other booking ends before this trip starts";
+    if (/seats/.test(c.message)) return "For example: the party travels light and fits";
+    return "For example: the vehicle is back in service";
+  }
+  if (/already on booking/.test(c.message)) return "For example: the other booking uses a different driver";
+  return "For example: the driver is working again";
+}
 
 /** Reservation actions on the quotation page: convert, guests, vehicle and driver, availability, confirm, invoice, trip status (FR-11, FR-12). */
 export function BookingPanel({ state, nationalityName }: { state: BookingState; nationalityName: string }) {
@@ -218,45 +232,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
               className="flex flex-col gap-4"
             >
               <input type="hidden" name="quotationId" value={q.id} />
-              <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
-                <SelectField
-                  label="Vehicle"
-                  name="vehicleId"
-                  defaultValue={b.vehicle ? String(b.vehicle.id) : ""}
-                >
-                  <option value="">Not chosen</option>
-                  {b.vehicle &&
-                  !b.freeVehicles.some((v) => v.id === b.vehicle!.id) ? (
-                    <option value={b.vehicle.id}>
-                      {b.vehicle.label} (clashes)
-                    </option>
-                  ) : null}
-                  {b.freeVehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                      {v.warning ? ` (${v.warning})` : ""}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField
-                  label="Driver"
-                  name="driverId"
-                  defaultValue={b.driver ? String(b.driver.id) : ""}
-                >
-                  <option value="">Not chosen</option>
-                  {b.driver &&
-                  !b.freeDrivers.some((d) => d.id === b.driver!.id) ? (
-                    <option value={b.driver.id}>
-                      {b.driver.name} (clashes)
-                    </option>
-                  ) : null}
-                  {b.freeDrivers.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
+              <VehicleDriverFields vehicle={b.vehicle} driver={b.driver} freeVehicles={b.freeVehicles} freeDrivers={b.freeDrivers} />
               <div>
                 <SubmitButton variant="secondary">
                   Save vehicle and driver
@@ -319,7 +295,7 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
                         label="Accept it because"
                         name="reason"
                         required
-                        placeholder="For example: the hotel confirmed another room by phone"
+                        placeholder={reasonExample(c)}
                       />
                     </div>
                     <SubmitButton variant="secondary">

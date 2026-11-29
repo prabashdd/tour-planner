@@ -169,6 +169,14 @@ describe("converting a Finalized quotation (FR-11.1, FR-11.4)", () => {
 });
 
 describe("vehicles and drivers (FR-11.2)", () => {
+  it("each free vehicle carries its usual driver, for the form to pick when the vehicle is chosen", async () => {
+    await getDb().update(md.vehicle).set({ driverId: fleet.driver1 }).where(eq(md.vehicle.id, fleet.car1));
+    const id = await finalized();
+    await convertToReservation(manager.user, id, guests());
+    const b = (await getBooking(manager.user, id)).booking!;
+    expect(b.freeVehicles.map((v) => [v.label.split(" ")[0], v.usualDriverId])).toEqual([["CAR-1", fleet.driver1], ["CAR-2", null]]);
+  });
+
   it("offers the free vehicles and drivers, and takes only those", async () => {
     const id = await finalized();
     await convertToReservation(manager.user, id, guests());
