@@ -197,11 +197,11 @@ export function TripForm({
               required
             />
             <SelectField
-              label="Kids (about 2 to 11)"
+              label="Kids (5 to 11, below 12)"
               name="kidCount"
               value={String(ages.length)}
               onChange={(e) => setKidCount(Number(e.target.value))}
-              hint="Hotels charge children by their exact age"
+              hint="Hotels charge kids by their exact age. A child below 5 is an infant."
             >
               {Array.from({ length: 13 }, (_, n) => (
                 <option key={n} value={n}>
@@ -210,7 +210,7 @@ export function TripForm({
               ))}
             </SelectField>
             <TextField
-              label="Infants (under 2)"
+              label="Infants (below 5)"
               name="infants"
               inputMode="numeric"
               defaultValue={infants}
@@ -232,7 +232,10 @@ export function TripForm({
                     )
                   }
                 >
-                  {Array.from({ length: 10 }, (_, n) => n + 2).map((n) => (
+                  {/* 5 to 11; an older quotation may hold a younger age, which stays on the list so the form shows it (the plan warns about it) */}
+                  {Array.from({ length: 10 }, (_, n) => n + 2)
+                    .filter((n) => n >= 5 || n === age)
+                    .map((n) => (
                     <option key={n} value={n}>
                       {n}
                     </option>

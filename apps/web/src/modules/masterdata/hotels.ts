@@ -27,7 +27,7 @@ export type StayRequest = {
   nights: number;
   mealPlan: string;
   adults: number;
-  /** Ages 2 to 11; infants (under 2) are counted separately and stay free. */
+  /** Ages 5 to 11 (an older quotation may hold 2 to 4); infants (below 5) are counted separately and stay free. */
   childAges?: readonly number[];
   infants?: number;
   wantsBabyCot?: boolean;

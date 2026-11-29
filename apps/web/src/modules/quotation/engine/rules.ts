@@ -155,6 +155,10 @@ export function checkPlan(plan: Plan, facts: PlanFacts = { tukTukAttractionIds: 
   if (nights === null) add("dates", 1, "Enter the travel start and end dates (FR-2.3).");
   else if (nights < MIN_TRIP_NIGHTS) add("dates_short", 1, `A plan must span at least ${MIN_TRIP_NIGHTS} nights; these dates give ${Math.max(nights, 0)} (FR-2.3).`);
   if (plan.adults < 1) add("adults", 1, "At least one adult (age 12 or over) is needed (FR-2.9).");
+  // ADR 0047: a child below 5 is an infant. A quotation made before that may still hold a kid of 2 to 4: it is priced as it was, with a warning.
+  plan.kidAges.forEach((age, i) => {
+    if (age < 5) add(`kid_age_${i}`, 1, `Kid ${i + 1} is aged ${age}. A child below 5 is now an infant: take this kid out and add one to the infants, or the hotels still charge the child rate.`, "warning");
+  });
   if (plan.tripType !== "ACCOMMODATION_ONLY") {
     // ADR 0035: the flights are often not known when the quotation is made; they are entered when the Agent confirms. The first and last days are then planned with the Settings' standard times.
     if (!plan.arrival.time) add("arrival_time", 1, "No arrival time yet: the first day is planned for a standard arrival time. Enter the flight if you have it; it is asked for again when the client confirms (FR-2.5).", "warning");

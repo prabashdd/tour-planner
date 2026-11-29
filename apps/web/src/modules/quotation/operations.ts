@@ -36,7 +36,7 @@ const tripSchema = z.object({
   departureFlight: z.string().trim().max(60),
   departureTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a time like 14:30").or(z.literal("")),
   adults: z.number({ error: "Enter the number of adults" }).int().min(1, "At least 1 adult (age 12 or over)").max(200),
-  kidAges: z.array(z.number().int().min(2, "Kids are aged 2 to 11").max(11, "Kids are aged 2 to 11")).max(100),
+  kidAges: z.array(z.number().int().min(5, "Kids are aged 5 to 11: a child below 5 is an infant").max(11, "Kids are aged 5 to 11")).max(100),
   infants: z.number({ error: "Enter a number" }).int().min(0).max(50),
 });
 export type TripInput = z.input<typeof tripSchema>;

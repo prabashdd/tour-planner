@@ -313,7 +313,7 @@ export function priceStay(input: StayPricingInput): StayPrice {
 
   // ---- infants and the baby cot
   if (input.infants > 0) {
-    explain.push(`${input.infants} infant(s) under 2 stay free of charge in the parents' bed.`);
+    explain.push(`${input.infants} infant(s) below 5 stay free of charge in the parents' bed.`);
     if (input.wantsBabyCot) {
       const cot = input.supplements.find((s) => s.kind === "BABY_COT");
       if (input.babyCot === "NOT_AVAILABLE") {

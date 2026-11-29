@@ -52,7 +52,7 @@ export const planSchema = z.object({
   arrival: flight.default({ flight: "", time: null, pointId: null }),
   departure: flight.default({ flight: "", time: null, pointId: null }),
   adults: z.number().int().min(0).max(200).default(0),
-  /** Ages 2 to 11, one per child who is not an infant (hotels set child rules by exact age). */
+  /** Ages 5 to 11, one per kid; a child below 5 is an infant (ADR 0047). Ages 2 to 4 still load, for quotations made before that. */
   kidAges: z.array(z.number().int().min(2).max(11)).max(100).default([]),
   infants: z.number().int().min(0).max(50).default(0),
   destinations: z.array(z.object({ destinationId: id, nights: z.number().int().min(0).max(60) })).max(30).default([]),
