@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "@/modules/identity";
 import { groupSizeOf, resolveFees, standardStopText, type ChargeKind, type CityTourRef } from "@/modules/citytour";
 import { cityToursAt, getCityTours, loadChargeRules } from "@/modules/citytour/server";
-import { attractionsFor, listPackages, searchProperties, suggestProperties, type AttractionRef, type HotelSearch, type PricingQuery, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
+import { attractionsFor, listPackages, searchProperties, suggestProperties, type AttractionRef, type HotelFilter, type HotelSearch, type PricingQuery, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
 import { getDb } from "@/modules/shared/server";
 import { canView, notFound } from "./access";
 import { dayWindow, activityFits } from "./engine/itinerary";
@@ -22,7 +22,7 @@ async function loadPlan(actor: SessionUser, id: number): Promise<Plan> {
 export type StayOptions = { segment: Segment; result: SuggestionResult; dietaryIds: number[]; mealPlans: string[] };
 
 /** What a hotel is priced for at one stay of the plan: its dates, the party, the meal plans, the dietary needs and any extras already chosen. */
-function stayRequest(plan: Plan, segment: Segment, position: number): { request: PricingQuery; dietaryIds: number[]; mealPlans: string[] } | null {
+function stayRequest(plan: Plan, segment: Segment, position: number, filter?: HotelFilter): { request: PricingQuery; dietaryIds: number[]; mealPlans: string[] } | null {
   if (!plan.nationality || plan.adults < 1) return null;
   const nights = Array.from({ length: segment.nights }, (_, i) => addDaysIso(segment.checkIn, i));
   const mealPlans = nights.map((n) => plan.days.find((d) => d.date === n)?.mealPlan ?? DEFAULT_MEAL_PLAN);
@@ -44,15 +44,16 @@ function stayRequest(plan: Plan, segment: Segment, position: number): { request:
       nationality: plan.nationality,
       dietaryIds,
       limit: 40,
+      filter,
     },
   };
 }
 
 /** FR-3.2, FR-3.3: hotels for one destination of the plan that fit the dates, nationality, party and dietary needs, suitable ones first. */
-export async function stayOptions(actor: SessionUser, id: number, position: number): Promise<StayOptions | null> {
+export async function stayOptions(actor: SessionUser, id: number, position: number, filter?: HotelFilter): Promise<StayOptions | null> {
   const plan = await loadPlan(actor, id);
   const segment = segmentsOf(plan)[position];
-  const wanted = segment ? stayRequest(plan, segment, position) : null;
+  const wanted = segment ? stayRequest(plan, segment, position, filter) : null;
   if (!segment || !wanted) return null;
   const result = await suggestProperties({ ...wanted.request, destinationId: segment.destinationId }, getDb());
   return { segment, result, dietaryIds: wanted.dietaryIds, mealPlans: wanted.mealPlans };
@@ -62,10 +63,10 @@ export async function stayOptions(actor: SessionUser, id: number, position: numb
  * Hotels outside the stay's own destination, found by name and/or destination and priced the same way (the Agent may pick any hotel that has rates).
  * The destination's own hotels are left out: `stayOptions` already lists them.
  */
-export async function otherHotelOptions(actor: SessionUser, id: number, position: number, search: Pick<HotelSearch, "text" | "destinationId">): Promise<StayOptions | null> {
+export async function otherHotelOptions(actor: SessionUser, id: number, position: number, search: Pick<HotelSearch, "text" | "destinationId">, filter?: HotelFilter): Promise<StayOptions | null> {
   const plan = await loadPlan(actor, id);
   const segment = segmentsOf(plan)[position];
-  const wanted = segment ? stayRequest(plan, segment, position) : null;
+  const wanted = segment ? stayRequest(plan, segment, position, filter) : null;
   if (!segment || !wanted) return null;
   const result = await searchProperties(wanted.request, { ...search, exceptDestinationId: segment.destinationId }, getDb());
   return { segment, result, dietaryIds: wanted.dietaryIds, mealPlans: wanted.mealPlans };

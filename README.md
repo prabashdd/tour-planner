@@ -22,9 +22,9 @@ Travel agents build a day-by-day tour for a guest and watch the price change as 
 
 | | |
 |---|---|
-| **Plan Tour** | A 7-step wizard (trip, destinations, accommodation, meals, transport and guide, activities, review) that saves a draft at every step. The running cost updates live. |
+| **Plan Tour** | A 7-step wizard (trip, destinations, accommodation with the meal plan, extra meals, transport and guide, activities, review) that saves a draft at every step. The running cost updates live. |
 | **Smart pricing** | Hotel rates by the hotel's own rate periods, nationality, party and meal plan; per-km transport; entry fees with tax; guide fees; markup and promotions. Money is integer cents, never floats. |
-| **Hotel suggestions** | Hotels are offered for the dates, the guest's nationality, the group and its dietary needs, with each hotel's child rules, extra beds and a link to its own website. |
+| **Hotel suggestions** | Hotels are offered for the dates, the guest's nationality, the group, its dietary needs and the meal plan chosen for the stay, and can be narrowed by category and star category; each shows its child rules, extra beds and a link to its own website. |
 | **Review and approval** | Any Manager can pick up a submitted quotation, approve it (which locks the itinerary and price) or return it with comments. A costing-sheet view is there for Managers. |
 | **Booking** | Convert, enter the guests, allocate a vehicle and driver, re-check availability (rooms, vehicles, drivers), confirm, then invoice, credit notes and a Settled flag. |
 | **Documents** | A client **Itinerary**, a **Reservation Voucher** per hotel and a **Service Voucher** per supplier, as versioned PDFs with no prices. Managers can also download the Itinerary as a **Word file** to edit. |
@@ -157,7 +157,7 @@ flowchart TD
 - **Money is integer US cents** (ADR 0003); no `Number` arithmetic on prices.
 - **Every server action declares who may call it**, and a test fails if one does not. Pages declare their permission too.
 - **Design tokens, not hex.** Colours come from the token utilities so dark mode works; the brand red is `#C41E3A`, the font Plus Jakarta Sans.
-- **Decisions are written down.** There is one short ADR per decision, with its trade-off, in [`docs/adr`](docs/adr) (44 so far).
+- **Decisions are written down.** There is one short ADR per decision, with its trade-off, in [`docs/adr`](docs/adr) (45 so far).
 
 **Stack:** Next.js 16 · React 19 · TypeScript · Tailwind CSS 4 · PostgreSQL with Drizzle ORM and SQL migrations in git · zod · `@react-pdf/renderer` for PDFs · `docx` for Word · Vitest.
 

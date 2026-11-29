@@ -8,12 +8,17 @@ import { HotelWebsiteButton } from "@/components/hotel-website-button";
 import { hotelWebsiteLinks } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import type { QuotationView, StayOptions } from "@/modules/quotation/server";
-import { chooseStayAction, removeStayAction } from "../actions";
+import { chooseStayAction, removeStayAction, setStayMealPlanAction } from "../actions";
+import { HotelFilter } from "./hotel-filter";
 import { shortDate } from "./quote-view";
 
 const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
 
-type Segment = { position: number; destinationName: string; checkIn: string; checkOut: string; nights: number };
+/** `mealPlan` is the plan code of every night of the stay, or "" when the nights differ. */
+type Segment = { position: number; destinationName: string; checkIn: string; checkOut: string; nights: number; mealPlan: string };
+
+/** The category and star category the hotels are narrowed to (ADR 0045), and what the filter form needs. */
+export type HotelFilterState = { categories: { id: number; name: string }[]; hotelTypeId: number | null; cat: number | null; star: string; keep: Record<string, string>; active: boolean };
 
 /** The "other hotels" search of Step 3: what was asked for one stay, the destinations with rated hotels, and the hotels found. */
 export type OtherHotels = { position: number; text: string; areaId: number | null; options: StayOptions | null; areas: { id: number; name: string; hotels: number }[] };
@@ -26,6 +31,8 @@ export function StayStep({
   changing,
   dietaryNames,
   others,
+  mealPlans,
+  filter,
 }: {
   quotation: QuotationView;
   segments: Segment[];
@@ -33,13 +40,16 @@ export function StayStep({
   changing: number | null;
   dietaryNames: Record<number, string>;
   others: OtherHotels;
+  mealPlans: { code: string; name: string }[];
+  filter: HotelFilterState;
 }) {
   const { plan, priced } = quotation;
   return (
     <>
       <Alert tone="info">
-        Choose a hotel and room for every destination. The hotels of the destination come first; any other hotel that has rates can be found with the search under them. Hotels are suggested for your dates, the guest&apos;s nationality, the group and its dietary needs; rooms are split for the party (pairs share a Double, a single adult takes a Single). Meal plans are set on the next step; until then prices use Bed &amp; Breakfast.
+        Choose a hotel and room for every destination. The hotels of the destination come first; any other hotel that has rates can be found with the search under them. Hotels are suggested for your dates, the guest&apos;s nationality, the group and its dietary needs; rooms are split for the party (pairs share a Double, a single adult takes a Single). Choose the meal plan for each hotel first: the prices shown are for that plan.
       </Alert>
+      <HotelFilter action={`/quotations/${quotation.id}/plan/stay`} categories={filter.categories} hotelTypeId={filter.hotelTypeId} cat={filter.cat} star={filter.star} keep={filter.keep} />
       {segments.map((seg) => {
         const chosen = plan.stays.find((s) => s.position === seg.position);
         const note = priced.stays.find((s) => s.position === seg.position);
@@ -50,6 +60,25 @@ export function StayStep({
         return (
           <Card key={seg.position} title={`${seg.position + 1}. ${seg.destinationName}`} description={`${shortDate(seg.checkIn)} to ${shortDate(seg.checkOut)}, ${seg.nights} night${seg.nights === 1 ? "" : "s"}`}>
             <div id={`stay-${seg.position}`} />
+            <ActionForm action={setStayMealPlanAction} className="mb-5 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="quotationId" value={quotation.id} />
+              <input type="hidden" name="position" value={seg.position} />
+              <input type="hidden" name="query" value={new URLSearchParams({ ...filter.keep, ...(filter.cat ? { cat: String(filter.cat) } : {}), ...(filter.star ? { star: filter.star } : {}) }).toString()} />
+              <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
+                Meal plan{seg.nights > 1 ? ` for all ${seg.nights} nights here` : ""}
+                <select name="mealPlan" defaultValue={seg.mealPlan} className="h-11 min-w-56 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
+                  {seg.mealPlan === "" ? <option value="">Differs by night: choose one for all</option> : null}
+                  {mealPlans.map((m) => (
+                    <option key={m.code} value={m.code}>
+                      {m.name} ({m.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <SubmitButton variant="secondary" pendingLabel="Saving…">
+                Set meal plan
+              </SubmitButton>
+            </ActionForm>
             {chosen && note ? (
               <div className="mb-4 rounded-lg border border-status-confirmed-fg/30 bg-status-confirmed-bg/40 p-4 text-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -101,7 +130,7 @@ export function StayStep({
               opts === null || opts === undefined ? (
                 <p className="text-sm text-muted">Complete the trip details (nationality, dates, adults) first to see hotels.</p>
               ) : (
-                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} />
+                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} emptyMessage={filter.active ? "No hotel in this category with confirmed rates can host this party on these dates. Try another category or star category, or All categories." : undefined} />
               )
             ) : null}
 
@@ -140,7 +169,7 @@ export function StayStep({
                     dietaryNames={dietaryNames}
                     chosenPropertyId={chosen?.propertyId ?? null}
                     title="Hotels found"
-                    emptyMessage="No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."
+                    emptyMessage={filter.active ? "No hotel in this category matches that, or none of them can host this party on these dates. Try All categories, fewer letters or another destination." : "No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."}
                     outside={seg.destinationName}
                   />
                 ) : (

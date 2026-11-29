@@ -156,6 +156,45 @@ export async function chooseStay(actor: SessionUser, id: number, position: numbe
   );
 }
 
+/**
+ * The meal plan of one hotel stay, chosen with the accommodation (ADR 0045): it applies to every night at that hotel, and the hotels offered
+ * are priced on it. A hotel already chosen must still be priceable on the new plan, or nothing changes. Extra Meals boxes (Step 4) that
+ * the new plan cannot have are cleared.
+ */
+export async function setStayMealPlan(actor: SessionUser, id: number, position: number, mealPlan: string): Promise<void> {
+  if (!(await listMealPlans()).some((p) => p.code === mealPlan)) fail("Choose a meal plan from the list.");
+  await savePlan(
+    actor,
+    id,
+    async (plan, tx) => {
+      if (plan.tripType === "TRANSPORT_ONLY") fail("A Transport Only trip has no accommodation.");
+      const seg = segmentsOf(plan)[position];
+      if (!seg) return fail("Choose the destinations and nights before the meal plan.");
+      const nights = Array.from({ length: seg!.nights }, (_, i) => addDaysIso(seg!.checkIn, i));
+      const days = [...plan.days];
+      for (const date of nights) {
+        const at = days.findIndex((d) => d.date === date);
+        const current = at >= 0 ? days[at]! : { date, mealPlan: null, outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null };
+        const next = { ...current, mealPlan, outsideMeals: (mealPlan === "HB" || mealPlan === "BB") && current.outsideMeals, outsideDinner: mealPlan === "BB" && current.outsideDinner };
+        if (at >= 0) days[at] = next;
+        else days.push(next);
+      }
+      days.sort((a, b) => a.date.localeCompare(b.date));
+      const stay = plan.stays.find((s) => s.position === position);
+      if (stay && plan.nationality && plan.adults) {
+        const priced = await priceRoomOption(
+          stay.roomId,
+          { checkIn: seg!.checkIn, nights: seg!.nights, mealPlan, mealPlansByNight: nights.map(() => mealPlan), adults: plan.adults, childAges: plan.kidAges, infants: plan.infants, wantsBabyCot: stay.babyCot, extraBeds: stay.extraBeds, nationality: plan.nationality },
+          tx,
+        );
+        if (!priced.ok) fail(`${priced.reason} Choose another meal plan, or another hotel.`);
+      }
+      return { ...plan, days };
+    },
+    { step: 4 },
+  );
+}
+
 export async function removeStay(actor: SessionUser, id: number, position: number): Promise<void> {
   await savePlan(actor, id, (plan) => ({ ...plan, stays: plan.stays.filter((s) => s.position !== position) }));
 }

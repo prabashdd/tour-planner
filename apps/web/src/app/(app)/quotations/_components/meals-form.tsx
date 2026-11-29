@@ -1,9 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { EMPTY_FORM, type FormState } from "@/lib/form-state";
 import { FormMessage } from "@/components/ui/form-message";
-import { Button } from "@/components/ui/button";
 import { StepButtons } from "./step-buttons";
 
 export type MealNight = {
@@ -11,7 +10,7 @@ export type MealNight = {
   label: string;
   destinationName: string;
   hotel: string | null;
-  /** The chosen hotel cannot be priced with the meal plans as set: say why next to the plan that causes it. */
+  /** The chosen hotel cannot be priced with the meal plan as set on the Accommodation step: say why. */
   problem?: string | null;
   mealPlan: string;
   outsideMeals: boolean;
@@ -22,9 +21,10 @@ export type MealNight = {
 };
 
 /**
- * Step 4: the meal plan, the dietary needs and the outside-meals box for each night (FR-4.1 to FR-4.8). Meals open only once
- * the hotel and room are chosen (FR-4.1); the outside-meals box shows for Half Board and Bed & Breakfast days only, and the
- * dinner box for Bed & Breakfast.
+ * Step 4, Extra Meals: the dietary needs and the extra meals bought outside the hotel for each night (FR-4.1 to FR-4.8). The meal plan
+ * itself is chosen with the hotel on the Accommodation step (ADR 0045) and is shown here; each night's plan travels with the form so
+ * saving this step never changes it. Nights open only once the hotel and room are chosen (FR-4.1); the Extra Meals box shows for Half
+ * Board and Bed & Breakfast days only, and the dinner box for Bed & Breakfast.
  */
 export function MealsForm({
   action,
@@ -46,10 +46,7 @@ export function MealsForm({
   tripType: string;
 }) {
   const [state, formAction] = useActionState(action, EMPTY_FORM);
-  const [plans, setPlans] = useState<Record<string, string>>(() =>
-    Object.fromEntries(nights.map((n) => [n.date, n.mealPlan])),
-  );
-  const open = nights.filter((n) => n.hotel);
+  const planName = (code: string) => mealPlans.find((m) => m.code === code)?.name ?? code;
   const sel =
     "h-11 w-full rounded-md border border-line-input bg-surface px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25";
 
@@ -65,29 +62,8 @@ export function MealsForm({
         {dietary.map((d) => (
           <input key={d.id} type="hidden" name="dietaryId" value={d.id} />
         ))}
-        {open.length > 1 ? (
-          <div>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                const first = plans[open[0]!.date];
-                setPlans(
-                  Object.fromEntries(
-                    nights.map((n) => [
-                      n.date,
-                      n.hotel ? first! : plans[n.date]!,
-                    ]),
-                  ),
-                );
-              }}
-            >
-              Use the first night&apos;s meal plan for every night
-            </Button>
-          </div>
-        ) : null}
-
         {nights.map((n) => {
-          const plan = plans[n.date] ?? "BB";
+          const plan = n.mealPlan;
           return (
             <fieldset
               key={n.date}
@@ -103,30 +79,21 @@ export function MealsForm({
               {!n.hotel ? (
                 <p className="text-sm text-muted">
                   Choose the hotel and room for {n.destinationName} on the
-                  Accommodation step first: meals open after that (FR-4.1).
+                  Accommodation step first: extra meals open after that (FR-4.1).
                 </p>
               ) : (
                 <>
-                  {n.problem ? <p className="mb-3 rounded-md border border-brand/40 bg-brand-tint px-3 py-2 text-sm font-semibold text-brand-ink">{n.problem} Try another meal plan for this night or choose another hotel.</p> : null}
+                  {n.problem ? <p className="mb-3 rounded-md border border-brand/40 bg-brand-tint px-3 py-2 text-sm font-semibold text-brand-ink">{n.problem} Change the meal plan on the Accommodation step, or choose another hotel.</p> : null}
                 <input type="hidden" name="date" value={n.date} />
                   <div className="grid gap-4 md:grid-cols-2">
-                    <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-                      Meal plan
-                      <select
-                        name={`mealPlan.${n.date}`}
-                        value={plan}
-                        onChange={(e) =>
-                          setPlans((p) => ({ ...p, [n.date]: e.target.value }))
-                        }
-                        className={sel}
-                      >
-                        {mealPlans.map((m) => (
-                          <option key={m.code} value={m.code}>
-                            {m.name} ({m.code})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
+                      Meal plan at the hotel
+                      <input type="hidden" name={`mealPlan.${n.date}`} value={plan} />
+                      <p className="flex min-h-11 items-center rounded-md border border-line bg-page px-3 font-normal text-ink">
+                        {planName(plan)} ({plan})
+                      </p>
+                      <span className="text-xs font-normal text-muted">Chosen with the hotel on the Accommodation step.</span>
+                    </div>
                     <div className="flex flex-col justify-end gap-1">
                       {plan === "HB" || plan === "BB" ? (
                         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
@@ -138,10 +105,10 @@ export function MealsForm({
                           />
                           <span>
                             <span className="font-semibold">
-                              Other meals purchased outside the hotel
+                              Extra Meals
                             </span>
                             <span className="block text-xs text-muted">
-                              Adds {extraKm} km to this day&apos;s transport
+                              Other meals bought outside the hotel: adds {extraKm} km to this day&apos;s transport
                             </span>
                           </span>
                         </label>
@@ -156,7 +123,7 @@ export function MealsForm({
                           />
                           <span>
                             <span className="font-semibold">
-                              Dinner purchased outside the hotel
+                              Extra Meals: dinner outside the hotel
                             </span>
                             <span className="block text-xs text-muted">
                               Same extra {extraKm} km (counted once with the box

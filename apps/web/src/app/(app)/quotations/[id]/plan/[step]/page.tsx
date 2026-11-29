@@ -11,11 +11,12 @@ import {
   listDietaryCategories,
   listMealPlans,
   listNationalities,
+  listPropertyTypes,
   ratedDestinations,
   restaurantsOpen,
   seasonFor,
 } from "@/modules/masterdata/server";
-import { badgeFor, segmentsOf, STATUS_LABEL, STEPS, stepApplies, stepFromSlug, TRIP_TYPE_LABEL, TRIP_TYPES, tripDates, tripNights, weekday, type StepNumber } from "@/modules/quotation";
+import { addDaysIso, badgeFor, segmentsOf, STATUS_LABEL, STEPS, stepApplies, stepFromSlug, TRIP_TYPE_LABEL, TRIP_TYPES, tripDates, tripNights, weekday, type StepNumber } from "@/modules/quotation";
 import { activityChoices, otherHotelOptions, stayOptions, transportFacts, type StayOptions } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { loadQuotation, one, parseId } from "../../../_lib/load";
@@ -24,7 +25,7 @@ import { DestinationsForm } from "../../../_components/destinations-form";
 import { MealsForm, type MealNight } from "../../../_components/meals-form";
 import { IssueList, StepFrame, Stepper } from "../../../_components/wizard-chrome";
 import { ViewSwitch } from "../../../_components/view-switch";
-import { StayStep, type OtherHotels } from "../../../_components/stay-step";
+import { StayStep, type HotelFilterState, type OtherHotels } from "../../../_components/stay-step";
 import { TransportStep } from "../../../_components/transport-step";
 import { TripForm } from "../../../_components/trip-form";
 import { saveDestinationsAction, saveMealsAction, saveTripAction } from "../../../actions";
@@ -102,12 +103,22 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
         const segments = segmentsOf(plan);
         const names = await getDestinationNames(segments.map((s) => s.destinationId));
         const changing = one(sp.change) !== undefined ? Number(one(sp.change)) : null;
+        // ADR 0045: the hotel categories on offer, and the category and star category the Agent narrowed to (in the address)
+        const CATEGORY_NAMES = ["Hotel", "Villa", "Apartment", "Boutique Hotel", "Bungalow"];
+        const types = await listPropertyTypes();
+        const categories = CATEGORY_NAMES.flatMap((name) => types.filter((t) => t.name === name));
+        const hotelTypeId = categories.find((c) => c.name === "Hotel")?.id ?? null;
+        const catId = Number(one(sp.cat));
+        const cat = categories.some((c) => c.id === catId) ? catId : null;
+        const starText = one(sp.star) ?? "";
+        const star = cat !== null && cat === hotelTypeId && ["1", "2", "3", "4", "5", "nc"].includes(starText) ? starText : "";
+        const hotelFilter = cat === null ? undefined : { typeId: cat, star: star === "" ? null : star === "nc" ? ("NONE" as const) : Number(star) };
         const options = new Map<number, StayOptions | null>();
         for (const seg of segments) {
           const chosen = plan.stays.some((s) => s.position === seg.position);
-          if (!chosen || changing === seg.position) options.set(seg.position, await stayOptions(actor, id, seg.position));
+          if (!chosen || changing === seg.position) options.set(seg.position, await stayOptions(actor, id, seg.position, hotelFilter));
         }
-        const diets = await listDietaryCategories();
+        const [diets, mealPlans] = await Promise.all([listDietaryCategories(), listMealPlans()]);
         // the search for a hotel in any destination (a GET form on the page): which stay it is for, the words and the destination asked for
         const findFor = Number(one(sp.for));
         const findText = (one(sp.find) ?? "").trim().slice(0, 60);
@@ -117,7 +128,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
           position: Number.isInteger(findFor) ? findFor : -1,
           text: findText,
           areaId: findArea,
-          options: searching ? await otherHotelOptions(actor, id, findFor, { text: findText, destinationId: findArea }) : null,
+          options: searching ? await otherHotelOptions(actor, id, findFor, { text: findText, destinationId: findArea }, hotelFilter) : null,
           areas: await ratedDestinations(),
         };
         if (!segments.length) {
@@ -127,14 +138,28 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
             </Alert>
           );
         }
+        const keep: Record<string, string> = {};
+        if (changing !== null) keep.change = String(changing);
+        if (Number.isInteger(findFor) && searching) {
+          keep.for = String(findFor);
+          if (findText) keep.find = findText;
+          if (findArea) keep.area = String(findArea);
+        }
+        const filter: HotelFilterState = { categories, hotelTypeId, cat, star, keep, active: cat !== null };
         return (
           <StayStep
             quotation={q}
-            segments={segments.map((s) => ({ position: s.position, destinationName: names.get(s.destinationId) ?? "", checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights }))}
+            segments={segments.map((s) => {
+              // the one meal plan of every night at this hotel, or "" when the nights differ (an older per-night choice)
+              const plans = new Set(Array.from({ length: s.nights }, (_, i) => plan.days.find((d) => d.date === addDaysIso(s.checkIn, i))?.mealPlan ?? "BB"));
+              return { position: s.position, destinationName: names.get(s.destinationId) ?? "", checkIn: s.checkIn, checkOut: s.checkOut, nights: s.nights, mealPlan: plans.size === 1 ? [...plans][0]! : "" };
+            })}
             options={options}
             changing={changing}
             dietaryNames={Object.fromEntries(diets.map((d) => [d.id, d.name]))}
             others={others}
+            mealPlans={mealPlans.map((m) => ({ code: m.code, name: m.name }))}
+            filter={filter}
           />
         );
       }
@@ -169,7 +194,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
         }
         if (!dates.length) return <Alert tone="info">Set the trip dates first.</Alert>;
         return (
-          <Card title="Meals, day by day" description="Each night has its own meal plan and dietary needs, and is priced on its own plan. Meals open once the hotel and room are chosen.">
+          <Card title="Extra Meals, day by day" description="The meal plan is the one chosen with each hotel. Here you add the extra meals bought outside the hotel, the dietary needs and a restaurant for each night. Nights open once the hotel and room are chosen.">
             <MealsForm action={saveMealsAction} quotationId={id} nights={nights} mealPlans={mealPlans.map((m) => ({ code: m.code, name: m.name }))} dietary={diets.map((d) => ({ id: d.id, name: d.name }))} guests={priced.summary.guests} extraKm={Number(extraKm)} tripType={plan.tripType} />
           </Card>
         );

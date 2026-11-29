@@ -26,6 +26,7 @@ import {
   saveDayNote,
   saveDestinations,
   saveMeals,
+  setStayMealPlan,
   savePricing,
   saveTransport,
   setCityTourStops,
@@ -147,6 +148,28 @@ export async function chooseStayAction(_previous: FormState, formData: FormData)
   }
   revalidatePath(`/quotations/${id}`, "layout");
   redirect(`/quotations/${id}/plan/stay?saved=1#stay-${position}`);
+}
+
+/** The meal plan of one hotel stay (ADR 0045): set before or after the hotel is chosen; the hotels offered are priced on it. */
+export async function setStayMealPlanAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  const position = intOrNull(formData, "position") ?? 0;
+  try {
+    await setStayMealPlan(actor, id, position, str(formData, "mealPlan"));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  // keep what the page was showing: the stay being changed, the category and star category, a hotel search
+  const kept = new URLSearchParams();
+  const asked = new URLSearchParams(str(formData, "query"));
+  for (const key of ["change", "cat", "star", "for", "find", "area"]) {
+    const value = asked.get(key);
+    if (value) kept.set(key, value);
+  }
+  const query = kept.toString();
+  redirect(`/quotations/${id}/plan/stay${query ? `?${query}` : ""}#stay-${position}`);
 }
 
 export async function removeStayAction(_previous: FormState, formData: FormData): Promise<FormState> {

@@ -29,6 +29,7 @@ export {
   saveDayNote,
   saveDestinations,
   saveMeals,
+  setStayMealPlan,
   saveNotes,
   savePricing,
   saveTransport,

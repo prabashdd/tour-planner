@@ -4,7 +4,7 @@
  * period marked for a market (for example Russia/CIS) is used for guests of that market, the general periods otherwise.
  * The arithmetic lives in stay-pricing.ts.
  */
-import { and, asc, eq, ilike, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { DomainError, parseUsd, type Cents } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { addDays, assertIsoDate, demoHidden } from "./rates";
@@ -222,7 +222,21 @@ export async function priceRoom(roomId: number, req: StayRequest, db: DbOrTx = g
 export type PricingQuery = StayRequest & {
   dietaryIds?: readonly number[];
   limit?: number;
+  /** Narrow the hotels to a category and, for hotels, a star category (ADR 0045). */
+  filter?: HotelFilter;
 };
+
+/** A hotel category (a property type) and, optionally, a star category: 1 to 5, or "NONE" for hotels with no star rating (Non-Classified). */
+export type HotelFilter = { typeId?: number | null; star?: number | "NONE" | null };
+
+function filterConditions(filter: HotelFilter | undefined) {
+  if (!filter) return [];
+  const out = [];
+  if (filter.typeId) out.push(eq(t.property.typeId, filter.typeId));
+  if (filter.star === "NONE") out.push(or(isNull(t.property.starRating), lte(t.property.starRating, 0)));
+  else if (typeof filter.star === "number") out.push(eq(t.property.starRating, filter.star));
+  return out;
+}
 
 export type SuggestionQuery = PricingQuery & { destinationId: number };
 
@@ -351,7 +365,7 @@ export async function suggestProperties(q: SuggestionQuery, db: DbOrTx = getDb()
     .from(t.property)
     .leftJoin(t.propertyType, eq(t.propertyType.id, t.property.typeId))
     .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
-    .where(and(eq(t.property.destinationId, q.destinationId), eq(t.property.active, true), eq(t.property.rated, true), hide ? ne(t.property.source, "DEMO") : undefined))
+    .where(and(eq(t.property.destinationId, q.destinationId), eq(t.property.active, true), eq(t.property.rated, true), hide ? ne(t.property.source, "DEMO") : undefined, ...filterConditions(q.filter)))
     .orderBy(asc(t.property.name));
   return priceCandidates(props, q, db);
 }
@@ -390,6 +404,7 @@ export async function searchProperties(q: PricingQuery, search: HotelSearch, db:
         hide ? ne(t.property.source, "DEMO") : undefined,
         search.destinationId ? eq(t.property.destinationId, search.destinationId) : undefined,
         search.exceptDestinationId ? ne(t.property.destinationId, search.exceptDestinationId) : undefined,
+        ...filterConditions(q.filter),
         ...(wanted ? words.map((w) => ilike(t.property.name, `%${w}%`)) : []),
       ),
     )

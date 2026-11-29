@@ -57,7 +57,7 @@ export type {
   VehicleChoice,
 } from "./reference";
 export { nightsOf, priceRoom, priceRoomOption, propertyExtras, ratedDestinations, searchProperties, suggestProperties } from "./hotels";
-export type { CancellationTerm, RateTerms, HotelSearch, PricingQuery, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
+export type { CancellationTerm, RateTerms, HotelFilter, HotelSearch, PricingQuery, PropertySuggestion, RoomOption, RoomPrice, StayRequest, SuggestionQuery, SuggestionResult } from "./hotels";
 export { allocateAdults, occupancyFor, priceStay } from "./stay-pricing";
 export type { PriceLine } from "./stay-pricing";
 export { runRateSync, listSyncRuns, getSyncRun } from "./sheet/run";
