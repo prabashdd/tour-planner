@@ -4,7 +4,7 @@ import { PlacePhotos } from "@/components/place-photos";
 import { formatUsd } from "@/modules/shared";
 import { SECTION_LABEL, type ItineraryDay, type PricedQuotation, type Section } from "@/modules/quotation";
 
-const ORDER: Section[] = ["ACCOMMODATION", "INCLUSIONS", "TRANSPORT", "EXTRA_MILEAGE", "DRIVER_COSTS", "GUIDE", "ACTIVITIES", "TUK_TUK", "MISC"];
+const ORDER: Section[] = ["ACCOMMODATION", "INCLUSIONS", "ARRIVAL", "SPECIAL", "TRANSPORT", "EXTRA_MILEAGE", "DRIVER_COSTS", "GUIDE", "ACTIVITIES", "TUK_TUK", "MISC"];
 
 export const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const weekdayDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -161,6 +161,12 @@ export function ItineraryView({ days, details = false, written, photoLinks, pict
                 <dd className="inline">{d.mealNote}</dd>
               </div>
             ) : null}
+            {(d.specials ?? []).map((x) => (
+              <div key={x}>
+                <dt className="inline font-bold">Special request: </dt>
+                <dd className="inline">{x}</dd>
+              </div>
+            ))}
             {d.vehicle ? (
               <div>
                 <dt className="inline font-bold">Vehicle: </dt>

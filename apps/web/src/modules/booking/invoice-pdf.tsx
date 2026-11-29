@@ -72,12 +72,14 @@ const s = StyleSheet.create({
   footer: { position: "absolute", bottom: 20, left: 36, right: 36, borderTopWidth: 0.5, borderTopColor: LINE, paddingTop: 6, fontSize: 7.5, color: MUTED, flexDirection: "row", justifyContent: "space-between" },
 });
 
-const ORDER: Section[] = ["ACCOMMODATION", "INCLUSIONS", "TRANSPORT", "EXTRA_MILEAGE", "DRIVER_COSTS", "GUIDE", "ACTIVITIES", "TUK_TUK", "MISC"];
+const ORDER: Section[] = ["ACCOMMODATION", "INCLUSIONS", "ARRIVAL", "SPECIAL", "TRANSPORT", "EXTRA_MILEAGE", "DRIVER_COSTS", "GUIDE", "ACTIVITIES", "TUK_TUK", "MISC"];
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 const COVERS: Partial<Record<Section, string>> = {
   ACCOMMODATION: "accommodation",
   INCLUSIONS: "hotel inclusions",
+  ARRIVAL: "arrival day charges",
+  SPECIAL: "special requests",
   TRANSPORT: "transport",
   EXTRA_MILEAGE: "transport",
   DRIVER_COSTS: "transport",

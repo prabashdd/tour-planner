@@ -6,12 +6,13 @@
 import { z } from "zod";
 import { standardStopText } from "@/modules/citytour";
 import { getCityTours } from "@/modules/citytour/server";
-import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras } from "@/modules/masterdata/server";
+import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listArrivalCharges, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras, restaurantsOpen, specialItemsFor, venueNames } from "@/modules/masterdata/server";
+import { SPECIAL_EVENT_NAME, SPECIAL_REQUEST_MIN_GUESTS, eventVenues, type SpecialEventCode, type SpecialVenue } from "@/modules/masterdata";
 import type { SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import type { Tx } from "@/modules/shared/server";
 import { eligiblePromotions } from "./facts";
-import { GUIDE_TYPES, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentsOf, tripDates, type Plan } from "./plan";
+import { GUIDE_TYPES, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentOnDate, segmentsOf, tripDates, type Plan } from "./plan";
 import { DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS } from "./engine/rules";
 import { savePlan } from "./service";
 
@@ -78,6 +79,8 @@ export async function saveTrip(actor: SessionUser, id: number, input: TripInput)
         days: plan.days.map((d) => ({ ...d, date: move(d.date) })).filter((d) => dates.has(d.date)),
         activities: plan.activities.map((a) => ({ ...a, date: move(a.date) })).filter((a) => dates.has(a.date)),
         dayNotes: plan.dayNotes.map((n) => ({ ...n, date: move(n.date) })).filter((n) => dates.has(n.date)),
+        // Special Requests are for groups of 11 or more (ADR 0049): a group that shrinks below that loses them, since the card is hidden for it; otherwise they move with the trip
+        specialRequests: v.adults + v.kidAges.length + v.infants >= SPECIAL_REQUEST_MIN_GUESTS ? plan.specialRequests.map((r) => ({ ...r, date: move(r.date) })).filter((r) => dates.has(r.date)) : [],
         transport: { ...plan.transport, extraKm: plan.transport.extraKm.map((e) => ({ ...e, date: move(e.date) })).filter((e) => dates.has(e.date)) },
       };
     },
@@ -174,7 +177,7 @@ export async function setStayMealPlan(actor: SessionUser, id: number, position: 
       const days = [...plan.days];
       for (const date of nights) {
         const at = days.findIndex((d) => d.date === date);
-        const current = at >= 0 ? days[at]! : { date, mealPlan: null, outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null };
+        const current = at >= 0 ? days[at]! : { date, mealPlan: null, outsideMeals: false, outsideDinner: false, extraMeals: [], mealRestaurants: [], dietary: [], restaurantId: null };
         const next = { ...current, mealPlan, outsideMeals: (mealPlan === "HB" || mealPlan === "BB") && current.outsideMeals, outsideDinner: mealPlan === "BB" && current.outsideDinner };
         if (at >= 0) days[at] = next;
         else days.push(next);
@@ -207,13 +210,24 @@ export type DayMealInput = {
   date: string;
   mealPlan: string;
   outsideMeals: boolean;
-  outsideDinner: boolean;
+  /** Not used any more: dinner outside the hotel is one of `extraMeals`. */
+  outsideDinner?: boolean;
+  /** The meals bought outside the hotel that day: any of Breakfast, Lunch and Dinner. */
+  extraMeals?: ("BREAKFAST" | "LUNCH" | "DINNER")[];
+  /** The restaurant of each meal outside the hotel; only of the meals in `extraMeals`. */
+  mealRestaurants?: { meal: "BREAKFAST" | "LUNCH" | "DINNER"; restaurantId: number }[];
   dietary: { dietaryId: number; guests: number }[];
   restaurantId: number | null;
 };
 
-export async function saveMeals(actor: SessionUser, id: number, days: DayMealInput[]): Promise<void> {
-  const [plans, diets] = await Promise.all([listMealPlans(), listDietaryCategories()]);
+/**
+ * `arrivalRequested` are the on-request charges of the arrival day the Agent ticked (ADR 0050); leave it out to keep what was chosen. The
+ * mandatory charges are never ticked: they apply to every trip with transport.
+ */
+export async function saveMeals(actor: SessionUser, id: number, days: DayMealInput[], arrivalRequested?: number[]): Promise<void> {
+  const [plans, diets, charges] = await Promise.all([listMealPlans(), listDietaryCategories(), listArrivalCharges()]);
+  const onRequest = new Set(charges.filter((c) => c.active && !c.mandatory).map((c) => c.id));
+  if (arrivalRequested?.some((c) => !onRequest.has(c))) fail("One of the arrival day charges is not on offer.");
   const planCodes = new Set(plans.map((p) => p.code));
   const dietIds = new Set(diets.map((d) => d.id));
   await savePlan(
@@ -221,15 +235,24 @@ export async function saveMeals(actor: SessionUser, id: number, days: DayMealInp
     id,
     (plan) => {
       const segments = segmentsOf(plan);
-      const nightDates = new Set(tripDates(plan).slice(0, -1));
+      const dates = tripDates(plan);
+      const departureDate = dates[dates.length - 1];
+      const nightDates = new Set(dates.slice(0, -1));
       const guests = guestCount(plan);
       const out: Plan["days"] = [];
       for (const d of days) {
-        if (!nightDates.has(d.date)) fail(`${d.date} is not a night of this trip.`);
-        const seg = segments.find((s) => d.date >= s.checkIn && d.date < s.checkOut);
-        // FR-4.1: meal plans only once the property and room are chosen
+        // the nights, and the departure day (no night, so no hotel meal plan: only an extra meal and a restaurant)
+        const isDeparture = d.date === departureDate;
+        if (!nightDates.has(d.date) && !isDeparture) fail(`${d.date} is not a day of this trip.`);
+        const seg = isDeparture ? segments[segments.length - 1] : segments.find((s) => d.date >= s.checkIn && d.date < s.checkOut);
+        // FR-4.1: meals only once the property and room are chosen
         if (!seg || !plan.stays.some((s) => s.position === seg.position)) fail(`Choose the hotel and room for ${d.date} before choosing meals (FR-4.1).`);
-        if (!planCodes.has(d.mealPlan)) fail(`Unknown meal plan for ${d.date}.`);
+        if (!isDeparture && !planCodes.has(d.mealPlan)) fail(`Unknown meal plan for ${d.date}.`);
+        const extraMeals = [...new Set(d.extraMeals ?? [])];
+        const mealRestaurants = extraMeals.flatMap((meal) => {
+          const r = d.mealRestaurants?.find((x) => x.meal === meal);
+          return r ? [{ meal, restaurantId: r.restaurantId }] : [];
+        });
         for (const x of d.dietary) {
           if (!dietIds.has(x.dietaryId)) fail("Unknown dietary category.");
           if (!Number.isInteger(x.guests) || x.guests < 1) fail("Dietary guest numbers must be whole numbers above zero.");
@@ -237,16 +260,71 @@ export async function saveMeals(actor: SessionUser, id: number, days: DayMealInp
         }
         out.push({
           date: d.date,
-          mealPlan: d.mealPlan,
+          mealPlan: isDeparture ? null : d.mealPlan,
           // FR-4.6: the outside-meals field exists only on HB and BB days; FR-4.8: outside dinner is a BB case
-          outsideMeals: (d.mealPlan === "HB" || d.mealPlan === "BB") && d.outsideMeals,
-          outsideDinner: d.mealPlan === "BB" && d.outsideDinner,
+          outsideMeals: !isDeparture && (d.mealPlan === "HB" || d.mealPlan === "BB") && d.outsideMeals,
+          // Dinner outside the hotel is now one of the extra meals; an older quotation's flag is shown as that meal and saved as it
+          outsideDinner: false,
+          extraMeals,
+          mealRestaurants,
           dietary: d.dietary,
-          restaurantId: d.restaurantId,
+          // each meal has its own restaurant now; the day-level one only stays where no meal is ticked
+          restaurantId: extraMeals.length ? null : d.restaurantId,
         });
       }
       const touched = new Set(out.map((d) => d.date));
-      return { ...plan, days: [...plan.days.filter((d) => !touched.has(d.date)), ...out].sort((a, b) => a.date.localeCompare(b.date)) };
+      const arrivalCharges = arrivalRequested ? { ...plan.arrivalCharges, requested: [...new Set(arrivalRequested)] } : plan.arrivalCharges;
+      return { ...plan, arrivalCharges, days: [...plan.days.filter((d) => !touched.has(d.date)), ...out].sort((a, b) => a.date.localeCompare(b.date)) };
+    },
+    { step: 5 },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 4: special requests of a group (ADR 0049)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type SpecialRequestInput = { event: SpecialEventCode; date: string; venue: SpecialVenue; /** A hotel venue: null is the hotel the group sleeps in that day. */ propertyId?: number | null; restaurantId: number | null; addOnIds: number[] };
+
+/**
+ * The conferences and gala dinners of a group of 11 or more: the whole list is replaced. An empty list always works (it removes them). A
+ * hotel venue is the hotel the group sleeps in that day (that stay must be chosen) or another hotel the Agent names; a gala dinner can be at a restaurant open that day
+ * in the day's destination. Add-ons must be ones Head Office offers for the event.
+ */
+export async function saveSpecialRequests(actor: SessionUser, id: number, items: SpecialRequestInput[]): Promise<void> {
+  await savePlan(
+    actor,
+    id,
+    async (plan) => {
+      if (plan.tripType === "TRANSPORT_ONLY" && items.length) fail("A Transport Only trip has no meals or events to add.");
+      if (items.length && guestCount(plan) < SPECIAL_REQUEST_MIN_GUESTS) fail(`Special Requests are for groups of ${SPECIAL_REQUEST_MIN_GUESTS} or more guests; this group has ${guestCount(plan)}.`);
+      if (items.length > 10) fail("At most 10 special requests on one quotation.");
+      const dates = new Set(tripDates(plan));
+      const segments = segmentsOf(plan);
+      const seen = new Set<string>();
+      const out: Plan["specialRequests"] = [];
+      for (const it of items) {
+        const name = SPECIAL_EVENT_NAME[it.event];
+        if (!name) fail("Choose an event from the list.");
+        if (!dates.has(it.date)) fail(`${name}: choose a day of the trip.`);
+        if (!eventVenues(it.event).includes(it.venue)) fail(`${name} is held at a hotel${it.event === "GALA_DINNER" ? " or a restaurant" : ""}.`);
+        const key = `${it.event}|${it.date}`;
+        if (seen.has(key)) fail(`${name} is already on ${it.date}.`);
+        seen.add(key);
+        const seg = segmentOnDate(segments, it.date);
+        if (it.venue === "HOTEL" && it.propertyId) {
+          if (!(await venueNames([it.propertyId], [])).hotels.has(it.propertyId)) fail(`${name} on ${it.date}: choose a hotel from the list.`);
+        } else if (it.venue === "HOTEL") {
+          if (!seg || !plan.stays.some((s) => s.position === seg.position)) fail(`${name} on ${it.date}: choose the hotel for that day first, on the Accommodation step.`);
+        } else {
+          if (!seg) fail(`${name}: choose the destinations first.`);
+          if (!it.restaurantId || !(await restaurantsOpen(seg!.destinationId, it.date)).some((r) => r.id === it.restaurantId)) fail(`${name} on ${it.date}: choose a restaurant that is open that day in the destination.`);
+        }
+        const offered = new Set((await specialItemsFor(it.event)).addOns.map((a) => a.id));
+        if (it.addOnIds.some((a) => !offered.has(a))) fail(`${name}: one of the add-ons is not offered for it.`);
+        out.push({ id: newId(), event: it.event, date: it.date, venue: it.venue, propertyId: it.venue === "HOTEL" ? (it.propertyId ?? null) : null, restaurantId: it.venue === "RESTAURANT" ? it.restaurantId : null, addOnIds: [...new Set(it.addOnIds)] });
+      }
+      return { ...plan, specialRequests: out };
     },
     { step: 5 },
   );

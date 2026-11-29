@@ -2,7 +2,8 @@
  * The quotation's business rules as pure functions (FRS section 3 and 4). Each one names the requirement it carries out;
  * the unit tests in rules.test.ts read like the FRS.
  */
-import { segmentsOf, tripNights, type GuideType, type Plan } from "../plan";
+import { SPECIAL_REQUEST_MIN_GUESTS } from "@/modules/masterdata";
+import { guestCount, segmentsOf, tripNights, type GuideType, type Plan } from "../plan";
 import type { Issue } from "./types";
 
 /** Meal plan used for a night until the Agent chooses one (FR-4.2). */
@@ -112,7 +113,9 @@ export function chauffeurLimitIssue(guideType: GuideType | null, adults: number,
  * FR-4.6 to FR-4.8: on a Half Board or Bed & Breakfast day, buying other meals outside the hotel adds the extra distance
  * (15 km, from Settings) to that day's tour; on a BB day, buying dinner outside does the same. Ticking both still adds it once.
  */
-export function outsideMealKm(day: { mealPlan: string | null; outsideMeals: boolean; outsideDinner: boolean }, extraKm: number): number {
+export function outsideMealKm(day: { mealPlan: string | null; outsideMeals: boolean; outsideDinner: boolean; extraMeals?: readonly string[] }, extraKm: number): number {
+  // an extra meal on the arrival or departure day adds the distance whatever the hotel's meal plan
+  if (day.extraMeals?.length) return extraKm;
   const plan = day.mealPlan ?? DEFAULT_MEAL_PLAN;
   if (plan === "HB" && day.outsideMeals) return extraKm;
   if (plan === "BB" && (day.outsideMeals || day.outsideDinner)) return extraKm;
@@ -183,6 +186,11 @@ export function checkPlan(plan: Plan, facts: PlanFacts = { tukTukAttractionIds: 
         add(`stay_${seg.position}`, 3, `Choose a hotel and room for destination ${seg.position + 1} (FR-3.1).`);
       }
     }
+  }
+
+  // ---- step 4: special requests are for groups of 11 or more (ADR 0049)
+  if (plan.specialRequests.length && guestCount(plan) < SPECIAL_REQUEST_MIN_GUESTS) {
+    add("special_group", 4, `Special Requests (conference, gala dinner) are for groups of ${SPECIAL_REQUEST_MIN_GUESTS} or more guests; this group has ${guestCount(plan)}. Remove them, or add guests.`);
   }
 
   // ---- step 6: Tuk Tuk or walk (FR-7.12)

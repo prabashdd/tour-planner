@@ -78,6 +78,10 @@ export const mealPlan = masterdataSchema.table("meal_plan", {
 export const dietaryCategory = masterdataSchema.table("dietary_category", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
+  /** Offered when planning and on hotels and restaurants. Needs no longer offered (Vegan, Kosher...) stay in the data so old quotations still read (ADR 0048). */
+  active: boolean("active").notNull().default(true),
+  /** Every hotel and restaurant serves it (Non-Veg): never recorded per hotel, never a reason to leave a hotel out. */
+  standard: boolean("standard").notNull().default(false),
 });
 
 export const propertyType = masterdataSchema.table("property_type", {
@@ -597,6 +601,8 @@ export const restaurant = masterdataSchema.table("restaurant", {
     .notNull()
     .references(() => destination.id),
   name: text("name").notNull(),
+  /** Sri Lankan, Indian, Chinese, Middle-East or Italian (RESTAURANT_CATEGORIES); null until Head Office sets it. */
+  category: text("category"),
   active: boolean("active").notNull().default(true),
   source: source(),
 });
@@ -756,3 +762,68 @@ export const image = masterdataSchema.table(
   },
   (t) => [index("image_subject_idx").on(t.subject, t.subjectId), check("image_subject", sql`${t.subject} in ('destination', 'attraction', 'vehicle_type', 'vehicle')`)],
 );
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Special requests for groups: conferences and the gala dinner (ADR 0049)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What a conference or gala package includes, or an add-on to it. Head Office keeps the lists (a name, which events it belongs to). */
+export const specialItem = masterdataSchema.table(
+  "special_item",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    /** INCLUDE: part of the package. ADDON: chosen on top, and priced on its own. */
+    kind: text("kind").notNull(),
+    /** The events (FULL_DAY_CONFERENCE, HALF_DAY_CONFERENCE, GALA_DINNER) the item belongs to. */
+    events: text("events").array().notNull().default(sql`'{}'::text[]`),
+    sort: smallint("sort").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [check("special_item_kind", sql`${t.kind} in ('INCLUDE', 'ADDON')`)],
+);
+
+/**
+ * What a hotel or a restaurant charges for an event package (item_id null) or for one add-on, in US dollars. A package is charged per
+ * person; an add-on is charged once for the event or per person, as Head Office says.
+ */
+export const specialRate = masterdataSchema.table(
+  "special_rate",
+  {
+    id: serial("id").primaryKey(),
+    eventCode: text("event_code").notNull(),
+    itemId: integer("item_id").references(() => specialItem.id, { onDelete: "cascade" }),
+    propertyId: integer("property_id").references(() => property.id, { onDelete: "cascade" }),
+    restaurantId: integer("restaurant_id").references(() => restaurant.id, { onDelete: "cascade" }),
+    /** PERSON or EVENT. */
+    per: text("per").notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    source: source(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("special_rate_event", sql`${t.eventCode} in ('FULL_DAY_CONFERENCE', 'HALF_DAY_CONFERENCE', 'GALA_DINNER')`),
+    check("special_rate_per", sql`${t.per} in ('PERSON', 'EVENT')`),
+    check("special_rate_one_venue", sql`(${t.propertyId} is null) <> (${t.restaurantId} is null)`),
+    check("special_rate_amount", sql`${t.amount} >= 0`),
+    uniqueIndex("special_rate_unique_idx").on(t.eventCode, sql`coalesce(${t.itemId}, 0)`, sql`coalesce(${t.propertyId}, 0)`, sql`coalesce(${t.restaurantId}, 0)`),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Arrival day charges (ADR 0050)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A charge on the arrival day: Airport Parking and Airport Entrance are mandatory (on every trip with transport); Paging Board, Welcome
+ * Garland, Flower Bouquet and Dancing Group are on request (the Agent ticks them). The price is Head Office's default in US dollars, once per
+ * arrival; a Manager can change it on a quotation. A blank price means not set yet.
+ */
+export const arrivalCharge = masterdataSchema.table("arrival_charge", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  mandatory: boolean("mandatory").notNull().default(false),
+  price: numeric("price", { precision: 12, scale: 2 }),
+  sort: smallint("sort").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+});

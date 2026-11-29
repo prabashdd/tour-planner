@@ -30,6 +30,7 @@ export function planText(input: PromptInput): string {
       for (const x of t.details ?? []) out.push(`    - ${x.time ? `${x.time} ` : ""}${x.text}`);
     }
     if (d.mealNote) out.push(`  Meals: ${d.mealNote}`);
+    for (const x of d.specials ?? []) out.push(`  Special request: ${x}`);
   }
   if (input.hotels.length) {
     out.push("", "Hotels:");

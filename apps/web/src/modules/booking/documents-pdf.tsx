@@ -139,6 +139,9 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                 {d.agentNote ? <Text style={[kit.small, { marginTop: 3 }]}>Note: {d.agentNote}</Text> : null}
                 <View style={[kit.row, { backgroundColor: SOFT, padding: 6, marginTop: 5, gap: 14, flexWrap: "wrap" }]}>
                   {d.mealNote ? <Text style={kit.small}>Meals: {d.mealNote}</Text> : null}
+                  {(d.specials ?? []).map((x) => (
+                    <Text key={x} style={kit.small}>Special request: {x}</Text>
+                  ))}
                   {d.vehicle ? <Text style={kit.small}>Vehicle: {d.vehicle}</Text> : null}
                   {d.guide ? <Text style={kit.small}>Guide: {d.guide}</Text> : null}
                   {d.totalKm ? <Text style={kit.small}>Distance: {d.totalKm} km</Text> : null}

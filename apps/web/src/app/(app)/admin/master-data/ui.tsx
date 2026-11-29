@@ -13,6 +13,8 @@ const SECTIONS = [
   { href: "/admin/master-data/fleet", label: "Vehicles and drivers" },
   { href: "/admin/master-data/guides", label: "Guides" },
   { href: "/admin/master-data/restaurants", label: "Restaurants" },
+  { href: "/admin/master-data/special-requests", label: "Special requests" },
+  { href: "/admin/master-data/arrival-charges", label: "Arrival charges" },
   { href: "/admin/master-data/packages", label: "Packages" },
   { href: "/admin/master-data/promotions", label: "Promotions" },
   { href: "/admin/master-data/info", label: "Info articles" },

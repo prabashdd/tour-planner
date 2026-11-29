@@ -16,6 +16,7 @@ import {
   removeMiscCostAction,
   returnAction,
   savePricingAction,
+  setArrivalChargesAction,
   setExtraKmAction,
   submitAction,
   withdrawAction,
@@ -167,13 +168,42 @@ export function ExtraKmForm({ quotation }: { quotation: QuotationView }) {
   );
 }
 
+export type ArrivalChargeRow = { id: number; name: string; mandatory: boolean; defaultCents: number | null; managerCents: number | null };
+
+/** The charges of the arrival day on this quotation, with Head Office's default and the Manager's own amount (ADR 0050). */
+function ArrivalChargesForm({ quotation, charges }: { quotation: QuotationView; charges: ArrivalChargeRow[] }) {
+  const money = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2));
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-bold">Arrival day charges</h3>
+      <ActionForm action={setArrivalChargesAction} className="flex flex-col gap-3">
+        <input type="hidden" name="quotationId" value={quotation.id} />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {charges.map((c) => (
+            <label key={c.id} className={label}>
+              {c.name} ({c.mandatory ? "Mandatory" : "On request"}), USD
+              <input name={`amount.${c.id}`} inputMode="decimal" defaultValue={money(c.managerCents)} placeholder={c.defaultCents === null ? "No default price" : `Default ${money(c.defaultCents)}`} className={input} />
+            </label>
+          ))}
+        </div>
+        <div>
+          <SubmitButton variant="secondary">Save amounts</SubmitButton>
+        </div>
+      </ActionForm>
+      <p className="text-xs text-muted">The Agent asks for the charges; the amounts are Head Office&apos;s defaults unless you type one here. Leave a box blank to use the default. Each is its own line, priced with the Agent&apos;s markup. Changes are recorded.</p>
+    </div>
+  );
+}
+
 /** The Manager's review: add costs (FR-18, FR-6.6), then approve or return with comments (FR-10.3). */
 export function ReviewPanel({
   quotation,
   miscTypes,
   destinations,
+  arrivalCharges,
 }: {
   quotation: QuotationView;
+  arrivalCharges: ArrivalChargeRow[];
   miscTypes: { id: number; name: string; byNationality: boolean }[];
   destinations: { id: number; name: string; nights: number }[];
 }) {
@@ -240,6 +270,11 @@ export function ReviewPanel({
           <div className="mt-6 border-t border-divider pt-5">
             <ExtraKmForm quotation={quotation} />
           </div>
+          {arrivalCharges.length ? (
+            <div className="mt-6 border-t border-divider pt-5">
+              <ArrivalChargesForm quotation={quotation} charges={arrivalCharges} />
+            </div>
+          ) : null}
 
           {national ? (
             <div className="mt-6 border-t border-divider pt-5">

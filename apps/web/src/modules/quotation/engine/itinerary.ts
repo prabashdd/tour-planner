@@ -59,6 +59,10 @@ export type DayFacts = {
   mealPlan: string | null;
   mealPlanName: string | null;
   outsideKm: number;
+  /** The extra meal bought outside the hotel on the arrival or departure day ("breakfast", "lunch", "dinner"). */
+  outsideMeal?: string | null;
+  /** The special requests held this day, in words. */
+  specials?: string[];
   extraKm: number;
   activities: { id: string; name: string; minutes: number; note?: string; details?: { offsetMin: number | null; text: string }[] }[];
   /** The Agent's own note for the day. */
@@ -89,6 +93,8 @@ export type ItineraryDay = {
   timeline: TimelineEntry[];
   mealPlanName: string | null;
   mealNote: string | null;
+  /** The conference or gala dinner held this day, with what it includes and the add-ons chosen (ADR 0049). Missing on a quotation priced before it existed. */
+  specials?: string[];
   agentNote: string | null;
   vehicle: string | null;
   guide: string | null;
@@ -201,8 +207,9 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
   if (w.availableMin === 0 && d.activities.length === 0 && (d.isFirst || d.isLast)) {
     warnings.push(d.isFirst ? "Nothing realistic fits on the arrival day with this flight time." : "Nothing realistic fits on the departure day with this flight time.");
   }
+  const outside = d.outsideMeal ? `extra meal, ${d.outsideMeal}, outside the hotel` : "other meals outside the hotel";
   const mealNote =
-    d.mealPlanName === null ? null : d.outsideKm > 0 ? `${d.mealPlanName}; other meals outside the hotel (+${d.outsideKm} km)` : d.mealPlanName;
+    d.mealPlanName === null ? (d.outsideKm > 0 ? `${outside[0]!.toUpperCase()}${outside.slice(1)} (+${d.outsideKm} km)` : null) : d.outsideKm > 0 ? `${d.mealPlanName}; ${outside} (+${d.outsideKm} km)` : d.mealPlanName;
 
   return {
     date: d.date,
@@ -212,6 +219,7 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
     timeline,
     mealPlanName: d.mealPlanName,
     mealNote,
+    specials: d.specials ?? [],
     agentNote: d.agentNote?.trim() || null,
     vehicle: d.vehicle,
     guide: d.guide,

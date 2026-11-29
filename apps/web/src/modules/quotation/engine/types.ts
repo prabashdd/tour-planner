@@ -5,6 +5,8 @@ import type { ItineraryDay } from "./itinerary";
 export type Section =
   | "ACCOMMODATION"
   | "INCLUSIONS"
+  | "ARRIVAL"
+  | "SPECIAL"
   | "TRANSPORT"
   | "EXTRA_MILEAGE"
   | "DRIVER_COSTS"
@@ -18,6 +20,8 @@ export type Section =
 export const SECTION_LABEL: Record<Section, string> = {
   ACCOMMODATION: "Accommodation",
   INCLUSIONS: "Hotel inclusions",
+  ARRIVAL: "Arrival day charges",
+  SPECIAL: "Special requests",
   TRANSPORT: "Transport",
   EXTRA_MILEAGE: "Outside-meal mileage",
   DRIVER_COSTS: "Driver and trip expenses",

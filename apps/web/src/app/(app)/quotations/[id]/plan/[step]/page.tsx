@@ -2,21 +2,26 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { photoButtonIds } from "@/components/place-photos-button";
+import { RESTAURANT_CATEGORIES, SPECIAL_EVENTS, SPECIAL_REQUEST_MIN_GUESTS } from "@/modules/masterdata";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import {
   getAttractionRefs,
   getDestinationNames,
   listDestinations,
+  listArrivalCharges,
   listDietaryCategories,
   listMealPlans,
+  listOfferedDietaryCategories,
   listNationalities,
   listPropertyTypes,
   ratedDestinations,
   restaurantsOpen,
   seasonFor,
+  hotelsWithSpecialRate,
+  specialItemsFor,
 } from "@/modules/masterdata/server";
-import { addDaysIso, badgeFor, segmentsOf, STATUS_LABEL, STEPS, stepApplies, stepFromSlug, TRIP_TYPE_LABEL, TRIP_TYPES, tripDates, tripNights, weekday, type StepNumber } from "@/modules/quotation";
+import { addDaysIso, badgeFor, segmentOnDate, segmentsOf, STATUS_LABEL, STEPS, stepApplies, stepFromSlug, TRIP_TYPE_LABEL, TRIP_TYPES, tripDates, tripNights, weekday, type StepNumber } from "@/modules/quotation";
 import { activityChoices, otherHotelOptions, stayOptions, transportFacts, type StayOptions } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { loadQuotation, one, parseId } from "../../../_lib/load";
@@ -28,7 +33,8 @@ import { ViewSwitch } from "../../../_components/view-switch";
 import { StayStep, type HotelFilterState, type OtherHotels } from "../../../_components/stay-step";
 import { TransportStep } from "../../../_components/transport-step";
 import { TripForm } from "../../../_components/trip-form";
-import { saveDestinationsAction, saveMealsAction, saveTripAction } from "../../../actions";
+import { saveDestinationsAction, saveMealsAction, saveSpecialRequestsAction, saveTripAction } from "../../../actions";
+import { SpecialRequestsForm, type SpecialEventView } from "../../../_components/special-requests-form";
 import { shortDate, weekdayDate } from "../../../_components/quote-view";
 
 export const metadata: Metadata = { title: "Plan Tour" };
@@ -166,12 +172,14 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
       }
       case 4: {
         const segments = segmentsOf(plan);
-        const dates = tripDates(plan).slice(0, -1);
-        const [mealPlans, diets, extraKm] = await Promise.all([listMealPlans(), listDietaryCategories(), getSetting("pricing.outside_meal_extra_km")]);
+        // the nights and the departure day: the arrival day and the departure day can have an extra meal too
+        const dates = tripDates(plan);
+        const [diets, extraKm] = await Promise.all([listOfferedDietaryCategories(), getSetting("pricing.outside_meal_extra_km")]);
         const names = await getDestinationNames(segments.map((s) => s.destinationId));
         const nights: MealNight[] = [];
-        for (const date of dates) {
-          const seg = segments.find((s) => date >= s.checkIn && date < s.checkOut);
+        for (const [i, date] of dates.entries()) {
+          const kind = i === 0 ? "ARRIVAL" : i === dates.length - 1 ? "DEPARTURE" : "NIGHT";
+          const seg = kind === "DEPARTURE" ? segments[segments.length - 1] : segments.find((s) => date >= s.checkIn && date < s.checkOut);
           const stay = seg ? priced.stays.find((s) => s.position === seg.position) : undefined;
           // a hotel can be chosen yet unpriceable on some meal plan: meals must stay editable so the Agent can fix it
           const chosen = !!seg && plan.stays.some((s) => s.position === seg.position);
@@ -181,23 +189,63 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
           const restaurants = seg && stay ? await restaurantsOpen(seg.destinationId, date, Object.keys(dietary).map(Number)) : [];
           nights.push({
             date,
-            label: `${weekdayDate(date)}${weekday(date) === 1 ? " (a Monday)" : ""}`,
+            kind,
+            // a Bed and Breakfast night saved with "dinner outside" before the meals could be chosen shows that dinner as ticked
+            extraMeals: saved?.extraMeals.length ? saved.extraMeals : saved?.outsideDinner ? ["DINNER"] : [],
+            label: `${weekdayDate(date)}${kind === "ARRIVAL" ? ", arrival day" : kind === "DEPARTURE" ? ", departure day" : ""}${weekday(date) === 1 ? " (a Monday)" : ""}`,
             destinationName: seg ? names.get(seg.destinationId) ?? "" : "",
             hotel: stay?.property ?? (chosen ? "Hotel chosen" : null),
             problem,
-            mealPlan: saved?.mealPlan ?? "BB",
+            mealPlan: kind === "DEPARTURE" ? "" : (saved?.mealPlan ?? "BB"),
             outsideMeals: saved?.outsideMeals ?? false,
-            outsideDinner: saved?.outsideDinner ?? false,
             dietary,
+            // each meal has its own restaurant; a day saved before that has one for all its meals
+            mealRestaurants: Object.fromEntries((saved?.mealRestaurants ?? []).map((m) => [m.meal, m.restaurantId])),
             restaurantId: saved?.restaurantId ?? null,
-            restaurants: restaurants.map((r) => ({ id: r.id, name: r.name })),
+            restaurants: restaurants.map((r) => ({ id: r.id, name: r.name, category: r.category })),
           });
         }
         if (!dates.length) return <Alert tone="info">Set the trip dates first.</Alert>;
+        // the charges of the arrival day (ADR 0050): the mandatory ones are shown as included, the on-request ones can be ticked; no prices for the Agent
+        const arrivalOffer = plan.tripType === "ACCOMMODATION_ONLY" ? [] : (await listArrivalCharges()).filter((c) => c.active);
+        const arrival = arrivalOffer.length
+          ? { mandatory: arrivalOffer.filter((c) => c.mandatory).map((c) => c.name), optional: arrivalOffer.filter((c) => !c.mandatory).map((c) => ({ id: c.id, name: c.name, checked: plan.arrivalCharges.requested.includes(c.id) })) }
+          : null;
+        // ADR 0049: only a group of 11 or more can add a conference or a gala dinner; the box is hidden for a smaller one (and saving the trip drops them)
+        const showSpecial = priced.summary.guests >= SPECIAL_REQUEST_MIN_GUESTS;
+        const specialEvents: SpecialEventView[] = [];
+        const restaurantsByDate: Record<string, { id: number; name: string; category: string | null }[]> = {};
+        if (showSpecial) {
+          for (const e of SPECIAL_EVENTS) {
+            const items = await specialItemsFor(e.code);
+            const current = plan.specialRequests.find((r) => r.event === e.code);
+            specialEvents.push({
+              code: e.code,
+              name: e.name,
+              venues: [...e.venues],
+              includes: items.includes.map((i) => i.name),
+              addOns: items.addOns.map((a) => ({ id: a.id, name: a.name })),
+              hotels: await hotelsWithSpecialRate(e.code),
+              current: current ? { date: current.date, venue: current.venue, propertyId: current.propertyId, restaurantId: current.restaurantId, addOnIds: current.addOnIds } : null,
+            });
+          }
+          for (const date of tripDates(plan)) {
+            const seg = segmentOnDate(segments, date);
+            restaurantsByDate[date] = seg ? (await restaurantsOpen(seg.destinationId, date)).map((r) => ({ id: r.id, name: r.name, category: r.category })) : [];
+          }
+        }
         return (
-          <Card title="Extra Meals, day by day" description="The meal plan is the one chosen with each hotel. Here you add the extra meals bought outside the hotel, the dietary needs and a restaurant for each night. Nights open once the hotel and room are chosen.">
-            <MealsForm action={saveMealsAction} quotationId={id} nights={nights} mealPlans={mealPlans.map((m) => ({ code: m.code, name: m.name }))} dietary={diets.map((d) => ({ id: d.id, name: d.name }))} guests={priced.summary.guests} extraKm={Number(extraKm)} tripType={plan.tripType} />
+          <>
+          <Card title="Extras, day by day" description="Add the extra meals bought outside the hotel, the dietary needs and a restaurant for each day, the arrival day and the departure day included. Days open once the hotel and room are chosen.">
+            <MealsForm action={saveMealsAction} quotationId={id} nights={nights} dietary={diets.map((d) => ({ id: d.id, name: d.name }))} guests={priced.summary.guests} extraKm={Number(extraKm)} tripType={plan.tripType} categories={[...RESTAURANT_CATEGORIES]} arrival={arrival} />
           </Card>
+          {showSpecial ? (
+            <Card title="Special Requests" description={`For groups of ${SPECIAL_REQUEST_MIN_GUESTS} or more guests: a conference or a gala dinner. Each is priced from the hotel's or restaurant's own rates, per person for the package and the add-ons as Head Office has set them.`}>
+              <div id="special-requests" />
+              <SpecialRequestsForm action={saveSpecialRequestsAction} quotationId={id} events={specialEvents} dates={tripDates(plan).map((d) => ({ value: d, label: weekdayDate(d) }))} restaurantsByDate={restaurantsByDate} />
+            </Card>
+          ) : null}
+          </>
         );
       }
       case 5: {

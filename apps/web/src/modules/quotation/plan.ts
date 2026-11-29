@@ -4,6 +4,7 @@
  * Pure and isomorphic: no database, no clock.
  */
 import { z } from "zod";
+import { SPECIAL_EVENT_CODES } from "@/modules/masterdata";
 
 export const TRIP_TYPES = ["ROUND_TOUR", "ACCOMMODATION_ONLY", "TRANSPORT_ONLY"] as const;
 export type TripType = (typeof TRIP_TYPES)[number];
@@ -12,6 +13,11 @@ export const TRIP_TYPE_LABEL: Record<TripType, string> = {
   ACCOMMODATION_ONLY: "Accommodation Only",
   TRANSPORT_ONLY: "Transport Only",
 };
+
+/** The meals that can be bought outside the hotel on any day of the trip, one or more (Extra Meals step). */
+export const EXTRA_MEALS = ["BREAKFAST", "LUNCH", "DINNER"] as const;
+export type ExtraMeal = (typeof EXTRA_MEALS)[number];
+export const EXTRA_MEAL_LABEL: Record<ExtraMeal, string> = { BREAKFAST: "Breakfast", LUNCH: "Lunch", DINNER: "Dinner" };
 
 export const GUIDE_TYPES = ["DRIVER", "CHAUFFEUR", "NATIONAL"] as const;
 export type GuideType = (typeof GUIDE_TYPES)[number];
@@ -80,7 +86,11 @@ export const planSchema = z.object({
         /** FR-4.8: dinner bought outside the hotel on a BB day. */
         outsideDinner: z.boolean().default(false),
         dietary: z.array(z.object({ dietaryId: id, guests: z.number().int().min(1).max(500) })).default([]),
-        /** A restaurant for the meals taken outside, picked from the ones open that day. */
+        /** The meals bought outside the hotel on the arrival day (Breakfast, Lunch) or the departure day (Lunch, Dinner); any of them adds the extra distance like the other outside meals. */
+        extraMeals: z.array(z.enum(EXTRA_MEALS)).max(3).default([]),
+        /** The restaurant of each of those meals: Breakfast, Lunch and Dinner can be at different restaurants. */
+        mealRestaurants: z.array(z.object({ meal: z.enum(EXTRA_MEALS), restaurantId: id })).max(3).default([]),
+        /** The restaurant for all of the day's meals outside, from before each meal had its own (`mealRestaurants`): kept for quotations made then. */
         restaurantId: id.nullable().default(null),
       }),
     )
@@ -121,6 +131,35 @@ export const planSchema = z.object({
         .default([]),
     })
     .default({ vehicleTypeId: null, guideType: null, legKm: [], extraKm: [], costs: [] }),
+  /**
+   * Special requests of a group of 11 or more (ADR 0049): a conference or a gala dinner on one date, at the hotel the group sleeps in that
+   * day or, for the gala dinner, at a restaurant of the destination, with the add-ons the Agent ticked. Priced from the venue's rates.
+   */
+  specialRequests: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(40),
+        event: z.enum(SPECIAL_EVENT_CODES),
+        date: iso,
+        venue: z.enum(["HOTEL", "RESTAURANT"]).default("HOTEL"),
+        /** A hotel venue: null is the hotel where the group sleeps that day; otherwise another hotel the Agent chose. */
+        propertyId: id.nullable().default(null),
+        restaurantId: id.nullable().default(null),
+        addOnIds: z.array(id).max(20).default([]),
+      }),
+    )
+    .max(10)
+    .default([]),
+  /**
+   * The charges of the arrival day (ADR 0050). The mandatory ones (Airport Parking, Airport Entrance) apply to every trip with transport; the Agent
+   * ticks the on-request ones. The price is Head Office's default unless a Manager set an amount for this quotation (US cents).
+   */
+  arrivalCharges: z
+    .object({
+      requested: z.array(id).max(20).default([]),
+      amounts: z.array(z.object({ chargeId: id, amountCents: z.number().int().min(0).max(100_000_000) })).max(20).default([]),
+    })
+    .default({ requested: [], amounts: [] }),
   /** The Agent's own note for a day, shown on that day of the itinerary (FR-8.2: the Agent can adjust the generated itinerary). */
   dayNotes: z.array(z.object({ date: iso, note: z.string().max(400) })).max(120).default([]),
   promotionId: id.nullable().default(null),

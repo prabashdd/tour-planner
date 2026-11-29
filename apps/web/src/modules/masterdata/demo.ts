@@ -6,6 +6,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { getDb, type Database, type Tx } from "@/modules/shared/server";
 import { markRated } from "./legacy-import";
+import { RESTAURANT_CATEGORIES } from "./restaurant-categories";
 import * as t from "./schema";
 
 export type DemoReport = Record<string, number>;
@@ -161,9 +162,9 @@ async function run(tx: Tx): Promise<DemoReport> {
     const destinationId = dest.get(city);
     if (!destinationId) continue;
     for (const [i, name] of [`Demo ${city} Spice Kitchen`, `Demo ${city} Garden Cafe`].entries()) {
-      const [r] = await tx.insert(t.restaurant).values({ destinationId, name, source: "DEMO" }).returning({ id: t.restaurant.id });
+      const [r] = await tx.insert(t.restaurant).values({ destinationId, name, category: RESTAURANT_CATEGORIES[restaurants % RESTAURANT_CATEGORIES.length], source: "DEMO" }).returning({ id: t.restaurant.id });
       await tx.insert(t.restaurantClosedDay).values({ restaurantId: r!.id, dayOfWeek: i === 0 ? 1 : 0 });
-      const ids = [diets.get("Vegetarian"), i === 0 ? diets.get("Halal") : diets.get("Vegan")].filter((v): v is number => !!v);
+      const ids = [diets.get("Veg"), i === 0 ? diets.get("Halal") : diets.get("Jain Veg")].filter((v): v is number => !!v);
       if (ids.length) await tx.insert(t.restaurantDietary).values(ids.map((dietaryId) => ({ restaurantId: r!.id, dietaryId })));
       restaurants++;
     }
@@ -186,6 +187,7 @@ async function run(tx: Tx): Promise<DemoReport> {
   report.hotels = hotels;
 
   await markRated(tx);
+  report.specialRates = await seedDemoSpecialRates(tx);
   return report;
 }
 
@@ -246,8 +248,8 @@ async function insertDemoHotel(tx: Tx, h: DemoHotel, ctx: HotelContext): Promise
           { propertyId, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: "Demo: extra bed available." },
         ],
   );
-  const dietIds = [diets.get("Vegetarian"), diets.get("Vegan"), (h.stars ?? 0) >= 4 ? diets.get("Halal") : undefined].filter((v): v is number => !!v);
-  await tx.insert(t.propertyDietary).values(dietIds.map((dietaryId, i) => ({ propertyId, dietaryId, onRequest: i === 1 })));
+  const dietIds = [diets.get("Veg"), diets.get("Jain Veg"), (h.stars ?? 0) >= 4 ? diets.get("Halal") : undefined].filter((v): v is number => !!v);
+  if (dietIds.length) await tx.insert(t.propertyDietary).values(dietIds.map((dietaryId, i) => ({ propertyId, dietaryId, onRequest: i === 1 })));
   if (inclusions.length) await tx.insert(t.propertyInclusion).values(inclusions.slice(0, 2).map((i) => ({ propertyId, inclusionId: i.id, cost: null })));
 
   const periods = await tx
@@ -313,6 +315,45 @@ export async function seedMissingDemoHotels(db: Database = getDb()): Promise<{ a
       if (await insertDemoHotel(tx, h, ctx)) added.push(h.name);
     }
     await markRated(tx);
+    await seedDemoSpecialRates(tx);
     return { added };
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Special requests (ADR 0049): invented conference and gala dinner rates
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Event, add-on (null: the package), how it is charged and the invented price in US dollars. */
+const DEMO_SPECIAL_RATES: { event: "FULL_DAY_CONFERENCE" | "HALF_DAY_CONFERENCE" | "GALA_DINNER"; item: string | null; per: "PERSON" | "EVENT"; usd: string; hotel: boolean }[] = [
+  { event: "FULL_DAY_CONFERENCE", item: null, per: "PERSON", usd: "45.00", hotel: true },
+  { event: "FULL_DAY_CONFERENCE", item: "LED Panel", per: "EVENT", usd: "150.00", hotel: true },
+  { event: "FULL_DAY_CONFERENCE", item: "Sound system", per: "EVENT", usd: "120.00", hotel: true },
+  { event: "FULL_DAY_CONFERENCE", item: "Projector", per: "EVENT", usd: "80.00", hotel: true },
+  { event: "HALF_DAY_CONFERENCE", item: null, per: "PERSON", usd: "30.00", hotel: true },
+  { event: "HALF_DAY_CONFERENCE", item: "LED Panel", per: "EVENT", usd: "100.00", hotel: true },
+  { event: "HALF_DAY_CONFERENCE", item: "Sound system", per: "EVENT", usd: "80.00", hotel: true },
+  { event: "HALF_DAY_CONFERENCE", item: "Projector", per: "EVENT", usd: "50.00", hotel: true },
+  { event: "GALA_DINNER", item: null, per: "PERSON", usd: "55.00", hotel: true },
+  { event: "GALA_DINNER", item: null, per: "PERSON", usd: "40.00", hotel: false },
+  ...(["Hard Liquor|PERSON|20.00", "Dancing Group|EVENT|300.00", "Dancing Girls|EVENT|250.00", "DJ|EVENT|200.00", "Compere|EVENT|150.00", "Chief Guest|EVENT|100.00"] as const).flatMap((x) => {
+    const [item, per, usd] = x.split("|") as [string, "PERSON" | "EVENT", string];
+    return [true, false].map((hotel) => ({ event: "GALA_DINNER" as const, item, per, usd, hotel }));
+  }),
+];
+
+/** Give every DEMO hotel and DEMO restaurant the invented conference and gala dinner rates it does not have yet (a restaurant: the gala dinner only). */
+async function seedDemoSpecialRates(tx: Tx): Promise<number> {
+  const items = new Map((await tx.select().from(t.specialItem)).map((i) => [i.name, i.id]));
+  if (!items.size) return 0;
+  const hotels = await tx.select({ id: t.property.id }).from(t.property).where(eq(t.property.source, "DEMO"));
+  const restaurants = await tx.select({ id: t.restaurant.id }).from(t.restaurant).where(eq(t.restaurant.source, "DEMO"));
+  const rows: (typeof t.specialRate.$inferInsert)[] = [];
+  for (const r of DEMO_SPECIAL_RATES) {
+    const itemId = r.item === null ? null : (items.get(r.item) ?? undefined);
+    if (itemId === undefined) continue;
+    for (const v of r.hotel ? hotels : restaurants) rows.push({ eventCode: r.event, itemId, propertyId: r.hotel ? v.id : null, restaurantId: r.hotel ? null : v.id, per: r.per, amount: r.usd, source: "DEMO" });
+  }
+  for (let i = 0; i < rows.length; i += 500) await tx.insert(t.specialRate).values(rows.slice(i, i + 500)).onConflictDoNothing();
+  return rows.length;
 }

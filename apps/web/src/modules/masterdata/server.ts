@@ -26,6 +26,9 @@ export {
   guideRulesFor,
   listDestinations,
   listDietaryCategories,
+  listOfferedDietaryCategories,
+  listRecordableDietaryCategories,
+  standardDietaryIds,
   listMealPlans,
   listVehicleChoices,
   listMiscCostTypes,
@@ -166,3 +169,7 @@ export {
   saveSeason,
 } from "./manage-other";
 export type { InfoCategory, InfoInput, PackageInput, PromotionInput, RestaurantInput, SeasonInput } from "./manage-other";
+export { deleteSpecialRate, getSpecialRate, hotelsWithSpecialRate, listSpecialItems, listSpecialRates, saveSpecialItem, saveSpecialRate, specialItemsFor, specialRatesAt, venueNames, venueOptions } from "./special";
+export type { SpecialItemInput, SpecialItemRow, SpecialRate, SpecialRateInput } from "./special";
+export { listArrivalCharges, saveArrivalCharge } from "./arrival";
+export type { ArrivalCharge, ArrivalChargeInput } from "./arrival";

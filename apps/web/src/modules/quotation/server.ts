@@ -29,6 +29,7 @@ export {
   saveDayNote,
   saveDestinations,
   saveMeals,
+  saveSpecialRequests,
   setStayMealPlan,
   saveNotes,
   savePricing,
@@ -36,8 +37,8 @@ export {
   saveTrip,
   setTukTuk,
 } from "./operations";
-export type { ActivityInput, DayMealInput, DestinationsInput, StayInput, TransportInput, TripInput } from "./operations";
-export { addGuideAccommodation, addMiscCost, addTransportCost, removeMiscCost, removeTransportCost, setDayExtraKm, setManagerExtraKm } from "./misc";
+export type { ActivityInput, DayMealInput, DestinationsInput, SpecialRequestInput, StayInput, TransportInput, TripInput } from "./operations";
+export { addGuideAccommodation, addMiscCost, addTransportCost, removeMiscCost, removeTransportCost, setArrivalChargeAmounts, setDayExtraKm, setManagerExtraKm } from "./misc";
 export type { TransportCostInput } from "./misc";
 export { activityChoices, otherHotelOptions, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, CityTourChoice, CityTourStopChoice, DayChoices, StayOptions } from "./options";

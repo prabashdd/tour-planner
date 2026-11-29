@@ -167,7 +167,7 @@ export async function renderItineraryDocx(ctx: DocumentContext): Promise<Buffer>
     const row = pics?.length ? await pictureRow(pics) : null;
     if (row) body.push(para("", { after: 20 }), row);
     if (d.agentNote) body.push(para([small(`Note: ${d.agentNote}`)], { before: 60 }));
-    const facts = [d.mealNote ? `Meals: ${d.mealNote}` : "", d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : "", d.totalKm ? `Distance: ${d.totalKm} km` : ""].filter(Boolean);
+    const facts = [d.mealNote ? `Meals: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : "", d.totalKm ? `Distance: ${d.totalKm} km` : ""].filter(Boolean);
     if (facts.length) body.push(para([small(facts.join("   ·   "))], { before: 80, after: 80, shade: true }));
     if (stay) {
       body.push(para([t("Tonight: " + stay.property, { bold: true }), t(`, ${stay.destination} · ${stay.roomType}`)], { before: 60, after: 20 }));

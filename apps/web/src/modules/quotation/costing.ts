@@ -174,7 +174,7 @@ export async function seedSheetFromPlan(db: DbOrTx, plan: Plan, priced: PricedQu
   // change in Step 6 reaches the sheet. The rest (inclusions, Manager costs, the guide's fees) goes in "others", per person.
   let others = 0;
   for (const l of priced.lines) {
-    if (l.section === "INCLUSIONS" || l.section === "MISC" || l.section === "GUIDE") others += l.costCents / 100 / persons;
+    if (l.section === "INCLUSIONS" || l.section === "SPECIAL" || l.section === "ARRIVAL" || l.section === "MISC" || l.section === "GUIDE") others += l.costCents / 100 / persons;
   }
   sheet.othersPp = Math.round(others * 100) / 100;
   sheet.notes = "Built from the Agent's plan. The driver's trip expenses are covered by the daily rates here.";

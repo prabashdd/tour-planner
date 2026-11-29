@@ -506,6 +506,9 @@ export async function returnToAgent(actor: SessionUser, id: number, comment: str
 async function lockFinalized(tx: Tx, row: Row, actor: SessionUser, kind: "APPROVED" | "FINALIZED", comment: string | null) {
   const result = await priceFor(tx, row);
   assertComplete(result);
+  // an arrival day charge with no price is only a warning for the Agent; whoever approves must have set it (ADR 0050)
+  const unpriced = result.priced.issues.find((i) => i.code.startsWith("arrival_price_"));
+  if (unpriced) throw new DomainError("incomplete", `This quotation is not complete yet: ${unpriced.message.replace(" It is not in the price yet.", "")} Set the amount under Arrival day charges first.`);
   const validityDays = Number(await getSetting("quotation.validity_days", tx));
   const until = new Date(Date.now() + validityDays * 86_400_000).toISOString().slice(0, 10);
   const now = new Date();

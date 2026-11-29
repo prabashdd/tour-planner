@@ -3,7 +3,7 @@
  * submitted, and the day-by-day itinerary. Pure: the facts come from facts.ts, the arithmetic from engine/.
  */
 import { lkrToUsd, multiply, type Cents } from "@/modules/shared";
-import { addDaysIso, GUIDE_TYPE_LABEL, guestCount, segmentOnDate, segmentsOf, tripDates, tripNights, TRANSPORT_COST_LABEL, type Plan } from "./plan";
+import { addDaysIso, EXTRA_MEAL_LABEL, GUIDE_TYPE_LABEL, guestCount, segmentOnDate, segmentsOf, tripDates, tripNights, TRANSPORT_COST_LABEL, type Plan } from "./plan";
 import { chauffeurLimitIssue, checkPlan, mealPlanOf, outsideMealKm } from "./engine/rules";
 import { buildItineraryDay, dayWindow, driveMinutes, type DayFacts, type ItineraryDay } from "./engine/itinerary";
 import { computeTotals, type PromotionInput } from "./engine/totals";
@@ -117,6 +117,55 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
     }
   }
 
+  // ---- the arrival day charges (ADR 0050): once each, on the first day
+  for (const c of facts.arrival) {
+    if (c.chargedCents === null) {
+      // a warning, so the Agent can still send it for review: the Manager enters the amount there, and the quotation cannot be approved without it (service.ts)
+      addIssue(`arrival_price_${c.id}`, plan.tripType === "TRANSPORT_ONLY" ? 5 : 4, "warning", `No price is set for ${c.name} on the arrival day. The Manager enters it when reviewing, or Head Office sets a default (Master data > Arrival charges). It is not in the price yet.`);
+      continue;
+    }
+    lines.push({
+      key: `arrival-${c.id}`,
+      section: "ARRIVAL",
+      label: `Arrival day: ${c.name}`,
+      detail: [c.mandatory ? "Mandatory" : "Requested", c.managerCents !== null ? "amount set by the Manager" : ""].filter(Boolean).join("; "),
+      quantity: 1,
+      unitCents: c.chargedCents,
+      costCents: c.chargedCents,
+      taxable: false,
+      day: plan.startDate ?? undefined,
+    });
+  }
+
+  // ---- special requests of a group (ADR 0049): the package per person, the add-ons once or per person, from the venue's own rates
+  if (hasStays && facts.specials.length) {
+    // infants stay free; the package is charged for adults and kids
+    const payers = plan.adults + plan.kidAges.length;
+    const guestsText = `${payers} guest${payers === 1 ? "" : "s"}`;
+    for (const sp of facts.specials) {
+      const where = sp.venueName ? `${sp.eventName} at ${sp.venueName}` : sp.eventName;
+      if (sp.venueProblem) {
+        addIssue(`special_venue_${sp.entry.id}`, 4, "error", `${sp.eventName} on ${sp.entry.date}: ${sp.venueProblem}`);
+        continue;
+      }
+      const charge = (key: string, label: string, detail: string, unit: { unitCents: Cents; per: "PERSON" | "EVENT" }) => {
+        const quantity = unit.per === "PERSON" ? payers : 1;
+        lines.push({ key, section: "SPECIAL", label, detail, quantity, unitCents: unit.unitCents, costCents: multiply(unit.unitCents, quantity), taxable: false, day: sp.entry.date });
+      };
+      if (!sp.package) {
+        addIssue(`special_rate_${sp.entry.id}`, 4, "error", `No rate is set for ${where}. Ask Head Office to add it (Master data > Special requests), or choose another place.`);
+      } else {
+        const detail = [sp.entry.date, sp.includes.length ? `includes ${sp.includes.join(", ")}` : "", sp.package.per === "PERSON" ? `per person for ${guestsText}` : "for the event"].filter(Boolean).join("; ");
+        charge(`special-${sp.entry.id}`, where, detail, sp.package);
+      }
+      for (const a of sp.addOns) {
+        if (!a.unit) addIssue(`special_addon_${sp.entry.id}_${a.id}`, 4, "error", `No rate is set for ${a.name} at ${sp.venueName ?? where}. Ask Head Office to add it, or untick it.`);
+        else charge(`special-${sp.entry.id}-${a.id}`, `${a.name} (${sp.eventName})`, [sp.entry.date, a.unit.per === "PERSON" ? `per person for ${guestsText}` : "for the event"].join("; "), a.unit);
+      }
+    }
+  }
+
+
   // ---- transport and guide (FR-5, FR-6)
   const tr = facts.transport;
   let totalKm = 0;
@@ -206,7 +255,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
           key: `outside-${d.date}`,
           section: "EXTRA_MILEAGE",
           label: `Meals outside the hotel: +${km} km`,
-          detail: `${d.date}, ${facts.mealPlanNames[mealPlanOf(d)] ?? mealPlanOf(d)}`,
+          detail: d.extraMeals.length ? `${d.date}, ${d.extraMeals.map((m) => EXTRA_MEAL_LABEL[m].toLowerCase()).join(" and ")}` : `${d.date}, ${facts.mealPlanNames[mealPlanOf(d)] ?? mealPlanOf(d)}`,
           quantity: km,
           unitCents: outsideRate ? money(outsideRate) : 0,
           costCents: outsideRate && outsideRate.cents > 0 ? money({ cents: multiply(outsideRate.cents, km), currency: outsideRate.currency }) : 0,
@@ -366,7 +415,7 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
     const moveLeg = facts.legs.find((l) => l.role === "MOVE" && l.date === date);
     const day = plan.days.find((d) => d.date === date);
     const planCode = hasStays && !isLast ? mealPlanOf(day) : null;
-    const outsideKm = hasStays && !isLast && day ? outsideMealKm(day, facts.settings.outsideKm) : 0;
+    const outsideKm = hasStays && day ? outsideMealKm(day, facts.settings.outsideKm) : 0;
     const extraKm = plan.transport.extraKm.filter((e) => e.date === date).reduce((s, e) => s + e.km, 0);
     const checkOutProperty = isLast ? stay?.property : seg && date === seg.checkIn ? previousStay?.property : undefined;
     const facts_: DayFacts = {
@@ -389,6 +438,10 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
       mealPlan: planCode,
       mealPlanName: planCode ? facts.mealPlanNames[planCode] ?? planCode : null,
       outsideKm,
+      outsideMeal: day?.extraMeals.length ? day.extraMeals.map((m) => EXTRA_MEAL_LABEL[m].toLowerCase()).join(" and ") : null,
+      specials: facts.specials
+        .filter((sp) => sp.entry.date === date && !sp.venueProblem)
+        .map((sp) => `${sp.eventName}${sp.venueName ? ` at ${sp.venueName}` : ""}${sp.includes.length ? `, includes ${sp.includes.join(" and ").toLowerCase()}` : ""}${sp.addOns.length ? `; add-ons: ${sp.addOns.map((a) => a.name).join(", ")}` : ""}`),
       extraKm,
       activities: facts.activities.filter((a) => a.entry.date === date && !a.coveredBy).map((a) => ({ id: a.entry.id, name: a.name, minutes: a.minutes, note: a.stopsNote ? a.stopsNote : a.needsTukTuk ? (a.entry.tukTuk === "TUK_TUK" ? "by Tuk Tuk" : a.entry.tukTuk === "WALK" ? "on foot" : undefined) : undefined, details: a.details?.length ? a.details : undefined })),
       guide,

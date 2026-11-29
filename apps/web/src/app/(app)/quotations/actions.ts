@@ -26,19 +26,23 @@ import {
   saveDayNote,
   saveDestinations,
   saveMeals,
+  saveSpecialRequests,
   setStayMealPlan,
   savePricing,
   saveTransport,
   setCityTourStops,
   setCityTourTexts,
   setDayExtraKm,
+  setArrivalChargeAmounts,
   setManagerExtraKm,
   saveTrip,
   setTukTuk,
   submitForReview,
   withdrawSubmission,
   type DayMealInput,
+  type SpecialRequestInput,
 } from "@/modules/quotation/server";
+import { SPECIAL_EVENT_CODES } from "@/modules/masterdata";
 import { STEPS, stepApplies, type StepNumber } from "@/modules/quotation";
 import { parseUsd } from "@/modules/shared";
 import { bool, errorState, ids, idOrNull, intOrNull, numOrNull, str } from "@/lib/form-data";
@@ -194,20 +198,48 @@ export async function saveMealsAction(_previous: FormState, formData: FormData):
       date,
       mealPlan: str(formData, `mealPlan.${date}`),
       outsideMeals: bool(formData, `outside.${date}`),
-      outsideDinner: bool(formData, `dinner.${date}`),
+      extraMeals: (["BREAKFAST", "LUNCH", "DINNER"] as const).filter((m) => formData.getAll(`extra.${date}`).includes(m)),
       dietary: formData
         .getAll("dietaryId")
         .map((d) => Number(d))
         .map((dietaryId) => ({ dietaryId, guests: intOrNull(formData, `diet.${date}.${dietaryId}`) ?? 0 }))
         .filter((x) => x.guests > 0),
       restaurantId: idOrNull(formData, `restaurant.${date}`),
+      mealRestaurants: (["BREAKFAST", "LUNCH", "DINNER"] as const).flatMap((meal) => {
+        const restaurantId = idOrNull(formData, `restaurant.${date}.${meal}`);
+        return restaurantId ? [{ meal, restaurantId }] : [];
+      }),
     }));
-    await saveMeals(actor, id, days);
+    // the arrival day charges are on the same form; the marker says the boxes were on the page, so an unticked one is removed
+    const arrivalRequested = formData.has("arrivalChargesShown") ? ids(formData, "arrivalCharge") : undefined;
+    await saveMeals(actor, id, days, arrivalRequested);
   } catch (error) {
     return errorState(error, formData);
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return afterStep(formData, id, 4);
+}
+
+/** Special Requests of a group of 11 or more (ADR 0049): the conference and gala dinner boxes of the Extra Meals step. */
+export async function saveSpecialRequestsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
+  const id = quotationId(formData);
+  try {
+    const items: SpecialRequestInput[] = SPECIAL_EVENT_CODES.filter((code) => bool(formData, `sr.${code}.on`)).map((event) => ({
+      event,
+      date: str(formData, `sr.${event}.date`),
+      venue: str(formData, `sr.${event}.venue`) === "RESTAURANT" ? "RESTAURANT" : "HOTEL",
+      // "A different hotel" names the hotel; the hotel where the group sleeps names none
+      propertyId: str(formData, `sr.${event}.venue`) === "OTHER_HOTEL" ? idOrNull(formData, `sr.${event}.hotel`) : null,
+      restaurantId: idOrNull(formData, `sr.${event}.restaurant`),
+      addOnIds: ids(formData, `sr.${event}.addon`),
+    }));
+    await saveSpecialRequests(actor, id, items);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  redirect(`/quotations/${id}/plan/meals?saved=1#special-requests`);
 }
 
 export async function saveTransportAction(_previous: FormState, formData: FormData): Promise<FormState> {
@@ -473,6 +505,22 @@ export async function addMiscCostAction(_previous: FormState, formData: FormData
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Added to the quotation.");
+}
+
+/** The Manager's own amounts for the arrival day charges of one quotation (ADR 0050). */
+export async function setArrivalChargesAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    const items = [...formData.keys()]
+      .filter((k) => k.startsWith("amount."))
+      .map((k) => ({ chargeId: Number(k.slice(7)), amountUsd: str(formData, k) }));
+    await setArrivalChargeAmounts(actor, id, items);
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved. The arrival day charges are in the price.");
 }
 
 export async function setExtraKmAction(_previous: FormState, formData: FormData): Promise<FormState> {

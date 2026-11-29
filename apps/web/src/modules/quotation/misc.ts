@@ -4,7 +4,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "@/modules/identity";
-import { getNationality, guideAccommodationRate, listMiscCostTypes, miscCostRate, toUsdCents } from "@/modules/masterdata/server";
+import { getNationality, guideAccommodationRate, listArrivalCharges, listMiscCostTypes, miscCostRate, toUsdCents } from "@/modules/masterdata/server";
 import { DomainError, parseUsd } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
@@ -166,6 +166,40 @@ export async function setManagerExtraKm(actor: SessionUser, quotationId: number,
     await recordEvent(tx, quotationId, actor.id, "EXTRA_KM", value ? `${value} km` : "Removed", { km: value });
     await audit(tx, { actor: actor.id, action: "quotation.extra_km_set", subjectType: "quotation", subjectId: String(quotationId), detail: { km: value } });
     await reprice(tx, { ...row, managerExtraKm: value });
+  });
+}
+
+/**
+ * The Manager's own amount for the arrival day charges of this quotation (ADR 0050), over Head Office's default. A blank amount goes back to
+ * the default. Only the charges that apply (the mandatory ones and the on-request ones the Agent ticked) can be set.
+ */
+export async function setArrivalChargeAmounts(actor: SessionUser, quotationId: number, items: { chargeId: number; amountUsd: string }[]): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no arrival day charges.");
+    const charges = await listArrivalCharges(tx);
+    const applies = new Set(charges.filter((c) => c.active && (c.mandatory || plan.arrivalCharges.requested.includes(c.id))).map((c) => c.id));
+    const fieldErrors: Record<string, string> = {};
+    const amounts: { chargeId: number; amountCents: number }[] = [];
+    for (const it of items) {
+      if (!applies.has(it.chargeId)) throw new DomainError("invalid", "That charge does not apply to this quotation.");
+      const typed = it.amountUsd.trim();
+      if (typed === "") continue;
+      try {
+        const cents = parseUsd(typed);
+        if (cents < 0) throw new Error();
+        amounts.push({ chargeId: it.chargeId, amountCents: cents });
+      } catch {
+        fieldErrors[`amount.${it.chargeId}`] = "Enter an amount such as 25.00";
+      }
+    }
+    if (Object.keys(fieldErrors).length) throw new DomainError("invalid", "Check the amounts.", fieldErrors);
+    // charges that do not apply any more (the Agent unticked one) keep no amount
+    const next: Plan = { ...plan, arrivalCharges: { ...plan.arrivalCharges, amounts } };
+    await recordEvent(tx, quotationId, actor.id, "ARRIVAL_CHARGES", amounts.length ? `${amounts.length} amount(s) set` : "Back to the defaults", { amounts });
+    await audit(tx, { actor: actor.id, action: "quotation.arrival_charges_set", subjectType: "quotation", subjectId: String(quotationId), detail: { amounts } });
+    await repricePlan(tx, row, next);
   });
 }
 

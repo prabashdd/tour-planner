@@ -12,3 +12,6 @@ export const MODULE = "masterdata" as const;
 export type { RateFamily, Source } from "./schema";
 export { RATE_FAMILIES } from "./schema";
 export { websiteLink } from "./website";
+export { RESTAURANT_CATEGORIES, type RestaurantCategory } from "./restaurant-categories";
+export { SPECIAL_EVENTS, SPECIAL_EVENT_CODES, SPECIAL_EVENT_NAME, SPECIAL_REQUEST_MIN_GUESTS, eventVenues } from "./special-events";
+export type { SpecialEventCode, SpecialVenue } from "./special-events";

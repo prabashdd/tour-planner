@@ -21,10 +21,15 @@ import {
   vehicleRatePerKm,
   distanceKm,
   listDietaryCategories,
+  listArrivalCharges,
+  listSpecialItems,
+  specialRatesAt,
+  venueNames,
   type Money,
   type PromotionRef,
   type RoomOption,
 } from "@/modules/masterdata/server";
+import { SPECIAL_EVENT_NAME } from "@/modules/masterdata";
 import { cityTourCharges, inSeason, MONTH_NAMES, tourBody, type BodyLine } from "@/modules/citytour";
 import { getCityTours, loadChargeRules } from "@/modules/citytour/server";
 import { getSetting } from "@/modules/settings/server";
@@ -87,6 +92,23 @@ export type ActivityFacts = {
   details?: BodyLine[];
 };
 
+/** One special request of the plan, with the venue it is held at and what that venue charges for it (ADR 0049). */
+export type SpecialFacts = {
+  entry: Plan["specialRequests"][number];
+  eventName: string;
+  venueName: string | null;
+  /** Why it cannot be priced: no hotel for that day, a restaurant that is gone. */
+  venueProblem: string | null;
+  /** What the venue charges for the package; null when it has no rate for this event. */
+  package: { unitCents: Cents; per: "PERSON" | "EVENT" } | null;
+  addOns: { id: number; name: string; unit: { unitCents: Cents; per: "PERSON" | "EVENT" } | null }[];
+  /** What the package includes, from Head Office's list. */
+  includes: string[];
+};
+
+/** One charge of the arrival day that applies to this quotation: a mandatory one, or an on-request one the Agent ticked (ADR 0050). */
+export type ArrivalChargeFacts = { id: number; name: string; mandatory: boolean; defaultCents: Cents | null; managerCents: Cents | null; chargedCents: Cents | null };
+
 export type Facts = {
   today: string;
   nationalityName: string | null;
@@ -104,6 +126,8 @@ export type Facts = {
   /** The fallback rate for the outside-meal distance when the setting is blank. */
   defaultKmRate: Money | null;
   stays: StayFacts[];
+  specials: SpecialFacts[];
+  arrival: ArrivalChargeFacts[];
   activities: ActivityFacts[];
   tukTukAttractionIds: number[];
   /** Restaurants chosen for outside meals that are not open that day. */
@@ -394,11 +418,52 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
   // ---- restaurants chosen for outside meals must be open that day (FR-4.5)
   const closedRestaurantDays: string[] = [];
   for (const d of plan.days) {
-    if (!d.restaurantId) continue;
+    const chosen = [...(d.restaurantId ? [d.restaurantId] : []), ...d.mealRestaurants.map((m) => m.restaurantId)];
+    if (!chosen.length) continue;
     const seg = segmentOnDate(segments, d.date);
     if (!seg) continue;
     const open = await restaurantsOpen(seg.destinationId, d.date, [], db);
-    if (!open.some((r) => r.id === d.restaurantId)) closedRestaurantDays.push(d.date);
+    if (chosen.some((id) => !open.some((r) => r.id === id))) closedRestaurantDays.push(d.date);
+  }
+
+  // ---- special requests of a group (ADR 0049)
+  const specials: SpecialFacts[] = [];
+  if (plan.specialRequests.length) {
+    const items = await listSpecialItems(db);
+    const venueOf = (entry: Plan["specialRequests"][number]) => {
+      const seg = segmentOnDate(segments, entry.date);
+      return entry.venue === "HOTEL" ? { hotelId: entry.propertyId ?? plan.stays.find((x) => x.position === seg?.position)?.propertyId ?? null, restaurantId: null } : { hotelId: null, restaurantId: entry.restaurantId };
+    };
+    const names = await venueNames(plan.specialRequests.flatMap((e) => venueOf(e).hotelId ?? []), plan.specialRequests.flatMap((e) => venueOf(e).restaurantId ?? []), db);
+    for (const entry of plan.specialRequests) {
+      const { hotelId, restaurantId } = venueOf(entry);
+      const eventName = SPECIAL_EVENT_NAME[entry.event];
+      const venueName = (hotelId ? names.hotels.get(hotelId) : restaurantId ? names.restaurants.get(restaurantId) : null) ?? null;
+      const rates = hotelId ? await specialRatesAt(entry.event, { propertyId: hotelId }, db) : restaurantId ? await specialRatesAt(entry.event, { restaurantId }, db) : [];
+      const pack = rates.find((r) => r.itemId === null);
+      specials.push({
+        entry,
+        eventName,
+        venueName,
+        venueProblem: entry.venue === "HOTEL" ? (hotelId ? null : "Choose the hotel for that day first: a conference or a gala dinner at a hotel is held where the group sleeps.") : venueName ? null : "Choose a restaurant for the gala dinner.",
+        package: pack ? { unitCents: pack.amountCents, per: pack.per } : null,
+        addOns: entry.addOnIds.map((id) => {
+          const r = rates.find((x) => x.itemId === id);
+          return { id, name: items.find((i) => i.id === id)?.name ?? `Add-on ${id}`, unit: r ? { unitCents: r.amountCents, per: r.per } : null };
+        }),
+        includes: items.filter((i) => i.kind === "INCLUDE" && i.active && i.events.includes(entry.event)).map((i) => i.name),
+      });
+    }
+  }
+
+  // ---- the arrival day charges (ADR 0050): the mandatory ones and the on-request ones the Agent ticked, from Head Office's defaults and the Manager's amounts
+  const arrival: ArrivalChargeFacts[] = [];
+  if (plan.tripType !== "ACCOMMODATION_ONLY" && plan.startDate) {
+    for (const c of await listArrivalCharges(db)) {
+      if (!c.active || !(c.mandatory || plan.arrivalCharges.requested.includes(c.id))) continue;
+      const managerCents = plan.arrivalCharges.amounts.find((a) => a.chargeId === c.id)?.amountCents ?? null;
+      arrival.push({ id: c.id, name: c.name, mandatory: c.mandatory, defaultCents: c.priceCents, managerCents, chargedCents: managerCents ?? c.priceCents });
+    }
   }
 
   // ---- the promotion, if it still applies (FR-19.4)
@@ -423,6 +488,8 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
     vehicleRateByDate,
     defaultKmRate,
     stays,
+    specials,
+    arrival,
     activities,
     tukTukAttractionIds: attractionRefs.filter((a) => a.tukTuk).map((a) => a.id),
     closedRestaurantDays,

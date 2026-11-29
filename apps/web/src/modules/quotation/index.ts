@@ -11,6 +11,7 @@ export {
   GUIDE_TYPES,
   GUIDE_TYPE_LABEL,
   TRANSPORT_COST_KINDS,
+  EXTRA_MEAL_LABEL,
   TRANSPORT_COST_LABEL,
   TRIP_TYPES,
   TRIP_TYPE_LABEL,
@@ -26,7 +27,7 @@ export {
   tripNights,
   weekday,
 } from "./plan";
-export type { GuideType, Plan, Segment, TransportCostKind, TripType } from "./plan";
+export type { ExtraMeal, GuideType, Plan, Segment, TransportCostKind, TripType } from "./plan";
 export { effectiveFlights, flightProblems } from "./flights";
 export type { FlightDetails, FlightInput } from "./flights";
 export { STATUS_LABEL, STEPS, badgeFor, effectiveStatus, stepApplies, stepFromSlug } from "./status";

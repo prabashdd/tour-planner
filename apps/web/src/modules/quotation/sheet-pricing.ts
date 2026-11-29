@@ -30,6 +30,7 @@ function itineraryFromSheet(plan: Plan, sheet: Sheet, vehicle: string | null): I
     timeline: [],
     mealPlanName: null,
     mealNote: null,
+    specials: [],
     agentNote: null,
     vehicle,
     guide: null,
