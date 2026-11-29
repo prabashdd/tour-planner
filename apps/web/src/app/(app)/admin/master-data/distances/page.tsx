@@ -7,9 +7,10 @@ import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/status-badge";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { distanceKm, listDestinations, listDistances, lookupDistance } from "@/modules/masterdata/server";
+import { distanceKm, listDefaultDistances, listDestinations, listDistances, lookupDistance } from "@/modules/masterdata/server";
 import { numParam, one, SubNav } from "../ui";
 import { deleteDistanceAction, setRoadDistanceAction } from "./actions";
+import { DefaultDistancesCard } from "./default-distances-card";
 
 export const metadata: Metadata = { title: "Distances" };
 const BASE = "/admin/master-data/distances";
@@ -25,7 +26,8 @@ export default async function DistancesPage({ searchParams }: PageProps<"/admin/
   const scope = scopeParam === "road" || scopeParam === "suspect" ? scopeParam : "all";
   const page = numParam(sp.page) ?? 1;
 
-  const [destinations, list] = await Promise.all([listDestinations(), listDistances({ destinationId, scope, page })]);
+  const [destinations, list, defaults] = await Promise.all([listDestinations(), listDistances({ destinationId, scope, page }), listDefaultDistances()]);
+  const defaultId = numParam(sp.dd);
   const pair = from && to ? await Promise.all([lookupDistance(from, to), distanceKm(from, to)]) : null;
   const name = (id: number) => destinations.find((d) => d.id === id)?.name ?? `#${id}`;
   const options = destinations.map((d) => ({ value: String(d.id), label: d.name }));
@@ -146,6 +148,8 @@ export default async function DistancesPage({ searchParams }: PageProps<"/admin/
           </Card>
         ) : null}
       </div>
+
+      <DefaultDistancesCard items={defaults} canWrite={canWrite} editing={defaultId ? (defaults.find((d) => d.id === defaultId) ?? null) : null} creating={one(sp.newDd) === "1"} />
 
       <h2 className="mb-3 mt-8 text-lg font-extrabold">All distances</h2>
       <form method="get" className="mb-5 flex flex-wrap items-end gap-3">
