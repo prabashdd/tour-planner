@@ -17,8 +17,24 @@ const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
 /** `mealPlan` is the plan code of every night of the stay, or "" when the nights differ. */
 type Segment = { position: number; destinationName: string; checkIn: string; checkOut: string; nights: number; mealPlan: string };
 
-/** The category and star category the hotels are narrowed to (ADR 0045), and what the filter form needs. */
-export type HotelFilterState = { categories: { id: number; name: string }[]; hotelTypeId: number | null; cat: number | null; star: string; keep: Record<string, string>; active: boolean };
+const STAR_WORDS: Record<string, string> = { "1": "1 Star", "2": "2 Star", "3": "3 Star", "4": "4 Star", "5": "5 Star", nc: "Non-Classified" };
+
+/** What the filter asks for, in words: "Hotel, 4 Star or 5 Star". */
+function filterWords(filter: HotelFilterState): string {
+  const name = filter.categories.find((c) => c.id === filter.cat)?.name ?? "hotel";
+  return filter.stars.length ? `${name}, ${filter.stars.map((s) => STAR_WORDS[s] ?? s).join(" or ")}` : name;
+}
+
+/** The address parts that carry the filter and what the page was showing, for a form that posts and comes back to the same view. */
+function filterQuery(filter: HotelFilterState): string {
+  const q = new URLSearchParams(filter.keep);
+  if (filter.cat) q.set("cat", String(filter.cat));
+  for (const s of filter.stars) q.append("star", s);
+  return q.toString();
+}
+
+/** The category and star categories the hotels are narrowed to (ADR 0045), and what the filter form needs. */
+export type HotelFilterState = { categories: { id: number; name: string }[]; hotelTypeId: number | null; cat: number | null; stars: string[]; keep: Record<string, string>; active: boolean };
 
 /** The "other hotels" search of Step 3: what was asked for one stay, the destinations with rated hotels, and the hotels found. */
 export type OtherHotels = { position: number; text: string; areaId: number | null; options: StayOptions | null; areas: { id: number; name: string; hotels: number }[] };
@@ -49,7 +65,7 @@ export function StayStep({
       <Alert tone="info">
         Choose a hotel and room for every destination. The hotels of the destination come first; any other hotel that has rates can be found with the search under them. Hotels are suggested for your dates, the guest&apos;s nationality, the group and its dietary needs; rooms are split for the party (pairs share a Double, a single adult takes a Single). Choose the meal plan for each hotel first: the prices shown are for that plan.
       </Alert>
-      <HotelFilter action={`/quotations/${quotation.id}/plan/stay`} categories={filter.categories} hotelTypeId={filter.hotelTypeId} cat={filter.cat} star={filter.star} keep={filter.keep} />
+      <HotelFilter action={`/quotations/${quotation.id}/plan/stay`} categories={filter.categories} hotelTypeId={filter.hotelTypeId} cat={filter.cat} stars={filter.stars} keep={filter.keep} />
       {segments.map((seg) => {
         const chosen = plan.stays.find((s) => s.position === seg.position);
         const note = priced.stays.find((s) => s.position === seg.position);
@@ -63,7 +79,7 @@ export function StayStep({
             <ActionForm action={setStayMealPlanAction} className="mb-5 flex flex-wrap items-end gap-3">
               <input type="hidden" name="quotationId" value={quotation.id} />
               <input type="hidden" name="position" value={seg.position} />
-              <input type="hidden" name="query" value={new URLSearchParams({ ...filter.keep, ...(filter.cat ? { cat: String(filter.cat) } : {}), ...(filter.star ? { star: filter.star } : {}) }).toString()} />
+              <input type="hidden" name="query" value={filterQuery(filter)} />
               <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
                 Meal plan{seg.nights > 1 ? ` for all ${seg.nights} nights here` : ""}
                 <select name="mealPlan" defaultValue={seg.mealPlan} className="h-11 min-w-56 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
@@ -130,7 +146,8 @@ export function StayStep({
               opts === null || opts === undefined ? (
                 <p className="text-sm text-muted">Complete the trip details (nationality, dates, adults) first to see hotels.</p>
               ) : (
-                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} emptyMessage={filter.active ? "No hotel in this category with confirmed rates can host this party on these dates. Try another category or star category, or All categories." : undefined} />
+                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} emptyMessage={filter.active ? `No ${filterWords(filter)} with confirmed rates in ${seg.destinationName} can host this party on these dates. Try another category or star category, or All categories.` : undefined}
+                  filtered={filter.active} />
               )
             ) : null}
 
@@ -169,7 +186,7 @@ export function StayStep({
                     dietaryNames={dietaryNames}
                     chosenPropertyId={chosen?.propertyId ?? null}
                     title="Hotels found"
-                    emptyMessage={filter.active ? "No hotel in this category matches that, or none of them can host this party on these dates. Try All categories, fewer letters or another destination." : "No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."}
+                    emptyMessage={filter.active ? `No ${filterWords(filter)} matches that, or none of them can host this party on these dates. Try All categories, fewer letters or another destination.` : "No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."}
                     outside={seg.destinationName}
                   />
                 ) : (
@@ -192,6 +209,7 @@ async function Suggestions({
   chosenPropertyId,
   title = "Hotels for this stay",
   emptyMessage = "No hotel with confirmed rates can host this party on these dates. Check the dates, or ask Head Office to add rates.",
+  filtered = false,
   outside,
 }: {
   quotation: QuotationView;
@@ -201,6 +219,8 @@ async function Suggestions({
   chosenPropertyId: number | null;
   title?: string;
   emptyMessage?: string;
+  /** A category or star category is chosen: an empty list is then the filter's doing, not a problem with the stay. */
+  filtered?: boolean;
   /** The stay's destination, when these hotels are searched outside it: each hotel then says where it is. */
   outside?: string;
 }) {
@@ -211,7 +231,7 @@ async function Suggestions({
   return (
     <div className="flex flex-col gap-4">
       <h3 className="text-sm font-bold uppercase tracking-wider text-muted">{title}</h3>
-      {suggestions.length === 0 ? <Alert tone={outside ? "info" : "error"}>{emptyMessage}</Alert> : null}
+      {suggestions.length === 0 ? <Alert tone={outside || filtered ? "info" : "error"}>{emptyMessage}</Alert> : null}
       {suggestions.map((s) => {
         const unsuitable = s.dietary.missing.length > 0;
         return (

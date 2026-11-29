@@ -226,15 +226,19 @@ export type PricingQuery = StayRequest & {
   filter?: HotelFilter;
 };
 
-/** A hotel category (a property type) and, optionally, a star category: 1 to 5, or "NONE" for hotels with no star rating (Non-Classified). */
-export type HotelFilter = { typeId?: number | null; star?: number | "NONE" | null };
+/** A hotel category (a property type) and, optionally, one or several star categories: 1 to 5, or "NONE" for hotels with no star rating (Non-Classified). None given means any. */
+export type HotelFilter = { typeId?: number | null; stars?: readonly (number | "NONE")[] };
 
 function filterConditions(filter: HotelFilter | undefined) {
   if (!filter) return [];
   const out = [];
   if (filter.typeId) out.push(eq(t.property.typeId, filter.typeId));
-  if (filter.star === "NONE") out.push(or(isNull(t.property.starRating), lte(t.property.starRating, 0)));
-  else if (typeof filter.star === "number") out.push(eq(t.property.starRating, filter.star));
+  if (filter.stars?.length) {
+    const numbers = filter.stars.filter((s): s is number => typeof s === "number");
+    const none = filter.stars.includes("NONE");
+    const parts = [numbers.length ? inArray(t.property.starRating, numbers) : undefined, none ? or(isNull(t.property.starRating), lte(t.property.starRating, 0)) : undefined].filter((x) => x !== undefined);
+    out.push(parts.length === 1 ? parts[0]! : or(...parts)!);
+  }
   return out;
 }
 

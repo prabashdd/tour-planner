@@ -164,10 +164,11 @@ export async function setStayMealPlanAction(_previous: FormState, formData: Form
   // keep what the page was showing: the stay being changed, the category and star category, a hotel search
   const kept = new URLSearchParams();
   const asked = new URLSearchParams(str(formData, "query"));
-  for (const key of ["change", "cat", "star", "for", "find", "area"]) {
+  for (const key of ["change", "cat", "for", "find", "area"]) {
     const value = asked.get(key);
     if (value) kept.set(key, value);
   }
+  for (const value of asked.getAll("star")) if (["1", "2", "3", "4", "5", "nc"].includes(value)) kept.append("star", value);
   const query = kept.toString();
   redirect(`/quotations/${id}/plan/stay${query ? `?${query}` : ""}#stay-${position}`);
 }

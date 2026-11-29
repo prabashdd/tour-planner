@@ -99,11 +99,22 @@ describe("hotels by category and star category (ADR 0045)", () => {
   it("a star category keeps hotels of that star rating; Non-Classified is a hotel with none", async () => {
     const id = await completeDraft(w, agent.user);
     const hotel = await typed("Hotel", 4);
-    expect(await names(id, { typeId: hotel, star: 4 })).toEqual(["Hill Hotel"]);
-    expect(await names(id, { typeId: hotel, star: 5 })).toEqual([]);
-    expect(await names(id, { typeId: hotel, star: "NONE" })).toEqual([]);
+    expect(await names(id, { typeId: hotel, stars: [4] })).toEqual(["Hill Hotel"]);
+    expect(await names(id, { typeId: hotel, stars: [5] })).toEqual([]);
+    expect(await names(id, { typeId: hotel, stars: ["NONE"] })).toEqual([]);
     await getDb().update(md.property).set({ starRating: null }).where(eq(md.property.id, w.rooms["Hill Hotel"]!.propertyId));
-    expect(await names(id, { typeId: hotel, star: "NONE" })).toEqual(["Hill Hotel"]);
-    expect(await names(id, { typeId: hotel, star: 4 })).toEqual([]);
+    expect(await names(id, { typeId: hotel, stars: ["NONE"] })).toEqual(["Hill Hotel"]);
+    expect(await names(id, { typeId: hotel, stars: [4] })).toEqual([]);
+  });
+
+  it("several star categories keep a hotel that is in any of them", async () => {
+    const id = await completeDraft(w, agent.user);
+    const hotel = await typed("Hotel", 4);
+    expect(await names(id, { typeId: hotel, stars: [3, 4] })).toEqual(["Hill Hotel"]);
+    expect(await names(id, { typeId: hotel, stars: [5, 3] })).toEqual([]);
+    expect(await names(id, { typeId: hotel, stars: [5, "NONE"] })).toEqual([]);
+    expect(await names(id, { typeId: hotel, stars: [] })).toEqual(["Hill Hotel"]); // none ticked: any
+    await getDb().update(md.property).set({ starRating: null }).where(eq(md.property.id, w.rooms["Hill Hotel"]!.propertyId));
+    expect(await names(id, { typeId: hotel, stars: [5, "NONE"] })).toEqual(["Hill Hotel"]); // Non-Classified among them
   });
 });

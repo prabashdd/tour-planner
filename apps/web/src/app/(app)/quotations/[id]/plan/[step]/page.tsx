@@ -110,9 +110,10 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
         const hotelTypeId = categories.find((c) => c.name === "Hotel")?.id ?? null;
         const catId = Number(one(sp.cat));
         const cat = categories.some((c) => c.id === catId) ? catId : null;
-        const starText = one(sp.star) ?? "";
-        const star = cat !== null && cat === hotelTypeId && ["1", "2", "3", "4", "5", "nc"].includes(starText) ? starText : "";
-        const hotelFilter = cat === null ? undefined : { typeId: cat, star: star === "" ? null : star === "nc" ? ("NONE" as const) : Number(star) };
+        // star categories can be several (?star=3&star=4&star=nc); only a Hotel has them
+        const asked = [sp.star].flat().filter((v): v is string => typeof v === "string");
+        const stars = cat !== null && cat === hotelTypeId ? ["1", "2", "3", "4", "5", "nc"].filter((s) => asked.includes(s)) : [];
+        const hotelFilter = cat === null ? undefined : { typeId: cat, stars: stars.map((s) => (s === "nc" ? ("NONE" as const) : Number(s))) };
         const options = new Map<number, StayOptions | null>();
         for (const seg of segments) {
           const chosen = plan.stays.some((s) => s.position === seg.position);
@@ -145,7 +146,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
           if (findText) keep.find = findText;
           if (findArea) keep.area = String(findArea);
         }
-        const filter: HotelFilterState = { categories, hotelTypeId, cat, star, keep, active: cat !== null };
+        const filter: HotelFilterState = { categories, hotelTypeId, cat, stars, keep, active: cat !== null };
         return (
           <StayStep
             quotation={q}
