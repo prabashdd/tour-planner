@@ -10,6 +10,7 @@ import { formatUsd } from "@/modules/shared";
 import type { QuotationView, StayOptions } from "@/modules/quotation/server";
 import { chooseStayAction, removeStayAction, setStayMealPlanAction } from "../actions";
 import { HotelFilter } from "./hotel-filter";
+import { HotelPicker } from "./hotel-picker";
 import { shortDate } from "./quote-view";
 
 const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
@@ -232,9 +233,12 @@ async function Suggestions({
     <div className="flex flex-col gap-4">
       <h3 className="text-sm font-bold uppercase tracking-wider text-muted">{title}</h3>
       {suggestions.length === 0 ? <Alert tone={outside || filtered ? "info" : "error"}>{emptyMessage}</Alert> : null}
-      {suggestions.map((s) => {
+      <HotelPicker
+        initialId={suggestions.some((s) => s.propertyId === chosenPropertyId) ? chosenPropertyId : null}
+        hotels={suggestions.map((s) => {
         const unsuitable = s.dietary.missing.length > 0;
-        return (
+        const label = [s.name, outside ? s.destination : null, s.type, s.starRating ? `${s.starRating} star` : null, `from ${formatUsd(s.cheapest.totalUsdCents)}`, s.propertyId === chosenPropertyId ? "chosen" : null, unsuitable ? "cannot serve every dietary need" : null].filter(Boolean).join(" · ");
+        const card = (
           <article key={s.propertyId} className={`rounded-lg border p-4 ${s.propertyId === chosenPropertyId ? "border-brand" : "border-line"} ${unsuitable ? "opacity-80" : ""}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -344,7 +348,9 @@ async function Suggestions({
             </ActionForm>
           </article>
         );
+        return { id: s.propertyId, label, card };
       })}
+      />
       {excluded.length ? (
         <details className="text-sm">
           <summary className="cursor-pointer font-semibold text-ink-2">{excluded.length} hotel{excluded.length === 1 ? "" : "s"} left out, and why</summary>
