@@ -22,6 +22,10 @@ import {
   distanceKm,
   listDietaryCategories,
   listArrivalCharges,
+  listDefaultDistances,
+  listGuideCosts,
+  propertiesWithGuideAccommodation,
+  type GuideCost,
   listSpecialItems,
   specialRatesAt,
   venueNames,
@@ -35,7 +39,7 @@ import { getCityTours, loadChargeRules } from "@/modules/citytour/server";
 import { getSetting } from "@/modules/settings/server";
 import { lkrToUsd, type Cents } from "@/modules/shared";
 import type { DbOrTx } from "@/modules/shared/server";
-import { addDaysIso, guestCount, segmentOnDate, segmentsOf, type Plan, type Segment } from "./plan";
+import { addDaysIso, guestCount, segmentOnDate, segmentsOf, tripDates, type Plan, type Segment } from "./plan";
 import { DEFAULT_MEAL_PLAN, mealPlanOf, resolveTransport, type TransportResolution, type VehicleLite } from "./engine/rules";
 
 export type FeeClass = "LOCAL" | "SAARC" | "FOREIGN";
@@ -50,7 +54,12 @@ export type Leg = {
   date: string;
   km: number | null;
   minutes: number | null;
-  source: "AGENT" | "ROAD" | "OSM" | null;
+  source: "AGENT" | "ROAD" | "OSM" | "ROUTE" | null;
+  /**
+   * The drive goes through the places of the day's attractions that the group does not sleep in (BIA to Pinnawala to Kandy, not BIA to Kandy and a
+   * trip out and back), ADR 0055: the legs between each two places in order. `km` and `minutes` are their sums (null if any is unknown).
+   */
+  segments?: { fromName: string; toName: string; km: number | null }[];
 };
 
 export type StayFacts = {
@@ -86,6 +95,16 @@ export type ActivityFacts = {
   notes: string[];
   failure: string | null;
   coveredBy: string | null;
+  /** The distance driven for it, in km, on the day it is ticked: a city tour's recorded distance (ADR 0053), or the trip there and back for an attraction in a place the group does not sleep in (ADR 0055). Null when none. */
+  distanceKm?: number | null;
+  /** What the distance is, for the quotation line: the city tour's name, or "Kandy to Pinnawala and back (the attraction)". */
+  distanceLabel?: string;
+  /** "40 km driven for the city tour" or "2 x 40 km there and back". */
+  distanceDetail?: string;
+  /** The attraction is in a place the group does not sleep in and no road distance is recorded to it: the trip cannot be costed. */
+  distanceMissing?: string | null;
+  /** The attraction is a stop on the day's drive between destinations: it adds no line of its own (ADR 0055). */
+  distanceNote?: string;
   /** For a city tour: the stops on it, for the itinerary line. */
   stopsNote?: string | null;
   /** For a city tour: the lines of its mini itinerary (ADR 0016), shown once the quotation is confirmed. */
@@ -109,6 +128,12 @@ export type SpecialFacts = {
 /** One charge of the arrival day that applies to this quotation: a mandatory one, or an on-request one the Agent ticked (ADR 0050). */
 export type ArrivalChargeFacts = { id: number; name: string; mandatory: boolean; defaultCents: Cents | null; managerCents: Cents | null; chargedCents: Cents | null };
 
+/** A default distance that applies to this quotation: driven on the first day (START) or the last (END) (ADR 0051). */
+export type DefaultDistanceFacts = { id: number; position: "START" | "END"; fromName: string; toName: string; km: number; date: string };
+
+/** What the guide choice costs on this quotation (ADR 0052): the rows of the scheme for it, the days of the tour, and the nights at each stay with whether that hotel gives the guide or driver a room. */
+export type GuideCostFacts = { rows: GuideCost[]; days: number; stays: { position: number; destinationName: string; nights: number; hotelName: string | null; offersRoom: boolean }[] };
+
 export type Facts = {
   today: string;
   nationalityName: string | null;
@@ -128,6 +153,8 @@ export type Facts = {
   stays: StayFacts[];
   specials: SpecialFacts[];
   arrival: ArrivalChargeFacts[];
+  defaultDistances: DefaultDistanceFacts[];
+  guideCosts: GuideCostFacts;
   activities: ActivityFacts[];
   tukTukAttractionIds: number[];
   /** Restaurants chosen for outside meals that are not open that day. */
@@ -215,8 +242,35 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
   // ---- legs and distances
   const overrides = new Map(plan.transport.legKm.map((l) => [l.key, l.km]));
   const legs: Leg[] = [];
+  const attractionById0 = new Map(attractionRefs.map((a) => [a.id, a]));
+  const routedDates = new Set<string>();
   for (const spec of legSpecs(plan)) {
     const base = { ...spec, fromName: name(spec.fromId), toName: name(spec.toId) };
+    // the attractions of the day in places the group neither sleeps in nor drives between are stops of this drive, in the order they were added (ADR 0055)
+    const daySeg = segmentOnDate(segments, spec.date);
+    const here = new Set<number>([spec.fromId, spec.toId, ...(daySeg ? [daySeg.destinationId] : [])]);
+    const stops: number[] = [];
+    if (!routedDates.has(spec.date)) {
+      for (const a of plan.activities.filter((x) => x.date === spec.date && x.attractionId)) {
+        const place = attractionById0.get(a.attractionId!)?.destinationId;
+        if (place !== undefined && !here.has(place) && stops[stops.length - 1] !== place) stops.push(place);
+      }
+    }
+    if (stops.length) {
+      routedDates.add(spec.date);
+      const chain = [spec.fromId, ...stops, spec.toId];
+      const segs: NonNullable<Leg["segments"]> = [];
+      let total: number | null = 0;
+      let minutes: number | null = 0;
+      for (let i = 1; i < chain.length; i++) {
+        const d = await distanceKm(chain[i - 1]!, chain[i]!, db);
+        segs.push({ fromName: name(chain[i - 1]!), toName: name(chain[i]!), km: d?.km ?? null });
+        total = total === null || !d ? null : total + d.km;
+        minutes = minutes === null || !d || d.durationMinutes === null ? null : minutes + d.durationMinutes;
+      }
+      legs.push({ ...base, km: total === null ? null : Math.round(total * 10) / 10, minutes, source: "ROUTE", segments: segs });
+      continue;
+    }
     const agentKm = overrides.get(spec.key);
     if (agentKm !== undefined) {
       legs.push({ ...base, km: agentKm, minutes: null, source: "AGENT" });
@@ -230,7 +284,13 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
   const vehicles: VehicleLite[] = (await listVehicleChoices(db)).map((v) => ({ ...v }));
   const guests = guestCount(plan);
   const transport = resolveTransport({ guests: Math.max(guests, 1), guideType: plan.transport.guideType, vehicleTypeId: plan.transport.vehicleTypeId, vehicles });
-  const rateDates = new Set<string>([...legs.map((l) => l.date), ...plan.transport.extraKm.map((e) => e.date), ...(plan.startDate ? [plan.startDate] : [])]);
+  // the default distances (ADR 0051): the START ones are driven on the first day, the END ones on the last; every tour with transport has them unless a Manager took one off
+  const tripDays = tripDates(plan);
+  const defaultDistances: DefaultDistanceFacts[] =
+    plan.tripType === "ACCOMMODATION_ONLY" || !tripDays.length
+      ? []
+      : (await listDefaultDistances(db)).filter((d) => d.active && !plan.defaultDistancesRemoved.includes(d.id)).map((d) => ({ id: d.id, position: d.position, fromName: d.fromName, toName: d.toName, km: d.km, date: d.position === "START" ? tripDays[0]! : tripDays[tripDays.length - 1]! }));
+  const rateDates = new Set<string>([...legs.map((l) => l.date), ...plan.transport.extraKm.map((e) => e.date), ...defaultDistances.map((d) => d.date), ...plan.activities.map((a) => a.date), ...(plan.startDate ? [plan.startDate] : [])]);
   const vehicleRateByDate: Record<string, Money | null> = {};
   if (transport.vehicle) {
     for (const date of rateDates) vehicleRateByDate[date] = await vehicleRatePerKm(transport.vehicle.vehicleTypeId, date, db);
@@ -331,6 +391,7 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
         notes: [],
         failure,
         coveredBy: null,
+        distanceKm: failure ? null : (tour?.distanceKm ?? null),
         stopsNote,
         details,
       });
@@ -398,9 +459,24 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
       const f = await tukTukFare(ref.id, at, db);
       fare = f ? (f.currency === "USD" ? f.cents : lkrToUsd(f.cents, settings.usdToLkr)) : null;
     }
+    // an attraction in a place the group does not sleep in (nor pass through that day) is a trip from where they are, there and back (ADR 0055)
+    const daySeg = segmentOnDate(segments, at);
+    const dayPlaces = new Set<number>([...(daySeg ? [daySeg.destinationId] : []), ...legs.filter((l) => l.date === at).flatMap((l) => [l.fromId, l.toId])]);
+    let trip: { km: number | null; from: string } | null = null;
+    const legToday = legs.find((l) => l.date === at);
+    const onTheWay = !!legToday?.segments?.some((s) => s.toName === name(ref.destinationId) && legToday.toName !== name(ref.destinationId));
+    if (daySeg && !dayPlaces.has(ref.destinationId) && !legToday) {
+      const d = await distanceKm(daySeg.destinationId, ref.destinationId, db);
+      trip = { km: d ? Math.round(d.km * 2 * 10) / 10 : null, from: name(daySeg.destinationId) };
+    }
     activities.push({
       entry,
       name: ref.name,
+      distanceKm: trip?.km ?? null,
+      distanceLabel: trip ? `${trip.from} to ${name(ref.destinationId)} and back (${ref.name})` : undefined,
+      distanceDetail: trip?.km ? `${trip.km} km there and back (${Math.round((trip.km / 2) * 10) / 10} km each way)` : undefined,
+      distanceNote: onTheWay && legToday ? `On the way: part of the drive ${legToday.fromName} to ${legToday.toName} via ${[...new Set(legToday.segments!.slice(0, -1).map((s) => s.toName))].join(" and ")}` : undefined,
+      distanceMissing: trip && trip.km === null ? `No road distance is recorded between ${trip.from} and ${name(ref.destinationId)}, where ${ref.name} is. Ask Head Office to add it.` : null,
       destinationId: ref.destinationId,
       destinationName: name(ref.destinationId),
       minutes: ref.visitMinutes,
@@ -466,6 +542,19 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
     }
   }
 
+  // ---- the guide cost scheme (ADR 0052): a fee for each tour day and accommodation for each night, for the guide choice made
+  const guideCosts: GuideCostFacts = { rows: [], days: tripDates(plan).length, stays: [] };
+  if (plan.tripType !== "ACCOMMODATION_ONLY" && plan.startDate) {
+    guideCosts.rows = (await listGuideCosts(db)).filter((r) => r.active && r.guideType === transport.guideType);
+    const hotelIds = segments.flatMap((seg) => plan.stays.find((s) => s.position === seg.position)?.propertyId ?? []);
+    const withRoom = await propertiesWithGuideAccommodation(hotelIds, db);
+    const hotelNames = new Map(stays.flatMap((s) => (s.property ? [[s.property.id, s.property.name] as const] : [])));
+    guideCosts.stays = segments.map((seg) => {
+      const hotelId = plan.stays.find((s) => s.position === seg.position)?.propertyId ?? null;
+      return { position: seg.position, destinationName: name(seg.destinationId), nights: seg.nights, hotelName: hotelId ? (hotelNames.get(hotelId) ?? null) : null, offersRoom: hotelId !== null && withRoom.has(hotelId) };
+    });
+  }
+
   // ---- the promotion, if it still applies (FR-19.4)
   let promotion: Facts["promotion"] = { ref: null, reason: null };
   if (plan.promotionId) {
@@ -490,6 +579,8 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
     stays,
     specials,
     arrival,
+    defaultDistances,
+    guideCosts,
     activities,
     tukTukAttractionIds: attractionRefs.filter((a) => a.tukTuk).map((a) => a.id),
     closedRestaurantDays,

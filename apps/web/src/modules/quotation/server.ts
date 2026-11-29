@@ -38,8 +38,8 @@ export {
   setTukTuk,
 } from "./operations";
 export type { ActivityInput, DayMealInput, DestinationsInput, SpecialRequestInput, StayInput, TransportInput, TripInput } from "./operations";
-export { addGuideAccommodation, addMiscCost, addTransportCost, removeMiscCost, removeTransportCost, setArrivalChargeAmounts, setDayExtraKm, setManagerExtraKm } from "./misc";
-export type { TransportCostInput } from "./misc";
+export { addGuideAccommodation, addMiscCost, addTransportCost, quoteExpresswayToll, removeMiscCost, removeTransportCost, setArrivalChargeAmounts, setDayExtraKm, setDefaultDistancesRemoved, setManagerExtraKm, tollDefaults } from "./misc";
+export type { TollQuote, TransportCostInput } from "./misc";
 export { activityChoices, otherHotelOptions, promotionOptions, stayOptions, transportFacts } from "./options";
 export type { ActivityChoice, ActivityChoices, CityTourChoice, CityTourStopChoice, DayChoices, StayOptions } from "./options";
 export { buildCostingWorkbook } from "./export-sheet";

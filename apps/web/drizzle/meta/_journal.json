@@ -295,6 +295,34 @@
       "when": 1795933112755,
       "tag": "0041_arrival_charges",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795938571318,
+      "tag": "0042_default_distances",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1795939510264,
+      "tag": "0043_guide_costs",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1795943363313,
+      "tag": "0044_city_tour_distances",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1795945607727,
+      "tag": "0045_expressway_category_on_vehicle_types",
+      "breakpoints": true
     }
   ]
 }

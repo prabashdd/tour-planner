@@ -117,11 +117,30 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
     }
   }
 
+  // ---- the guide cost scheme (ADR 0052): the fee for each day of the tour, the accommodation for each night (only where the hotel gives no room, for the rows that say so)
+  if (hasTransport) {
+    const who = { DRIVER: "Driver", CHAUFFEUR: "Chauffeur Guide", NATIONAL: "National Guide" } as const;
+    const rupees = (c: Cents) => `Rs ${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+    for (const r of facts.guideCosts.rows) {
+      if (r.kind === "FEE") {
+        const days = facts.guideCosts.days;
+        if (days <= 0) continue;
+        lines.push({ key: `guide-${r.id}`, section: "GUIDE", label: `${who[r.person]} fee`, detail: `${days} tour day${days === 1 ? "" : "s"} at ${rupees(r.amountLkrCents)} a day`, quantity: days, unitCents: usd(r.amountLkrCents), costCents: usd(multiply(r.amountLkrCents, days)), taxable: false, day: plan.startDate ?? undefined });
+        continue;
+      }
+      const charged = facts.guideCosts.stays.filter((s) => !r.onlyIfHotelLacks || !s.offersRoom);
+      const nights = charged.reduce((sum, s) => sum + s.nights, 0);
+      if (nights <= 0) continue;
+      const where = r.onlyIfHotelLacks ? `; the hotel gives no room for the guide: ${charged.filter((s) => s.nights > 0).map((s) => s.hotelName ?? s.destinationName).join(", ")}` : "";
+      lines.push({ key: `guide-${r.id}`, section: "GUIDE", label: `${who[r.person]} accommodation`, detail: `${nights} night${nights === 1 ? "" : "s"} at ${rupees(r.amountLkrCents)} a night${where}`, quantity: nights, unitCents: usd(r.amountLkrCents), costCents: usd(multiply(r.amountLkrCents, nights)), taxable: false, day: plan.startDate ?? undefined });
+    }
+  }
+
   // ---- the arrival day charges (ADR 0050): once each, on the first day
   for (const c of facts.arrival) {
     if (c.chargedCents === null) {
       // a warning, so the Agent can still send it for review: the Manager enters the amount there, and the quotation cannot be approved without it (service.ts)
-      addIssue(`arrival_price_${c.id}`, plan.tripType === "TRANSPORT_ONLY" ? 5 : 4, "warning", `No price is set for ${c.name} on the arrival day. The Manager enters it when reviewing, or Head Office sets a default (Master data > Arrival charges). It is not in the price yet.`);
+      addIssue(`arrival_price_${c.id}`, plan.tripType === "TRANSPORT_ONLY" ? 6 : 4, "warning", `No price is set for ${c.name} on the arrival day. The Manager enters it when reviewing, or Head Office sets a default price. It is not in the price yet.`);
       continue;
     }
     lines.push({
@@ -153,7 +172,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         lines.push({ key, section: "SPECIAL", label, detail, quantity, unitCents: unit.unitCents, costCents: multiply(unit.unitCents, quantity), taxable: false, day: sp.entry.date });
       };
       if (!sp.package) {
-        addIssue(`special_rate_${sp.entry.id}`, 4, "error", `No rate is set for ${where}. Ask Head Office to add it (Master data > Special requests), or choose another place.`);
+        addIssue(`special_rate_${sp.entry.id}`, 4, "error", `No rate is set for ${where}. Ask Head Office to add it, or choose another place.`);
       } else {
         const detail = [sp.entry.date, sp.includes.length ? `includes ${sp.includes.join(", ")}` : "", sp.package.per === "PERSON" ? `per person for ${guestsText}` : "for the event"].filter(Boolean).join("; ");
         charge(`special-${sp.entry.id}`, where, detail, sp.package);
@@ -171,19 +190,46 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
   let totalKm = 0;
   if (hasTransport) {
     const guestsCount = guestCount(plan);
-    if (guestsCount > 0) for (const i of tr.issues) addIssue(i.code, 5, i.code === "guide_compulsory" ? "warning" : "error", i.message);
+    if (guestsCount > 0) for (const i of tr.issues) addIssue(i.code, 6, i.code === "guide_compulsory" ? "warning" : "error", i.message);
     const chauffeur = chauffeurLimitIssue(tr.guideType, plan.adults, plan.kidAges.length);
-    if (chauffeur) addIssue(chauffeur.code, 5, "warning", chauffeur.message);
+    if (chauffeur) addIssue(chauffeur.code, 6, "warning", chauffeur.message);
 
     for (const leg of facts.legs) {
+      // a drive through the places of the day's attractions (BIA to Pinnawala to Kandy, ADR 0055): each stretch is its own line
+      if (leg.segments) {
+        leg.segments.forEach((seg, i) => {
+          if (seg.km === null) {
+            addIssue(`leg_${leg.key}_${i}`, 6, "error", `No road distance is recorded between ${seg.fromName} and ${seg.toName}, on the drive ${leg.fromName} to ${leg.toName}. Ask Head Office to add it.`);
+            return;
+          }
+          totalKm += seg.km;
+          const rate = facts.vehicleRateByDate[leg.date];
+          if (!tr.vehicle || !rate) {
+            if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 6, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
+            return;
+          }
+          lines.push({
+            key: `leg-${leg.key}-${leg.date}-${i}`,
+            section: "TRANSPORT",
+            label: `${tr.vehicle.name}: ${seg.fromName} to ${seg.toName}`,
+            detail: `${seg.km} km, on the drive ${leg.fromName} to ${leg.toName} through the places of the day's activities`,
+            quantity: seg.km,
+            unitCents: rate.currency === "LKR" ? usd(rate.cents) : rate.cents,
+            costCents: rate.currency === "LKR" ? usd(multiply(rate.cents, seg.km)) : multiply(rate.cents, seg.km),
+            taxable: false,
+            day: leg.date,
+          });
+        });
+        continue;
+      }
       if (leg.km === null) {
-        addIssue(`leg_${leg.key}`, 5, "error", `No road distance is recorded between ${leg.fromName} and ${leg.toName}. Enter it on the Transport step, or ask Head Office to add it.`);
+        addIssue(`leg_${leg.key}`, 6, "error", `No road distance is recorded between ${leg.fromName} and ${leg.toName}. Enter it on the Transport step, or ask Head Office to add it.`);
         continue;
       }
       totalKm += leg.km;
       const rate = facts.vehicleRateByDate[leg.date];
       if (!tr.vehicle || !rate) {
-        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 5, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
+        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 6, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
         continue;
       }
       const cost = rate.currency === "LKR" ? usd(multiply(rate.cents, leg.km)) : multiply(rate.cents, leg.km);
@@ -199,12 +245,55 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         day: leg.date,
       });
     }
+    // the default distances (ADR 0051): the drives to and from the airport that every tour has, costed like any other distance
+    for (const d of facts.defaultDistances) {
+      totalKm += d.km;
+      const rate = facts.vehicleRateByDate[d.date];
+      if (!tr.vehicle || !rate) {
+        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 6, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
+        continue;
+      }
+      lines.push({
+        key: `default-${d.id}`,
+        section: "TRANSPORT",
+        label: `${tr.vehicle.name}: ${d.fromName} to ${d.toName}`,
+        detail: `${d.km} km, default distance`,
+        quantity: d.km,
+        unitCents: money(rate),
+        costCents: money({ cents: multiply(rate.cents, d.km), currency: rate.currency }),
+        taxable: false,
+        day: d.date,
+      });
+    }
+    // the distance driven for each city tour ticked (ADR 0053) and the trip to an attraction in another place (ADR 0055): on the day it is ticked, at the vehicle's per-kilometre rate
+    for (const a of facts.activities) {
+      if (a.distanceMissing) addIssue(`trip_${a.entry.id}`, 5, "error", `${a.distanceMissing} It is not in the price yet.`);
+      const km = a.distanceKm ?? 0;
+      if (km <= 0) continue;
+      totalKm += km;
+      const rate = facts.vehicleRateByDate[a.entry.date];
+      if (!tr.vehicle || !rate) {
+        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 6, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
+        continue;
+      }
+      lines.push({
+        key: `activity-km-${a.entry.id}`,
+        section: "TRANSPORT",
+        label: `${tr.vehicle.name}: ${a.distanceLabel ?? a.name}`,
+        detail: a.distanceDetail ?? `${km} km driven for the city tour`,
+        quantity: km,
+        unitCents: money(rate),
+        costCents: money({ cents: multiply(rate.cents, km), currency: rate.currency }),
+        taxable: false,
+        day: a.entry.date,
+      });
+    }
     for (const e of plan.transport.extraKm) {
       if (e.km <= 0) continue;
       totalKm += e.km;
       const rate = facts.vehicleRateByDate[e.date];
       if (!tr.vehicle || !rate) {
-        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 5, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
+        if (tr.vehicle) addIssue(`rate_${tr.vehicle.vehicleTypeId}`, 6, "error", `No per-kilometre rate is set for ${tr.vehicle.name}. Ask Head Office to add it.`);
         continue;
       }
       lines.push({
@@ -248,7 +337,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         if (km <= 0) continue;
         totalKm += km;
         if (!outsideRate || outsideRate.cents <= 0) {
-          if (!warnedRate) addIssue("outside_rate", 5, "warning", "Meals outside the hotel add distance, but the per-kilometre rate for it is not set yet (Settings > Pricing). It is costed at zero until Head Office sets it (FR-5.5).");
+          if (!warnedRate) addIssue("outside_rate", 6, "warning", "Meals outside the hotel add distance, but the per-kilometre rate for it is not set yet. It is costed at zero until Head Office sets it (FR-5.5).");
           warnedRate = true;
         }
         lines.push({
@@ -284,10 +373,10 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
   // ---- activities (FR-7)
   for (const a of facts.activities) {
     if (a.failure && !a.coveredBy) {
-      addIssue(`act_${a.entry.id}`, 6, "error", `${a.name}: ${a.failure}`);
+      addIssue(`act_${a.entry.id}`, 5, "error", `${a.name}: ${a.failure}`);
       continue;
     }
-    for (const n of a.notes) if (!a.coveredBy) addIssue(`act_note_${a.entry.id}_${n.slice(0, 15)}`, 6, "warning", `${a.name}: ${n}`);
+    for (const n of a.notes) if (!a.coveredBy) addIssue(`act_note_${a.entry.id}_${n.slice(0, 15)}`, 5, "warning", `${a.name}: ${n}`);
     for (const l of a.lines) {
       const section = l.kind === "GUIDE" ? "GUIDE" : "ACTIVITIES";
       lines.push({
@@ -303,7 +392,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
       });
     }
     if (a.needsTukTuk && a.entry.tukTuk === "TUK_TUK") {
-      if (a.tukTukFareCents === null) addIssue(`tuk_rate_${a.entry.id}`, 6, "error", `No Tuk Tuk fare is set for ${a.name}. Ask Head Office to add it, or choose walking.`);
+      if (a.tukTukFareCents === null) addIssue(`tuk_rate_${a.entry.id}`, 5, "error", `No Tuk Tuk fare is set for ${a.name}. Ask Head Office to add it, or choose walking.`);
       else {
         lines.push({ key: `tuk-${a.entry.id}`, section: "TUK_TUK", label: `Tuk Tuk transfer: ${a.name}`, quantity: 1, unitCents: a.tukTukFareCents, costCents: a.tukTukFareCents, taxable: false, day: a.entry.date });
       }
@@ -312,11 +401,11 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
       const seg = segmentOnDate(segmentsOf(plan), a.entry.date);
       if (seg && seg.destinationId !== a.destinationId) {
         const onMoveDay = facts.legs.some((l) => l.role === "MOVE" && l.date === a.entry.date && (l.fromId === a.destinationId || l.toId === a.destinationId));
-        if (!onMoveDay) addIssue(`act_place_${a.entry.id}`, 6, "warning", `${a.name} is in ${a.destinationName}, but the group is in ${facts.destinationNames[seg.destinationId] ?? "another destination"} that day.`);
+        if (!onMoveDay) addIssue(`act_place_${a.entry.id}`, 5, "warning", `${a.name} is in ${a.destinationName}, but the group is in ${facts.destinationNames[seg.destinationId] ?? "another destination"} that day.`);
       }
     }
     if (nights !== null && plan.startDate && (a.entry.date < plan.startDate || a.entry.date > addDaysIso(plan.startDate, nights))) {
-      addIssue(`act_date_${a.entry.id}`, 6, "error", `${a.name} is on ${a.entry.date}, outside the trip dates.`);
+      addIssue(`act_date_${a.entry.id}`, 5, "error", `${a.name} is on ${a.entry.date}, outside the trip dates.`);
     }
   }
   for (const date of facts.closedRestaurantDays) addIssue(`restaurant_${date}`, 4, "warning", `The restaurant chosen for ${date} is closed that day (FR-4.5). Choose another.`);
@@ -343,6 +432,37 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
     else promotion = { id: p.id, name: p.name, type: p.type, percent: p.type === "PERCENTAGE" ? p.value / 100 : undefined, amountCents: p.type === "FIXED_AMOUNT" ? p.value : undefined, description: p.description };
   }
 
+  // ---- the drives in the order they are driven (ADR 0053, 0055): the first default distances, then day by day the drives to a place and, right
+  // after arriving, the distance of that place's city tour and other activities, then the last default distances. Only the route lines are moved,
+  // among the positions they already hold.
+  {
+    const first = tripDates(plan)[0] ?? "";
+    const last = tripDates(plan).slice(-1)[0] ?? "";
+    const rank = (key: string): [string, number, number] | null => {
+      if (key.startsWith("default-")) {
+        const d = facts.defaultDistances.find((x) => key === `default-${x.id}`);
+        return d ? [d.position === "START" ? first : last, d.position === "START" ? 0 : 4, facts.defaultDistances.indexOf(d)] : null;
+      }
+      if (key.startsWith("activity-km-")) {
+        const a = facts.activities.find((x) => key === `activity-km-${x.entry.id}`);
+        return a ? [a.entry.date, 2, plan.activities.indexOf(a.entry)] : null;
+      }
+      if (key.startsWith("leg-")) {
+        const leg = facts.legs.find((l) => key.startsWith(`leg-${l.key}-${l.date}`));
+        return leg ? [leg.date, leg.role === "DEPARTURE" ? 3 : 1, Number(key.split("-").pop())] : null;
+      }
+      return null;
+    };
+    const slots = lines.flatMap((l, i) => {
+      const r = rank(l.key);
+      return r ? [{ i, l, r }] : [];
+    });
+    const sorted = [...slots].sort((a, b) => a.r[0].localeCompare(b.r[0]) || a.r[1] - b.r[1] || (Number.isNaN(a.r[2]) || Number.isNaN(b.r[2]) ? 0 : a.r[2] - b.r[2]));
+    slots.forEach((slot, n) => {
+      lines[slot.i] = sorted[n]!.l;
+    });
+  }
+
   // ---- itinerary (FR-8.1) and what fits (FR-2.5, FR-2.6, FR-7.2)
   const itinerary = buildItinerary(plan, facts);
   // The cap on one day's driving (Settings > Quotations, 420 km to start): an error, so it has to be fixed before the quotation is sent.
@@ -354,7 +474,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
   for (const day of itinerary) {
     for (const id of day.notFitting) {
       const act = facts.activities.find((a) => a.entry.id === id);
-      addIssue(`fit_${id}`, 6, "warning", `${act?.name ?? "An activity"} on ${day.date} may not fit in the time available${day.dayNumber === 1 ? " after the flight arrives" : day.dayNumber === itinerary.length ? " before the flight leaves" : ""} (FR-2.6).`);
+      addIssue(`fit_${id}`, 5, "warning", `${act?.name ?? "An activity"} on ${day.date} may not fit in the time available${day.dayNumber === 1 ? " after the flight arrives" : day.dayNumber === itinerary.length ? " before the flight leaves" : ""} (FR-2.6).`);
     }
   }
 
@@ -438,6 +558,8 @@ export function buildItinerary(plan: Plan, facts: Facts): ItineraryDay[] {
       mealPlan: planCode,
       mealPlanName: planCode ? facts.mealPlanNames[planCode] ?? planCode : null,
       outsideKm,
+      defaultKm: facts.defaultDistances.filter((d) => d.date === date).reduce((s, d) => s + d.km, 0),
+      cityTourKm: plan.tripType === "ACCOMMODATION_ONLY" ? 0 : facts.activities.filter((a) => a.entry.date === date).reduce((s, a) => s + (a.distanceKm ?? 0), 0),
       outsideMeal: day?.extraMeals.length ? day.extraMeals.map((m) => EXTRA_MEAL_LABEL[m].toLowerCase()).join(" and ") : null,
       specials: facts.specials
         .filter((sp) => sp.entry.date === date && !sp.venueProblem)

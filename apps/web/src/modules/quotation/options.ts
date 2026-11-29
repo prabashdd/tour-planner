@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "@/modules/identity";
 import { groupSizeOf, resolveFees, standardStopText, type ChargeKind, type CityTourRef } from "@/modules/citytour";
 import { cityToursAt, getCityTours, loadChargeRules } from "@/modules/citytour/server";
-import { attractionsFor, listPackages, searchProperties, suggestProperties, type AttractionRef, type HotelFilter, type HotelSearch, type PricingQuery, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
+import { attractionsFor, listAttractionPlaces, listPackages, searchProperties, suggestProperties, type AttractionRef, type HotelFilter, type HotelSearch, type PricingQuery, type PromotionRef, type SuggestionResult } from "@/modules/masterdata/server";
 import { getDb } from "@/modules/shared/server";
 import { canView, notFound } from "./access";
 import { dayWindow, activityFits } from "./engine/itinerary";
@@ -114,6 +114,8 @@ export type CityTourChoice = {
 export type DayChoices = {
   date: string;
   dayNumber: number;
+  /** The destinations the group is in that day (where it sleeps, and the ends of a move): their attractions are in the list; the other places are a trip there and back. */
+  placeIds: number[];
   /** Where the group sleeps that night (the last day: where the trip ends). */
   location: string;
   availableMinutes: number;
@@ -125,6 +127,8 @@ export type DayChoices = {
 
 export type ActivityChoices = {
   days: DayChoices[];
+  /** Every destination with attractions on offer, for an activity at a place the group does not sleep in (ADR 0055). */
+  places: { id: number; name: string; attractions: { id: number; name: string; tukTuk: boolean; isSafari: boolean; visitMinutes: number }[] }[];
   packages: { id: number; name: string; sites: string[]; priced: boolean }[];
   /** Every city tour the plan holds or the days offer, by id, with the fees for this guest's nationality class. */
   cityTours: Record<number, CityTourChoice>;
@@ -207,6 +211,7 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
     days.push({
       date,
       dayNumber: i + 1,
+      placeIds: [...ids],
       location: seg ? facts.destinationNames[seg.destinationId] ?? "" : "",
       availableMinutes: window.availableMin,
       usedMinutes,
@@ -218,7 +223,7 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
       }),
     });
   }
-  return { days, packages: packages.map((p) => ({ id: p.id, name: p.name, sites: p.sites.map((s) => s.name), priced: p.price !== null })), cityTours: Object.fromEntries(tourById), feeClass };
+  return { days, places: await listAttractionPlaces(db), packages: packages.map((p) => ({ id: p.id, name: p.name, sites: p.sites.map((s) => s.name), priced: p.price !== null })), cityTours: Object.fromEntries(tourById), feeClass };
 }
 
 /** FR-19.2: promotions that are running now and fit this trip. */
@@ -230,5 +235,5 @@ export async function promotionOptions(actor: SessionUser, id: number): Promise<
 export async function transportFacts(actor: SessionUser, id: number) {
   const plan = await loadPlan(actor, id);
   const facts = await loadFacts(plan, getDb());
-  return { plan, legs: facts.legs, resolution: facts.transport, vehicles: facts.vehicles, destinationNames: facts.destinationNames, extraKmFor: facts.settings.outsideKm };
+  return { plan, legs: facts.legs, resolution: facts.transport, vehicles: facts.vehicles, destinationNames: facts.destinationNames, extraKmFor: facts.settings.outsideKm, defaultDistances: facts.defaultDistances, activities: facts.activities.map((a) => ({ id: a.entry.id, date: a.entry.date, name: a.name, destinationName: a.destinationName, isCityTour: a.entry.cityTourId !== null, distanceKm: a.distanceKm ?? null, distanceDetail: a.distanceDetail ?? a.distanceNote ?? null })) };
 }

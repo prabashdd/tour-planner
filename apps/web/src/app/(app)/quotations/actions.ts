@@ -18,6 +18,7 @@ import {
   duplicateQuotation,
   agentConfirm,
   finalizeQuotation,
+  quoteExpresswayToll,
   removeActivity,
   removeMiscCost,
   removeStay,
@@ -34,6 +35,7 @@ import {
   setCityTourTexts,
   setDayExtraKm,
   setArrivalChargeAmounts,
+  setDefaultDistancesRemoved,
   setManagerExtraKm,
   saveTrip,
   setTukTuk,
@@ -41,10 +43,11 @@ import {
   withdrawSubmission,
   type DayMealInput,
   type SpecialRequestInput,
+  type TollQuote,
 } from "@/modules/quotation/server";
 import { SPECIAL_EVENT_CODES } from "@/modules/masterdata";
 import { STEPS, stepApplies, type StepNumber } from "@/modules/quotation";
-import { parseUsd } from "@/modules/shared";
+import { isDomainError, parseUsd } from "@/modules/shared";
 import { bool, errorState, ids, idOrNull, intOrNull, numOrNull, str } from "@/lib/form-data";
 import type { FormState } from "@/lib/form-state";
 
@@ -259,7 +262,7 @@ export async function saveTransportAction(_previous: FormState, formData: FormDa
     return errorState(error, formData);
   }
   revalidatePath(`/quotations/${id}`, "layout");
-  return afterStep(formData, id, 5);
+  return afterStep(formData, id, 6);
 }
 
 export async function addTransportCostAction(_previous: FormState, formData: FormData): Promise<FormState> {
@@ -278,6 +281,17 @@ export async function addTransportCostAction(_previous: FormState, formData: For
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Added.");
+}
+
+/** The toll for a journey on the expressways, for the Tolls expense of the driver costs: the reviewer only (ADR 0056). Nothing is saved; the Manager adds the expense. */
+export async function quoteTollAction(input: { quotationId: number; journeys: { entrance: string; exit: string; back: boolean }[]; category: number | null }): Promise<{ quote: TollQuote } | { error: string }> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  try {
+    return { quote: await quoteExpresswayToll(actor, Number(input.quotationId), { journeys: (Array.isArray(input.journeys) ? input.journeys : []).map((j) => ({ entrance: String(j?.entrance ?? ""), exit: String(j?.exit ?? ""), back: j?.back === true })), category: input.category === null ? null : Number(input.category) }) };
+  } catch (error) {
+    if (isDomainError(error)) return { error: error.message };
+    throw error;
+  }
 }
 
 /** The extra touring distance on each day of the trip: the reviewer only (ADR 0026). */
@@ -505,6 +519,21 @@ export async function addMiscCostAction(_previous: FormState, formData: FormData
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Added to the quotation.");
+}
+
+/** The Manager takes default distances off one quotation, or puts them back (ADR 0051). The boxes ticked are the ones that stay. */
+export async function setDefaultDistancesAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    const all = ids(formData, "allDistance");
+    const kept = new Set(ids(formData, "keepDistance"));
+    await setDefaultDistancesRemoved(actor, id, all.filter((d) => !kept.has(d)));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved. The distances are in the mileage and the price.");
 }
 
 /** The Manager's own amounts for the arrival day charges of one quotation (ADR 0050). */

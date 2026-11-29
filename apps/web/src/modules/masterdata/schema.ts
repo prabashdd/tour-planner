@@ -194,6 +194,8 @@ export const property = masterdataSchema.table(
     email: text("email"),
     website: text("website"),
     childrenAllowed: boolean("children_allowed"),
+    /** The hotel provides a room for the guide or driver; where it does not, the guide cost scheme charges accommodation (ADR 0052). */
+    guideAccommodation: boolean("guide_accommodation").notNull().default(false),
     /** COMPLIMENTARY, CHARGEABLE, ON_REQUEST or NOT_AVAILABLE (the charge itself is a BABY_COT supplement of the hotel's rates). */
     babyCot: text("baby_cot"),
     /** AVAILABLE, ON_REQUEST or NOT_AVAILABLE */
@@ -446,10 +448,15 @@ export const vehicleType = masterdataSchema.table(
     /** Largest party this type is suggested for (luggage takes room: the 33-seat bus is suggested up to 24). Blank = max_capacity. An Agent may still assign it up to max_capacity. */
     suggestMaxCapacity: smallint("suggest_max_capacity"),
     guideRule: text("guide_rule").notNull().default("OPTIONAL"),
+    /** The expressway vehicle category (1, 2 or 3: `expressway_vehicle_category.category`) the toll is charged by (ADR 0056). */
+    expresswayCategory: smallint("expressway_category").notNull().default(1),
     sort: smallint("sort").notNull().default(0),
     legacyId: integer("legacy_id").unique(),
   },
-  (t) => [check("vehicle_type_guide_rule", sql`${t.guideRule} in ('OPTIONAL', 'NATIONAL_COMPULSORY')`)],
+  (t) => [
+    check("vehicle_type_guide_rule", sql`${t.guideRule} in ('OPTIONAL', 'NATIONAL_COMPULSORY')`),
+    check("vehicle_type_expressway_category", sql`${t.expresswayCategory} in (1, 2, 3)`),
+  ],
 );
 
 /** The fleet. Expiry dates drive the alerts (FR-17). */
@@ -827,3 +834,58 @@ export const arrivalCharge = masterdataSchema.table("arrival_charge", {
   sort: smallint("sort").notNull().default(0),
   active: boolean("active").notNull().default(true),
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Default distances (ADR 0051)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * A drive added to every tour with transport: the START ones before the guests are met (garage to Colombo, Colombo to the airport), the END
+ * ones after they leave (airport to Colombo, Colombo to the garage). A Manager can remove any of them from one quotation.
+ */
+export const defaultDistance = masterdataSchema.table(
+  "default_distance",
+  {
+    id: serial("id").primaryKey(),
+    /** START: the first days' entries; END: the last. */
+    position: text("position").notNull(),
+    fromName: text("from_name").notNull(),
+    toName: text("to_name").notNull(),
+    km: numeric("km", { precision: 7, scale: 1 }).notNull(),
+    sort: smallint("sort").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [check("default_distance_position", sql`${t.position} in ('START', 'END')`), check("default_distance_km", sql`${t.km} >= 0`)],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Guide costs (ADR 0052)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * What the person who travels with the group costs, for each guide choice of the planner: a fee for each day of the tour and an accommodation
+ * charge for each night, in Sri Lankan rupees. `only_if_hotel_lacks` charges the accommodation only for the nights spent in a hotel that does
+ * not offer guide accommodation (`property.guide_accommodation`).
+ */
+export const guideCost = masterdataSchema.table(
+  "guide_cost",
+  {
+    id: serial("id").primaryKey(),
+    /** DRIVER, CHAUFFEUR or NATIONAL: the guide choice of the transport step. */
+    guideType: text("guide_type").notNull(),
+    /** Who is paid: the Driver, the Chauffeur Guide or the National Guide. */
+    person: text("person").notNull(),
+    /** FEE (per tour day) or ACCOMMODATION (per night). */
+    kind: text("kind").notNull(),
+    onlyIfHotelLacks: boolean("only_if_hotel_lacks").notNull().default(false),
+    amountLkr: numeric("amount_lkr", { precision: 12, scale: 2 }).notNull(),
+    sort: smallint("sort").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    check("guide_cost_type", sql`${t.guideType} in ('DRIVER', 'CHAUFFEUR', 'NATIONAL')`),
+    check("guide_cost_person", sql`${t.person} in ('DRIVER', 'CHAUFFEUR', 'NATIONAL')`),
+    check("guide_cost_kind", sql`${t.kind} in ('FEE', 'ACCOMMODATION')`),
+    check("guide_cost_amount", sql`${t.amountLkr} >= 0`),
+  ],
+);

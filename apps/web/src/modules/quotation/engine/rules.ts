@@ -84,7 +84,7 @@ export function resolveTransport(input: { guests: number; guideType: GuideType |
     break;
   }
   if (guideForced && vehicle) {
-    issues.push({ code: "guide_compulsory", message: `${vehicle.name} needs a National Guide: the guide type has been set to National Guide (FRS 4.2).` });
+    issues.push({ code: "guide_compulsory", message: `${vehicle.name} needs a Driver + National Guide: the guide type has been set to it (FRS 4.2).` });
   }
   if (!vehicle) {
     issues.push({ code: "no_vehicle", message: `No vehicle seats ${seats} (guests and guide). Split the group or ask Head Office to add a larger vehicle type.` });
@@ -101,7 +101,7 @@ export function chauffeurLimitIssue(guideType: GuideType | null, adults: number,
   if (group <= CHAUFFEUR_GUIDE_LIMIT) return null;
   return {
     code: "chauffeur_limit",
-    message: `A Chauffeur Guide can personally guide at most ${CHAUFFEUR_GUIDE_LIMIT} guests at one place; this group has ${group}. Choose a National Guide, or arrange an additional guide for each stop.`,
+    message: `A Chauffeur Guide can personally guide at most ${CHAUFFEUR_GUIDE_LIMIT} guests at one place; this group has ${group}. Choose a Driver + National Guide, or arrange an additional guide for each stop.`,
   };
 }
 
@@ -196,7 +196,7 @@ export function checkPlan(plan: Plan, facts: PlanFacts = { tukTukAttractionIds: 
   // ---- step 6: Tuk Tuk or walk (FR-7.12)
   for (const a of plan.activities) {
     if (a.attractionId !== null && facts.tukTukAttractionIds.has(a.attractionId) && a.tukTuk === null) {
-      add(`tuktuk_${a.id}`, 6, "Say whether the group takes a Tuk Tuk or walks at the attraction marked 'Tuk Tuk' (FR-7.12).");
+      add(`tuktuk_${a.id}`, 5, "Say whether the group takes a Tuk Tuk or walks at the attraction marked 'Tuk Tuk' (FR-7.12).");
     }
   }
 

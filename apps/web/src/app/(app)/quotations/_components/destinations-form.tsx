@@ -79,7 +79,7 @@ export function DestinationsForm({
           {rows.map((row, i) => (
             <div
               key={i}
-              className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"
+              className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_8rem_auto]"
             >
               <div className="flex flex-col gap-2">
                 <SelectField
@@ -134,18 +134,24 @@ export function DestinationsForm({
                   className="h-11 w-full rounded-md border border-line-input bg-surface px-3.5 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
                 />
               </div>
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  setRows((r) =>
-                    r.length > 1 ? r.filter((_, j) => j !== i) : r,
-                  )
-                }
-                disabled={rows.length < 2}
-                aria-label={`Remove destination ${i + 1}`}
-              >
-                Remove
-              </Button>
+              <div className="flex flex-col gap-1.5">
+                {/* the height of the label above the other boxes, so Remove sits level with them */}
+                <span aria-hidden="true" className="hidden text-sm leading-5 sm:block">
+                  &nbsp;
+                </span>
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setRows((r) =>
+                      r.length > 1 ? r.filter((_, j) => j !== i) : r,
+                    )
+                  }
+                  disabled={rows.length < 2}
+                  aria-label={`Remove destination ${i + 1}`}
+                >
+                  Remove
+                </Button>
+              </div>
             </div>
           ))}
           {errors.destinations ? (

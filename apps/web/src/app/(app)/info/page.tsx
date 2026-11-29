@@ -241,7 +241,7 @@ async function Transport() {
             <td className={`${TD} text-right tabular-nums`}>
               {v.minCapacity} to {v.maxCapacity}
             </td>
-            <td className={TD}>{v.nationalGuideCompulsory ? "A National Guide is compulsory" : "A Driver or a Chauffeur Guide may do; a National Guide is optional"}</td>
+            <td className={TD}>{v.nationalGuideCompulsory ? "A Driver + National Guide is compulsory" : "A Driver or a Chauffeur Guide may do; a Driver + National Guide is optional"}</td>
           </tr>
         ))}
       </tbody>

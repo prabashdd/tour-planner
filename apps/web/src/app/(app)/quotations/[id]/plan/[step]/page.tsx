@@ -50,7 +50,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
   if (!q.can.edit) redirect(`/quotations/${id}`);
   const { plan, priced } = q;
   const n = step as StepNumber;
-  if (!stepApplies(n, plan.tripType)) redirect(`/quotations/${id}/plan/${n === 3 || n === 4 ? "transport" : "activities"}`);
+  if (!stepApplies(n, plan.tripType)) redirect(n === 6 ? `/quotations/${id}` : `/quotations/${id}/plan/activities`);
   const meta = STEPS[n - 1]!;
 
   const body = await (async () => {
@@ -249,13 +249,13 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
         );
       }
       case 5: {
-        const facts = await transportFacts(actor, id);
-        return <TransportStep quotation={q} facts={facts} />;
-      }
-      case 6: {
         const choices = await activityChoices(actor, id);
         const refs = await getAttractionRefs(plan.activities.flatMap((a) => (a.attractionId ? [a.attractionId] : [])));
         return <ActivitiesStep quotation={q} choices={choices} names={Object.fromEntries(refs.map((r) => [r.id, { name: r.name, tukTuk: r.tukTuk }]))} />;
+      }
+      case 6: {
+        const facts = await transportFacts(actor, id);
+        return <TransportStep quotation={q} facts={facts} />;
       }
     }
   })();

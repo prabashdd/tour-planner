@@ -21,13 +21,13 @@ export const EXTRA_MEAL_LABEL: Record<ExtraMeal, string> = { BREAKFAST: "Breakfa
 
 export const GUIDE_TYPES = ["DRIVER", "CHAUFFEUR", "NATIONAL"] as const;
 export type GuideType = (typeof GUIDE_TYPES)[number];
-export const GUIDE_TYPE_LABEL: Record<GuideType, string> = { DRIVER: "Driver", CHAUFFEUR: "Chauffeur Guide", NATIONAL: "National Guide" };
+export const GUIDE_TYPE_LABEL: Record<GuideType, string> = { DRIVER: "Driver", CHAUFFEUR: "Chauffeur Guide", NATIONAL: "Driver + National Guide" };
 
 export const TRANSPORT_COST_KINDS = ["DRIVER_ALLOWANCE", "HELPER", "GUIDE_FEE", "PARKING", "TOLLS", "OTHER"] as const;
 export type TransportCostKind = (typeof TRANSPORT_COST_KINDS)[number];
 export const TRANSPORT_COST_LABEL: Record<TransportCostKind, string> = {
-  DRIVER_ALLOWANCE: "Driver allowance",
-  HELPER: "Helper",
+  DRIVER_ALLOWANCE: "Driver Bata", // renamed from "Driver allowance" (ADR 0056); the stored kind is unchanged
+  HELPER: "Assistant", // renamed from "Helper"
   GUIDE_FEE: "Guide fee",
   PARKING: "Parking",
   TOLLS: "Tolls",
@@ -160,6 +160,8 @@ export const planSchema = z.object({
       amounts: z.array(z.object({ chargeId: id, amountCents: z.number().int().min(0).max(100_000_000) })).max(20).default([]),
     })
     .default({ requested: [], amounts: [] }),
+  /** Default distances (Master data > Distances) a Manager took off this quotation: they are added to every tour with transport unless listed here (ADR 0051). */
+  defaultDistancesRemoved: z.array(id).max(30).default([]),
   /** The Agent's own note for a day, shown on that day of the itinerary (FR-8.2: the Agent can adjust the generated itinerary). */
   dayNotes: z.array(z.object({ date: iso, note: z.string().max(400) })).max(120).default([]),
   promotionId: id.nullable().default(null),

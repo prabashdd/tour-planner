@@ -3,6 +3,7 @@ import { Alert, Card } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatUsd } from "@/modules/shared";
 import type { PromotionRef } from "@/modules/masterdata/server";
+import { GUIDE_TYPE_LABEL } from "@/modules/quotation";
 import type { QuotationView } from "@/modules/quotation/server";
 import { FlightFields } from "./flight-fields";
 import { TransportExtras } from "./transport-extras";
@@ -17,6 +18,7 @@ import {
   returnAction,
   savePricingAction,
   setArrivalChargesAction,
+  setDefaultDistancesAction,
   setExtraKmAction,
   submitAction,
   withdrawAction,
@@ -31,7 +33,7 @@ export function PricingPanel({ quotation, promotions }: { quotation: QuotationVi
   const reviewed = quotation.reviewRequired || !quotation.can.finalize; // ADR 0027: whoever cannot finalize is always reviewed
   return (
     <Card title="Markup and promotion" description="Your markup is built into the prices the client sees. Your Manager reviews every quotation before it is final, and may change distances and costs.">
-      <ActionForm action={savePricingAction} className="grid items-end gap-4 md:grid-cols-[10rem_minmax(0,1fr)_auto]">
+      <ActionForm action={savePricingAction} className="grid items-start gap-x-4 gap-y-2 md:grid-cols-[10rem_minmax(0,1fr)_auto]">
         <input type="hidden" name="quotationId" value={quotation.id} />
         <label className={label}>
           Markup (%)
@@ -48,9 +50,12 @@ export function PricingPanel({ quotation, promotions }: { quotation: QuotationVi
             ))}
             {plan.promotionId && !promotions.some((p) => p.id === plan.promotionId) ? <option value={plan.promotionId}>Applied offer (no longer running)</option> : null}
           </select>
-          <span className="text-xs font-normal text-muted">Only offers running today that fit this trip&apos;s group size, season and destinations are listed (FR-19).</span>
         </label>
-        <SubmitButton>Apply</SubmitButton>
+        <div className="flex flex-col gap-1.5">
+          <span aria-hidden="true" className="invisible hidden text-sm leading-5 md:block">&nbsp;</span>
+          <SubmitButton>Apply</SubmitButton>
+        </div>
+        <p className="text-xs text-muted md:col-span-3">Only offers running today that fit this trip&apos;s group size, season and destinations are listed (FR-19).</p>
       </ActionForm>
       <p className={`mt-4 rounded-md border px-3 py-2 text-sm font-semibold ${reviewed ? "border-status-review-fg/30 bg-status-review-bg text-status-review-fg" : "border-status-confirmed-fg/30 bg-status-confirmed-bg text-status-confirmed-fg"}`}>
         {reviewed ? "Manager review required. " : "No Manager review needed. "}
@@ -88,7 +93,7 @@ export function AgentActions({ quotation }: { quotation: QuotationView }) {
         {can.edit ? (
           <div className="flex flex-col gap-3">
             {quotation.reviewRequired || !can.finalize ? (
-              <p className="text-sm text-muted">This quotation needs your Manager&apos;s approval. They may return it with comments, or change distances and costs; you change it and send it again until it is approved. Approval locks it (H/O confirmed), and then you confirm it once the client accepts.</p>
+              <p className="text-sm text-muted">This quotation needs Tour Manager&apos;s approval. They may return it with comments, or change distances and costs; you change it and send it again until it is approved. Approval locks it (H/O confirmed), and then you confirm it once the client accepts.</p>
             ) : (
               <p className="text-sm text-muted">No review is needed. Finalize it once the client accepts: the itinerary and price are then locked. You can also send it to your Manager if you want a second look.</p>
             )}
@@ -168,6 +173,42 @@ export function ExtraKmForm({ quotation }: { quotation: QuotationView }) {
   );
 }
 
+export type DefaultDistanceRow = { id: number; position: "START" | "END"; fromName: string; toName: string; km: number; kept: boolean };
+
+/** The default distances of this quotation (ADR 0051): tick the ones that stay, untick one to take it off. */
+function DefaultDistancesForm({ quotation, distances }: { quotation: QuotationView; distances: DefaultDistanceRow[] }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-bold">Default distances</h3>
+      <ActionForm action={setDefaultDistancesAction} className="flex flex-col gap-3">
+        <input type="hidden" name="quotationId" value={quotation.id} />
+        <ul className="flex flex-col gap-2">
+          {distances.map((d) => (
+            <li key={d.id}>
+              <input type="hidden" name="allDistance" value={d.id} />
+              <label className="flex cursor-pointer items-center gap-3 text-sm">
+                <input type="checkbox" name="keepDistance" value={d.id} defaultChecked={d.kept} className="h-5 w-5 accent-brand" />
+                <span>
+                  <span className="font-semibold">
+                    {d.fromName} to {d.toName}
+                  </span>{" "}
+                  <span className="text-muted">
+                    {d.km} km, {d.position === "START" ? "first day" : "last day"}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <div>
+          <SubmitButton variant="secondary">Save distances</SubmitButton>
+        </div>
+      </ActionForm>
+      <p className="text-xs text-muted">Every tour with transport has these drives, costed at the vehicle&apos;s per-kilometre rate. Untick one to take it off this quotation; the change is recorded. The Agent cannot change them.</p>
+    </div>
+  );
+}
+
 export type ArrivalChargeRow = { id: number; name: string; mandatory: boolean; defaultCents: number | null; managerCents: number | null };
 
 /** The charges of the arrival day on this quotation, with Head Office's default and the Manager's own amount (ADR 0050). */
@@ -201,14 +242,16 @@ export function ReviewPanel({
   miscTypes,
   destinations,
   arrivalCharges,
+  defaultDistances,
 }: {
   quotation: QuotationView;
   arrivalCharges: ArrivalChargeRow[];
+  defaultDistances: DefaultDistanceRow[];
   miscTypes: { id: number; name: string; byNationality: boolean }[];
   destinations: { id: number; name: string; nights: number }[];
 }) {
   const manual = quotation.misc;
-  const national = quotation.priced.summary.guideType === "National Guide";
+  const national = quotation.priced.summary.guideType === GUIDE_TYPE_LABEL.NATIONAL;
   return (
     <div className="flex flex-col gap-6">
       <TransportExtras quotation={quotation} />
@@ -270,6 +313,11 @@ export function ReviewPanel({
           <div className="mt-6 border-t border-divider pt-5">
             <ExtraKmForm quotation={quotation} />
           </div>
+          {defaultDistances.length ? (
+            <div className="mt-6 border-t border-divider pt-5">
+              <DefaultDistancesForm quotation={quotation} distances={defaultDistances} />
+            </div>
+          ) : null}
           {arrivalCharges.length ? (
             <div className="mt-6 border-t border-divider pt-5">
               <ArrivalChargesForm quotation={quotation} charges={arrivalCharges} />
@@ -278,7 +326,8 @@ export function ReviewPanel({
 
           {national ? (
             <div className="mt-6 border-t border-divider pt-5">
-              <h3 className="text-sm font-bold">National Guide accommodation</h3>
+              <h3 className="text-sm font-bold">Extra National Guide accommodation</h3>
+              <p className="mt-1 text-xs text-muted">The guide&apos;s room for each night is already in the price (Master data, Guides, Guide Costs). Add more here only for a night the scheme does not cover.</p>
               <ActionForm action={addGuideAccommodationAction} className="mt-3 grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_7rem_9rem_auto]">
                 <input type="hidden" name="quotationId" value={quotation.id} />
                 <label className={label}>

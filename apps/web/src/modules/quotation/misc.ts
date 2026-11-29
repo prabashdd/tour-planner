@@ -4,8 +4,9 @@
  */
 import { and, eq } from "drizzle-orm";
 import type { SessionUser } from "@/modules/identity";
-import { getNationality, guideAccommodationRate, listArrivalCharges, listMiscCostTypes, miscCostRate, toUsdCents } from "@/modules/masterdata/server";
-import { DomainError, parseUsd } from "@/modules/shared";
+import { expresswayTollFor, getNationality, guideAccommodationRate, listArrivalCharges, listDefaultDistances, listExpresswayCategories, listMiscCostTypes, listVehicleChoices, miscCostRate, toUsdCents } from "@/modules/masterdata/server";
+import { getSetting } from "@/modules/settings/server";
+import { DomainError, lkrToUsd, parseUsd } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
 import { loadFacts } from "./facts";
@@ -203,6 +204,24 @@ export async function setArrivalChargeAmounts(actor: SessionUser, quotationId: n
   });
 }
 
+/**
+ * The default distances (garage and airport drives, ADR 0051) of one quotation: `removedIds` are the ones taken off it; every other active
+ * default distance stays. Putting a distance back is the same call without its id.
+ */
+export async function setDefaultDistancesRemoved(actor: SessionUser, quotationId: number, removedIds: number[]): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    const plan = planSchema.parse(row.plan);
+    if (plan.tripType === "ACCOMMODATION_ONLY") throw new DomainError("no_transport", "An Accommodation Only trip has no transport.");
+    const known = new Set((await listDefaultDistances(tx)).map((d) => d.id));
+    if (removedIds.some((i) => !known.has(i))) throw new DomainError("invalid", "One of those distances does not exist.");
+    const removed = [...new Set(removedIds)].sort((a, b) => a - b);
+    await recordEvent(tx, quotationId, actor.id, "DEFAULT_DISTANCES", removed.length ? `${removed.length} taken off` : "All added", { removed });
+    await audit(tx, { actor: actor.id, action: "quotation.default_distances_set", subjectType: "quotation", subjectId: String(quotationId), detail: { removed } });
+    await repricePlan(tx, row, { ...plan, defaultDistancesRemoved: removed });
+  });
+}
+
 export async function removeMiscCost(actor: SessionUser, quotationId: number, costId: number): Promise<void> {
   await getDb().transaction(async (tx) => {
     const row = await load(tx, actor, quotationId);
@@ -227,7 +246,7 @@ function refuseOnSheet(row: Row) {
 let counter = 0;
 const newCostId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** Driver allowance, a helper, the guide's own fee, parking, tolls (FR-5.4): added by the reviewer (or a Manager or Head Office planning their own trip). */
+/** Driver Bata, an assistant, the guide's own fee, parking, tolls (FR-5.4): added by the reviewer (or a Manager or Head Office planning their own trip). */
 export async function addTransportCost(actor: SessionUser, quotationId: number, input: TransportCostInput): Promise<void> {
   if (!TRANSPORT_COST_KINDS.includes(input.kind)) throw new DomainError("invalid", "Choose the kind of expense.", { kind: "Choose one" });
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new DomainError("invalid", "Enter an amount above zero.", { amount: "Above zero" });
@@ -272,4 +291,75 @@ export async function setDayExtraKm(actor: SessionUser, quotationId: number, ent
     await audit(tx, { actor: actor.id, action: "quotation.day_extra_km_set", subjectType: "quotation", subjectId: String(quotationId), detail: { extraKm } });
     await repricePlan(tx, row, { ...plan, transport: { ...plan.transport, extraKm } });
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The expressway toll calculator of the driver costs (ADR 0056)
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type TollQuote = {
+  /** The category the toll was read in (1 to 3) and its name. */
+  category: number;
+  categoryName: string;
+  /** One entry for the journey, and one for the way back when it was asked for. */
+  journeys: { entrance: string; exit: string; feeLkr: number; distanceKm: number | null }[];
+  totalLkr: number;
+  /** The total in US dollars at the exchange rate of Settings, as the Amount field takes it ("12.34"). */
+  amountUsd: string;
+  usdToLkr: number;
+  /** A sentence for the Note, which the Manager can change. */
+  note: string;
+};
+
+/** The most journeys one calculation adds up. */
+export const MAX_TOLL_JOURNEYS = 10;
+
+const rupees = (n: number) => `Rs ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+
+/** The vehicle the quotation is priced with (the Agent's choice, else the one the plan resolved to) and the toll category it pays by; null when it has none yet. */
+async function tollVehicle(plan: Plan, pricedVehicle: string | null | undefined): Promise<{ name: string; category: number } | null> {
+  const choices = await listVehicleChoices();
+  const chosen = plan.transport.vehicleTypeId !== null ? choices.find((c) => c.vehicleTypeId === plan.transport.vehicleTypeId) : choices.find((c) => c.name === pricedVehicle);
+  return chosen ? { name: chosen.name, category: chosen.expresswayCategory } : null;
+}
+
+/** The toll category and vehicle the calculator starts with for a quotation, for the form to show. */
+export async function tollDefaults(plan: Plan, pricedVehicle: string | null | undefined) {
+  const vehicle = await tollVehicle(plan, pricedVehicle);
+  return { vehicle: vehicle?.name ?? null, category: vehicle?.category ?? 1 };
+}
+
+/**
+ * The toll for a journey from one interchange to another (and back, when asked), for the vehicle of the quotation: read from the expressway tolls
+ * Head Office holds, in rupees, and turned to dollars at Settings' exchange rate so the Manager can use it as the Amount of a Tolls expense.
+ * The Manager can read it in another category than the vehicle's (a hired bus, say). Nothing is stored: the Manager still adds the expense.
+ */
+export async function quoteExpresswayToll(actor: SessionUser, quotationId: number, input: { journeys: { entrance: string; exit: string; back: boolean }[]; category?: number | null }): Promise<TollQuote> {
+  const [row] = await getDb().select().from(quotation).where(eq(quotation.id, quotationId)).limit(1);
+  if (!row || !canView(actor, row)) throw notFound();
+  if (!canAddMisc(actor, row)) throw forbidden();
+  const asked = input.journeys.map((j) => ({ entrance: j.entrance.trim(), exit: j.exit.trim(), back: j.back === true }));
+  if (asked.length < 1 || asked.length > MAX_TOLL_JOURNEYS) throw new DomainError("invalid", `Enter between 1 and ${MAX_TOLL_JOURNEYS} journeys.`);
+  const blank = asked.findIndex((j) => !j.entrance || !j.exit);
+  if (blank >= 0) throw new DomainError("invalid", asked.length > 1 ? `Choose where the vehicle enters and leaves the expressway in journey ${blank + 1}.` : "Choose where the vehicle enters and leaves the expressway.", { [asked[blank]!.entrance ? "exit" : "entrance"]: "Choose one" });
+  const vehicle = await tollVehicle(planSchema.parse(row.plan), row.priced?.summary.vehicle);
+  const category = input.category ?? vehicle?.category ?? 1;
+  if (![1, 2, 3].includes(category)) throw new DomainError("invalid", "Choose a toll category.", { category: "Choose one" });
+  const categoryRow = (await listExpresswayCategories()).find((c) => c.category === category);
+  const legs: [string, string][] = asked.flatMap((j): [string, string][] => (j.back ? [[j.entrance, j.exit], [j.exit, j.entrance]] : [[j.entrance, j.exit]]));
+  const journeys: TollQuote["journeys"] = [];
+  for (const [from, to] of legs) {
+    const toll = await expresswayTollFor(from, to);
+    const fee = toll?.fees.find((f) => f.category === category);
+    if (!toll || !fee) throw new DomainError("no_toll", `No toll is held from ${from} to ${to}${toll ? ` for Category ${String(category).padStart(2, "0")}` : ""}. Add the amount by hand, or ask Head Office to add the journey.`);
+    journeys.push({ entrance: from, exit: to, feeLkr: fee.feeLkr, distanceKm: toll.distanceKm === null ? null : Number(toll.distanceKm) });
+  }
+  const totalLkr = Math.round(journeys.reduce((s, j) => s + j.feeLkr, 0) * 100) / 100;
+  const usdToLkr = Number(await getSetting("pricing.usd_to_lkr"));
+  const cents = lkrToUsd(Math.round(totalLkr * 100), usdToLkr);
+  const label = `Category ${String(category).padStart(2, "0")}`;
+  // the Note holds 80 characters: the journeys are named while they fit, else counted
+  const named = asked.map((j) => `${j.entrance} to ${j.exit}${j.back ? " and back" : ""}`).join(" + ");
+  const note = `${named}, ${label}, ${rupees(totalLkr)}`.length <= 80 ? `${named}, ${label}, ${rupees(totalLkr)}` : `${asked.length} expressway journeys, ${label}, ${rupees(totalLkr)}`;
+  return { category, categoryName: categoryRow?.name ?? label, journeys, totalLkr, amountUsd: (cents / 100).toFixed(2), usdToLkr, note };
 }

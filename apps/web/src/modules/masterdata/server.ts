@@ -173,3 +173,8 @@ export { deleteSpecialRate, getSpecialRate, hotelsWithSpecialRate, listSpecialIt
 export type { SpecialItemInput, SpecialItemRow, SpecialRate, SpecialRateInput } from "./special";
 export { listArrivalCharges, saveArrivalCharge } from "./arrival";
 export type { ArrivalCharge, ArrivalChargeInput } from "./arrival";
+export { listAttractionPlaces } from "./reference";
+export { listGuideCosts, propertiesWithGuideAccommodation, saveGuideCost } from "./guide-costs";
+export type { GuideCost, GuideCostInput, GuideTypeCode } from "./guide-costs";
+export { listDefaultDistances, saveDefaultDistance } from "./default-distances";
+export type { DefaultDistance, DefaultDistanceInput } from "./default-distances";

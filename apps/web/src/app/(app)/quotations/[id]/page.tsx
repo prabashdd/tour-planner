@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Alert, Card, PageHeader } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { getNationality, listArrivalCharges, listDestinations, listMiscCostTypes } from "@/modules/masterdata/server";
+import { getNationality, listArrivalCharges, listDefaultDistances, listDestinations, listMiscCostTypes } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
 import { getBooking, listClientLinks, listDocuments } from "@/modules/booking/server";
@@ -39,6 +39,8 @@ const EVENT_LABEL: Record<string, string> = {
   COPIED: "Started as a copy",
   EXTRA_KM: "Extra distance set by the Manager",
   DAY_EXTRA_KM: "Extra touring distance on a day set by the Manager",
+  DEFAULT_DISTANCES: "Default distances changed by the Manager",
+  ARRIVAL_CHARGES: "Arrival day charge amounts set by the Manager",
   TRANSPORT_COST_ADDED: "Driver cost or trip expense added by the Manager",
   TRANSPORT_COST_REMOVED: "Driver cost or trip expense removed by the Manager",
   MISC_ADDED: "Cost added by the Manager",
@@ -70,6 +72,11 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
       : undefined;
   const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
   const miscTypes = q.can.addMisc ? await listMiscCostTypes() : [];
+  // the default distances the Manager may take off this quotation (ADR 0051)
+  const defaultDistances =
+    q.can.addMisc && plan.tripType !== "ACCOMMODATION_ONLY"
+      ? (await listDefaultDistances()).filter((d) => d.active || plan.defaultDistancesRemoved.includes(d.id)).map((d) => ({ id: d.id, position: d.position, fromName: d.fromName, toName: d.toName, km: d.km, kept: !plan.defaultDistancesRemoved.includes(d.id) }))
+      : [];
   // the arrival day charges that apply to this quotation, for the Manager to set the amount of (ADR 0050)
   const arrivalCharges =
     q.can.addMisc && plan.tripType !== "ACCOMMODATION_ONLY"
@@ -186,8 +193,9 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
               items={[
                 ["Currency", "US dollars (USD)"],
                 ["Validity", q.validUntil ? `Until ${shortDate(q.validUntil)}` : `${q.validityDays} days from the day it is finalized`],
-                ["Payment terms", q.paymentTerms || "Not set yet (Settings > Quotations)"],
-                ["Exchange rate used for rupee prices", `Rs ${priced.usdToLkr} per US dollar`],
+                // the pointer to Settings is for Head Office; an Agent sees only that the terms are to be confirmed, and the rupee rate is a cost figure for Managers and Head Office
+                ["Payment terms", q.paymentTerms || (hasPermission(actor, PERMISSIONS.SETTINGS_MANAGE) ? "Not set yet (Settings > Quotations)" : "To be confirmed")],
+                ...(q.can.seeSheet ? ([["Exchange rate used for rupee prices", `Rs ${priced.usdToLkr} per US dollar`]] as [string, string][]) : []),
               ]}
             />
           </div>
@@ -198,6 +206,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
             quotation={q}
             miscTypes={miscTypes}
             arrivalCharges={arrivalCharges}
+            defaultDistances={defaultDistances}
             destinations={plan.destinations.map((d, i) => ({ id: d.destinationId, name: priced.stays.find((s) => s.position === i)?.destination ?? `Destination ${i + 1}`, nights: d.nights }))}
           />
         ) : null}

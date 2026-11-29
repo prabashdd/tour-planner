@@ -55,6 +55,12 @@ export function RunningCost({ priced, id }: { priced: PricedQuotation; id: numbe
         {priced.summary.nights ? `, ${priced.summary.nights} nights` : ""}
         {priced.summary.season ? `, ${priced.summary.season.toLowerCase()} season` : ""}
       </div>
+      {priced.summary.totalKm > 0 ? (
+        <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-divider pt-3">
+          <span className="text-xs font-bold uppercase tracking-wider text-muted">Distance</span>
+          <span className="text-xl font-extrabold tabular-nums">{priced.summary.totalKm.toLocaleString("en-US")} km</span>
+        </div>
+      ) : null}
       <dl className="mt-3 flex flex-col gap-1 border-t border-divider pt-3 text-sm">
         <Row label="Subtotal" value={formatUsd(priced.subtotalCents)} />
         <Row label={`Tax (${priced.taxPercent}% on entry fees)`} value={formatUsd(priced.taxCents)} />

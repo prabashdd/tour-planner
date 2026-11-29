@@ -6,6 +6,7 @@ import { PlacePhotosButton } from "@/components/place-photos-button";
 import type { ActivityChoices, QuotationView } from "@/modules/quotation/server";
 import { addActivityAction, removeActivityAction, saveDayNoteAction, setTukTukAction } from "../actions";
 import { CityTourEntry, CityTourSuggestion } from "./city-tour-panel";
+import { OtherPlaceForm } from "./other-place-form";
 import { weekdayDate } from "./quote-view";
 
 const hours = (min: number) => {
@@ -38,7 +39,7 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
       ) : null}
       {choices.days.map((day) => {
         const acts = plan.activities.filter((a) => a.date === day.date);
-        const warnings = priced.issues.filter((i) => i.step === 6 && acts.some((a) => i.code.endsWith(a.id)));
+        const warnings = priced.issues.filter((i) => i.step === 5 && acts.some((a) => i.code.endsWith(a.id)));
         return (
           <Card key={day.date} title={`Day ${day.dayNumber}: ${weekdayDate(day.date)}`} description={`${day.location || "No destination yet"}. Time for sightseeing: about ${hours(day.availableMinutes)}${day.usedMinutes ? `, ${hours(day.usedMinutes)} planned` : ""}.`}>
             {day.availableMinutes === 0 ? <p className="mb-3 text-sm font-semibold text-brand-ink">Nothing realistic fits on this day with the flight time and the drives.</p> : null}
@@ -139,6 +140,7 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
               </label>
               <SubmitButton variant="secondary">Add</SubmitButton>
             </ActionForm>
+            <OtherPlaceForm action={addActivityAction} quotationId={quotation.id} date={day.date} base={day.location} excludeIds={day.placeIds} places={choices.places} />
             <ActionForm action={saveDayNoteAction} className="mt-4 grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
               <input type="hidden" name="quotationId" value={quotation.id} />
               <input type="hidden" name="date" value={day.date} />
@@ -152,10 +154,11 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
         );
       })}
       <div className="flex flex-wrap items-center gap-3 border-t border-divider pt-5">
-        <LinkButton href={`/quotations/${quotation.id}`}>Review and price</LinkButton>
-        <LinkButton variant="secondary" href={`/quotations/${quotation.id}/plan/${plan.tripType === "ACCOMMODATION_ONLY" ? "meals" : "transport"}`}>
+        {plan.tripType === "ACCOMMODATION_ONLY" ? <LinkButton href={`/quotations/${quotation.id}`}>Review and price</LinkButton> : <LinkButton href={`/quotations/${quotation.id}/plan/transport`}>Save and continue</LinkButton>}
+        <LinkButton variant="secondary" href={`/quotations/${quotation.id}/plan/${plan.tripType === "TRANSPORT_ONLY" ? "destinations" : "meals"}`}>
           Back
         </LinkButton>
+        <p className="text-sm text-muted">Each activity is saved as you add it. Transport and the distances driven come next, so they include the places you chose here.</p>
       </div>
     </>
   );

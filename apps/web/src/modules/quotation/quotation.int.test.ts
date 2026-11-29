@@ -306,11 +306,12 @@ describe("pricing a whole plan (FR-9)", () => {
     expect(tuk?.costCents).toBe(lkrToUsd(150000, 333));
   });
 
-  it("FR-7.1: an attraction must be in one of the plan's destinations", async () => {
+  it("FR-7.1, ADR 0055: an attraction of another place can be added: it is a trip there and back, and costs an entry fee like any other", async () => {
     const id = await completeDraft(agent.user);
     const [elsewhere] = await getDb().insert(md.destination).values({ name: "Galle" }).returning();
     const [fort] = await getDb().insert(md.attraction).values({ destinationId: elsewhere!.id, name: "Galle Fort" }).returning();
-    await fails(addActivity(agent.user, id, { date: "2027-01-11", attractionId: fort!.id, packageId: null, tukTuk: null }));
+    await addActivity(agent.user, id, { date: "2027-01-11", attractionId: fort!.id, packageId: null, tukTuk: null });
+    expect((await getQuotation(agent.user, id)).plan.activities.some((x) => x.attractionId === fort!.id)).toBe(true);
   });
 
   it("FR-5.4: driver costs and trip expenses are their own lines, added by a Manager or Head Office on their own trip (ADR 0026)", async () => {
@@ -446,7 +447,7 @@ describe("FR-5 and FR-6: vehicle and guide", () => {
     await saveTrip(agent.user, id, { clientName: "Group", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 10, kidAges: [], infants: 0 });
     const q = await getQuotation(agent.user, id);
     expect(q.plan.transport.guideType).toBe("NATIONAL");
-    expect(q.priced.summary).toMatchObject({ vehicle: "Mini Coach", seats: 11, guideType: "National Guide" });
+    expect(q.priced.summary).toMatchObject({ vehicle: "Mini Coach", seats: 11, guideType: "Driver + National Guide" });
   });
 
   it("FR-5.3: a vehicle too small for guests and guide is refused at submission", async () => {

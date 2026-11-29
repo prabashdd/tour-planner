@@ -48,8 +48,8 @@ export const STEPS = [
   { n: 2, slug: "destinations", label: "Destinations", hint: "Where and how many nights" },
   { n: 3, slug: "stay", label: "Accommodation", hint: "Hotels, rooms and inclusions" },
   { n: 4, slug: "meals", label: "Extras & Specials", hint: "Meals, diets, arrival charges, group events" },
-  { n: 5, slug: "transport", label: "Transport & guide", hint: "Vehicle, guide and expenses" },
-  { n: 6, slug: "activities", label: "Activities", hint: "Sightseeing and entry fees" },
+  { n: 5, slug: "activities", label: "Activities", hint: "Sightseeing and entry fees" },
+  { n: 6, slug: "transport", label: "Transport & guide", hint: "Vehicle, guide, distances and expenses" },
   { n: 7, slug: "review", label: "Review & price", hint: "Itinerary, quotation and sending" },
 ] as const;
 export type StepNumber = (typeof STEPS)[number]["n"];
@@ -61,6 +61,6 @@ export function stepFromSlug(slug: string): StepNumber | null {
 /** Steps a trip type does not use (FR-3.1, FR-5.1). */
 export function stepApplies(step: StepNumber, tripType: string): boolean {
   if (tripType === "TRANSPORT_ONLY") return step !== 3 && step !== 4;
-  if (tripType === "ACCOMMODATION_ONLY") return step !== 5;
+  if (tripType === "ACCOMMODATION_ONLY") return step !== 6;
   return true;
 }

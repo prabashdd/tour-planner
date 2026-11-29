@@ -111,6 +111,8 @@ export type VehicleChoice = {
   /** Largest party this type is suggested for; it can still be assigned up to maxCapacity. */
   suggestMaxCapacity: number;
   guideRule: "OPTIONAL" | "NATIONAL_COMPULSORY";
+  /** The expressway category (1 to 3) the vehicle pays the toll by (ADR 0056). */
+  expresswayCategory: number;
 };
 
 const toChoice = (row: typeof t.vehicleType.$inferSelect): VehicleChoice => ({
@@ -120,6 +122,7 @@ const toChoice = (row: typeof t.vehicleType.$inferSelect): VehicleChoice => ({
   maxCapacity: row.maxCapacity,
   suggestMaxCapacity: row.suggestMaxCapacity ?? row.maxCapacity,
   guideRule: row.guideRule as VehicleChoice["guideRule"],
+  expresswayCategory: row.expresswayCategory,
 });
 
 /** The smallest vehicle suggested for `seatsNeeded` (guests plus the guide when one travels, FR-5.2). Null when none is big enough. */
@@ -182,7 +185,25 @@ export async function guideAccommodationRate(destinationId: number | null, at: s
 // Attractions, Tuk Tuk, packages, misc costs, promotions, restaurants
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean; visitMinutes: number; destinationId: number };
+export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean; visitMinutes: number; destinationId: number; active: boolean };
+
+/** The destinations that have attractions on offer, each with them: for an activity at a place the group does not sleep in (ADR 0055). */
+export async function listAttractionPlaces(db: DbOrTx = getDb()): Promise<{ id: number; name: string; attractions: { id: number; name: string; tukTuk: boolean; isSafari: boolean; visitMinutes: number }[] }[]> {
+  const hide = await demoHidden(db);
+  const rows = await db
+    .select({ a: t.attraction, destination: t.destination.name })
+    .from(t.attraction)
+    .innerJoin(t.destination, eq(t.destination.id, t.attraction.destinationId))
+    .where(and(eq(t.attraction.active, true), eq(t.destination.active, true), hide ? ne(t.attraction.source, "DEMO") : undefined))
+    .orderBy(asc(t.destination.name), asc(t.attraction.name));
+  const out = new Map<number, { id: number; name: string; attractions: { id: number; name: string; tukTuk: boolean; isSafari: boolean; visitMinutes: number }[] }>();
+  for (const { a, destination } of rows) {
+    const place = out.get(a.destinationId) ?? { id: a.destinationId, name: destination, attractions: [] };
+    place.attractions.push({ id: a.id, name: a.name, tukTuk: a.tukTuk, isSafari: a.isSafari, visitMinutes: a.visitMinutes });
+    out.set(a.destinationId, place);
+  }
+  return [...out.values()];
+}
 
 export async function attractionsFor(destinationId: number, db: DbOrTx = getDb()): Promise<AttractionRef[]> {
   const hide = await demoHidden(db);
@@ -191,7 +212,7 @@ export async function attractionsFor(destinationId: number, db: DbOrTx = getDb()
     .from(t.attraction)
     .where(and(eq(t.attraction.destinationId, destinationId), eq(t.attraction.active, true), hide ? ne(t.attraction.source, "DEMO") : undefined))
     .orderBy(asc(t.attraction.name));
-  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
 }
 
 /** GUEST = the guests' entry fee (taxed); JEEP = safari jeep hire; GUIDE = the guide's own entry fee. */
@@ -201,7 +222,7 @@ export type AttractionLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE"; 
 export async function getAttractionRefs(ids: readonly number[], db: DbOrTx = getDb()): Promise<AttractionRef[]> {
   if (!ids.length) return [];
   const rows = await db.select().from(t.attraction).where(inArray(t.attraction.id, [...new Set(ids)]));
-  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
 }
 
 export type AttractionPrice =

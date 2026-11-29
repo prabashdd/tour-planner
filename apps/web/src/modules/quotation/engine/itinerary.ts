@@ -59,6 +59,10 @@ export type DayFacts = {
   mealPlan: string | null;
   mealPlanName: string | null;
   outsideKm: number;
+  /** The default distances driven this day: the garage and airport drives of the first and last day (ADR 0051). */
+  defaultKm?: number;
+  /** The distance driven for the city tours ticked this day (ADR 0053). */
+  cityTourKm?: number;
   /** The extra meal bought outside the hotel on the arrival or departure day ("breakfast", "lunch", "dinner"). */
   outsideMeal?: string | null;
   /** The special requests held this day, in words. */
@@ -223,7 +227,7 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
     agentNote: d.agentNote?.trim() || null,
     vehicle: d.vehicle,
     guide: d.guide,
-    totalKm: Math.round(((d.move?.km ?? 0) + (d.isFirst ? (d.arrivalKm ?? 0) : 0) + (d.isLast ? (d.departureKm ?? 0) : 0) + d.outsideKm + d.extraKm) * 10) / 10,
+    totalKm: Math.round(((d.move?.km ?? 0) + (d.isFirst ? (d.arrivalKm ?? 0) : 0) + (d.isLast ? (d.departureKm ?? 0) : 0) + d.outsideKm + d.extraKm + (d.defaultKm ?? 0) + (d.cityTourKm ?? 0)) * 10) / 10,
     windowMinutes: w.availableMin,
     usedMinutes: used - w.driveMin - w.lunchMin,
     fits: notFitting.length === 0,

@@ -358,7 +358,7 @@ export async function saveTransport(actor: SessionUser, id: number, input: Trans
         },
       };
     },
-    { step: 6 },
+    { step: 7 },
   );
 }
 
@@ -379,9 +379,8 @@ export async function addActivity(actor: SessionUser, id: number, input: Activit
       if (input.attractionId !== null) {
         const [a] = await getAttractionRefs([input.attractionId]);
         if (!a) return fail("That attraction does not exist.");
-        // FR-7.1: activities are added for the destinations of the plan
-        const inPlan = new Set([...plan.destinations.map((d) => d.destinationId), ...(plan.arrival.pointId ? [plan.arrival.pointId] : []), ...(plan.departure.pointId ? [plan.departure.pointId] : [])]);
-        if (!inPlan.has(a!.destinationId)) fail("That attraction is not in one of this plan's destinations.");
+        // FR-7.1, ADR 0055: an attraction of the plan's destinations, or of another place (a trip from where the group is, there and back); it must be on offer
+        if (!a!.active) fail("That attraction is not on offer.");
         if (a!.tukTuk && input.tukTuk === null) fail("Say whether the group takes a Tuk Tuk or walks (FR-7.12).", "tukTuk");
       } else if (!(await listPackages()).some((p) => p.id === input.packageId)) fail("That site-tour package does not exist.");
       return {
@@ -389,7 +388,7 @@ export async function addActivity(actor: SessionUser, id: number, input: Activit
         activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null, cityTourId: null, stopIds: [], textOverrides: {} }],
       };
     },
-    { step: 7 },
+    { step: 6 },
   );
 }
 
@@ -414,7 +413,7 @@ export async function addCityTour(actor: SessionUser, id: number, input: CityTou
       const stopIds = [...new Set(input.stopIds)].filter((s) => onRequest.has(s));
       return { ...plan, activities: [...plan.activities, { id: newId(), date: input.date, attractionId: null, packageId: null, tukTuk: null, cityTourId: input.cityTourId, stopIds, textOverrides: {} }] };
     },
-    { step: 7 },
+    { step: 6 },
   );
 }
 
