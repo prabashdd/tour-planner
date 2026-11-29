@@ -30,7 +30,7 @@ export default async function ReferencePage({ searchParams }: PageProps<"/admin/
 
   return (
     <>
-      <PageHeader title="Reference lists" description="Seasons, nationalities, hotel inclusions, meal plans and cost types. Rates for these are on the Rates page." />
+      <PageHeader title="Reference lists" description="Seasons, nationalities, hotel inclusions, meal plans and cost types. Rates for these are on the Rates page. Expressways, their vehicle categories and tolls have their own page." />
       <SubNav current={BASE} />
       {one(sp.saved) ? (
         <div className="mb-5">

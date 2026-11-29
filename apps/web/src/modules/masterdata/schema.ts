@@ -85,6 +85,70 @@ export const propertyType = masterdataSchema.table("property_type", {
   name: text("name").notNull().unique(),
 });
 
+/**
+ * The expressways of Sri Lanka (E01, E02...): code, name, length, and the two ends as the Road Development Authority lists them (the northern
+ * and the southern end). Reference data for now: nothing is priced from it yet. Loaded by migration 0035.
+ */
+export const expressway = masterdataSchema.table("expressway", {
+  id: serial("id").primaryKey(),
+  /** E01, E02...: the number the road is known by. */
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  lengthKm: numeric("length_km", { precision: 6, scale: 2 }).notNull(),
+  northernEnd: text("northern_end").notNull(),
+  southernEnd: text("southern_end").notNull(),
+  active: boolean("active").notNull().default(true),
+});
+
+/**
+ * The vehicle categories the expressways charge by (Category 01, 02, 03). Reference data for now: the toll for each is not held yet, and the
+ * fleet's vehicle types are not linked to them. Loaded by migration 0036.
+ */
+export const expresswayVehicleCategory = masterdataSchema.table("expressway_vehicle_category", {
+  id: serial("id").primaryKey(),
+  /** 1, 2, 3: printed as Category 01, 02, 03. */
+  category: smallint("category").notNull().unique(),
+  name: text("name").notNull(),
+  /** The axles and wheels that put a vehicle in this category. */
+  description: text("description"),
+});
+
+/**
+ * A journey on the expressways from one interchange to another (Kottawa to Pinnaduwa): its distance and driving time. One row for each ordered
+ * pair, because a journey and its return are listed separately. The tolls for the journey are in `expressway_trip_fee`, one for each
+ * vehicle category. The first load (migration 0037) was read from highwaybus.lk's Toll Fee Finder, not from the Road Development Authority,
+ * so `verified` is false until Head Office has checked a row against the gazette.
+ */
+export const expresswayTrip = masterdataSchema.table(
+  "expressway_trip",
+  {
+    id: serial("id").primaryKey(),
+    entrance: text("entrance").notNull(),
+    exit: text("exit").notNull(),
+    distanceKm: numeric("distance_km", { precision: 6, scale: 2 }),
+    travelSeconds: integer("travel_seconds"),
+    /** Where the figures came from, and when they were read. */
+    source: text("source").notNull(),
+    retrievedOn: date("retrieved_on").notNull(),
+    verified: boolean("verified").notNull().default(false),
+  },
+  (t) => [uniqueIndex("expressway_trip_pair_idx").on(t.entrance, t.exit)],
+);
+
+/** The toll for a journey in one vehicle category, in rupees as published. */
+export const expresswayTripFee = masterdataSchema.table(
+  "expressway_trip_fee",
+  {
+    tripId: integer("trip_id")
+      .notNull()
+      .references(() => expresswayTrip.id, { onDelete: "cascade" }),
+    /** 1, 2 or 3: `expressway_vehicle_category.category`. */
+    category: smallint("category").notNull(),
+    feeLkr: numeric("fee_lkr", { precision: 10, scale: 2 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tripId, t.category] })],
+);
+
 export const roomCategory = masterdataSchema.table("room_category", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),

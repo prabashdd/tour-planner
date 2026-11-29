@@ -246,6 +246,27 @@
       "when": 1795924166973,
       "tag": "0034_apartment_property_type",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1795924870646,
+      "tag": "0035_expressways",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1795925166318,
+      "tag": "0036_expressway_vehicle_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795925440482,
+      "tag": "0037_expressway_tolls",
+      "breakpoints": true
     }
   ]
 }

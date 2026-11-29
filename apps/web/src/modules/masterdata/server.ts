@@ -76,6 +76,8 @@ export {
   listProperties,
   listRateFamily,
   listReference,
+  expresswayTollFor,
+  expresswayTollSummary,
   listSeasons,
   rateCurrency,
   rateSubjects,
@@ -107,6 +109,20 @@ export {
   updateAttraction,
   updateDestination,
 } from "./manage-places";
+export {
+  deleteExpresswayTrip,
+  getExpressway,
+  getExpresswayTrip,
+  listExpresswayCategories,
+  listExpresswayTrips,
+  listExpressways,
+  listInterchanges,
+  saveExpressway,
+  saveExpresswayCategory,
+  saveExpresswayTrip,
+  setExpresswayTripsVerified,
+} from "./manage-expressways";
+export type { ExpresswayCategoryInput, ExpresswayInput, ExpresswayTripFilter, ExpresswayTripInput, ExpresswayTripRow } from "./manage-expressways";
 export type { AttractionInput, AttractionListItem, DestinationInput, DestinationListItem, DistanceView, RoadDistanceInput } from "./manage-places";
 export {
   createLanguage,

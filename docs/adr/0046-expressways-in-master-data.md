@@ -1,0 +1,18 @@
+# ADR 0046: Expressways, their vehicle categories and tolls in master data
+
+Status: accepted and built (2026-11-29). The product owner supplied the five expressways and the three vehicle categories they charge by, asked for the toll of every entrance-and-exit combination to be stored, and then for a master data block to manage all of it.
+
+## Decision
+
+- **Three kinds of reference data**, each its own table in the `masterdata` schema: `expressway` (E01, E02, E03, E04, E06: number, name, length, northern and southern end), `expressway_vehicle_category` (Category 01 to 03 and what puts a vehicle in each) and the tolls, held as `expressway_trip` (one row for each ordered pair of interchanges, with its distance, driving time, source, date and a `verified` flag) and `expressway_trip_fee` (the toll in rupees for each category). A journey and its return are separate rows, as the source lists them.
+- **Loaded by migrations 0035 to 0037**, so every environment has the same data. The tolls (770 journeys between 29 interchanges, 2,310 amounts) were read on 2026-11-29 from highwaybus.lk's Toll Fee Finder, one search at a time with a pause between them, and checked by checksum against what was read. E05 was not in the list given and is not held.
+- **The tolls start unverified.** That site is not the Road Development Authority, and the other toll figures found on the web conflict with each other, so every journey carries `verified = false` and its source until Head Office has checked it against the gazette. The page says how many are checked and warns that a toll should be checked before anything quotes from it.
+- **A master data page, Expressways** (`/admin/master-data/expressways`, between Distances and Vehicles in the tabs). Anyone who can read master data sees it; those who can write master data can: add and edit an expressway; change the words of a vehicle category (the numbers 1 to 3 are fixed); add, edit and delete a journey with its three tolls, its distance and time, its source and date; and mark every journey of an entrance (or an exit) as checked in one step, naming the gazette. The tolls are filtered by entrance, exit and whether they are checked, a page at a time. Every change is written to the audit log.
+- **Checks:** an expressway number is E and two digits and unique; a journey is held once for an entrance and exit that differ; a toll is an amount in rupees; and a heavier category never pays less than a lighter one (true of every journey read). Marking many journeys at once needs an entrance or an exit chosen, so it is never "everything".
+
+## Trade-offs
+
+- **Nothing is priced from it yet.** The fleet's vehicle types (Car, Van, Mini Coach) are not linked to a category, interchanges are not tied to an expressway or to the planner's destinations, and no quotation adds a toll. Those need a rule from the product owner (which category each vehicle type pays, how a drive maps to an entrance and exit) and are the next step.
+- **Interchanges are names, not records.** A journey names its entrance and exit as text, as the source does. It keeps this simple and avoids a table of 29 places nobody edits, but a misspelt name makes a journey nobody finds; the form shows the list of names in use.
+- **Third-party data in a migration.** Putting the first load in a migration means every environment has the same starting point and the data is in git, but the migration is large (about 200 KB) and carries figures that are not yet verified. The `verified` flag, the source and the page's warning are there to stop an unchecked figure being treated as official.
+- **A lookup that reads the way back.** The Reference lists page no longer shows these lists (they moved here); the lookup of one journey is the Tolls filter.

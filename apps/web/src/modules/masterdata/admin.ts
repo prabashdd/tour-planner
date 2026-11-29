@@ -382,6 +382,27 @@ export async function listReference(db: DbOrTx = getDb()) {
   };
 }
 
+/** What is held of the expressway tolls: how many journeys, the interchanges, and where and when the figures were read. */
+export async function expresswayTollSummary(db: DbOrTx = getDb()) {
+  const [counts] = await db
+    .select({ trips: sql<number>`count(*)::int`, verified: sql<number>`count(*) filter (where ${t.expresswayTrip.verified})::int`, source: sql<string | null>`min(${t.expresswayTrip.source})`, retrievedOn: sql<string | null>`min(${t.expresswayTrip.retrievedOn})::text` })
+    .from(t.expresswayTrip);
+  const entrances = await db.select({ name: t.expresswayTrip.entrance }).from(t.expresswayTrip).groupBy(t.expresswayTrip.entrance).orderBy(asc(t.expresswayTrip.entrance));
+  return { ...counts!, interchanges: entrances.map((e) => e.name) };
+}
+
+/** The journey from one interchange to another with its distance, time and the toll for each vehicle category; null when it is not held. */
+export async function expresswayTollFor(entrance: string, exit: string, db: DbOrTx = getDb()) {
+  const [trip] = await db
+    .select()
+    .from(t.expresswayTrip)
+    .where(and(eq(t.expresswayTrip.entrance, entrance), eq(t.expresswayTrip.exit, exit)))
+    .limit(1);
+  if (!trip) return null;
+  const fees = await db.select().from(t.expresswayTripFee).where(eq(t.expresswayTripFee.tripId, trip.id)).orderBy(asc(t.expresswayTripFee.category));
+  return { ...trip, fees: fees.map((f) => ({ category: f.category, feeLkr: Number(f.feeLkr) })) };
+}
+
 export const centsOf = (amount: string): Cents => parseUsd(amount);
 
 /** The currency a new rate of this family is entered in (a promotion's value is a percent or dollars by its type). */

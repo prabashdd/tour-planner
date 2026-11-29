@@ -5,6 +5,10 @@ import { isDomainError } from "@/modules/shared";
 import { auditLog, getDb } from "@/modules/shared/server";
 import { saveSettings } from "@/modules/settings/server";
 import {
+  expresswayTollFor,
+  expresswayTollSummary,
+  listExpresswayCategories,
+  listExpressways,
   activePromotions,
   distanceKm,
   findRate,
@@ -373,5 +377,53 @@ describe("demo data", () => {
 
     await saveSettings(ACTOR, [{ key: "system.demo_data_visible", value: false, version: 0 }]);
     expect((await suggestProperties({ destinationId: colombo!.id, checkIn: "2027-02-01", nights: 2, mealPlan: "HB", adults: 2 })).suggestions).toHaveLength(0);
+  });
+});
+
+describe("expressways", () => {
+  it("are loaded by the migration with the length and both ends, and can be read for the Reference page", async () => {
+    // not truncated by resetDatabase: this is data the migration puts in
+    const rows = await listExpressways();
+    expect(rows.map((e) => [e.code, e.name, Number(e.lengthKm), e.northernEnd, e.southernEnd])).toEqual([
+      ["E01", "Southern Expressway", 200.45, "Kottawa (Colombo)", "Mattala"],
+      ["E02", "Outer Circular Expressway", 28.8, "Kerawalapitiya", "Kottawa (Colombo)"],
+      ["E03", "Colombo-Katunayake Expressway", 25.8, "Bandaranaike International Airport", "New Kelani Bridge (Colombo)"],
+      ["E04", "Central Expressway", 40.9, "Kurunegala", "Mirigama"],
+      ["E06", "Magampura Expressway", 16.5, "Andarawewa", "Hambantota"],
+    ]);
+    expect(rows.every((e) => e.active)).toBe(true);
+  });
+
+  it("have the three vehicle categories they charge by", async () => {
+    const cats = await listExpresswayCategories();
+    expect(cats.map((c) => [c.category, c.name, c.description])).toEqual([
+      [1, "Cars, Jeeps, Vans, Small buses", "2 axles and 4 wheels, dual purpose"],
+      [2, "Large buses, Lorries", "2 axles and 6 wheels"],
+      [3, "Heavy vehicles", "3 or more axles"],
+    ]);
+  });
+
+  it("hold the toll for each journey and vehicle category, read from highwaybus.lk and not yet verified", async () => {
+    const summary = await expresswayTollSummary();
+    expect(summary).toMatchObject({ trips: 770, verified: 0, source: "highwaybus.lk Toll Fee Finder", retrievedOn: "2026-11-29" });
+    expect(summary.interchanges).toHaveLength(29);
+    const toll = (await expresswayTollFor("Kottawa", "Pinnaduwa"))!;
+    expect(toll.fees).toEqual([{ category: 1, feeLkr: 500 }, { category: 2, feeLkr: 900 }, { category: 3, feeLkr: 1500 }]);
+    expect(Number(toll.distanceKm)).toBe(96);
+    expect(toll.travelSeconds).toBe(57 * 60);
+    expect(toll.verified).toBe(false);
+    expect(await expresswayTollFor("Kottawa", "Kottawa")).toBeNull();
+  });
+
+  it("are sane: a heavier category never pays less, and every journey has all three tolls", async () => {
+    const rows = await getDb().select({ trip: t.expresswayTripFee.tripId, category: t.expresswayTripFee.category, fee: t.expresswayTripFee.feeLkr }).from(t.expresswayTripFee);
+    const byTrip = new Map<number, number[]>();
+    for (const r of rows) byTrip.set(r.trip, [...(byTrip.get(r.trip) ?? []), Number(r.fee)]);
+    expect(byTrip.size).toBe(770);
+    for (const fees of byTrip.values()) {
+      expect(fees).toHaveLength(3);
+      expect(fees[0]! <= fees[1]! && fees[1]! <= fees[2]!).toBe(true);
+      expect(fees[0]!).toBeGreaterThan(0);
+    }
   });
 });

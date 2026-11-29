@@ -9,6 +9,7 @@ const SECTIONS = [
   { href: "/admin/master-data/destinations", label: "Destinations" },
   { href: "/admin/master-data/attractions", label: "Attractions" },
   { href: "/admin/master-data/distances", label: "Distances" },
+  { href: "/admin/master-data/expressways", label: "Expressways" },
   { href: "/admin/master-data/fleet", label: "Vehicles and drivers" },
   { href: "/admin/master-data/guides", label: "Guides" },
   { href: "/admin/master-data/restaurants", label: "Restaurants" },
