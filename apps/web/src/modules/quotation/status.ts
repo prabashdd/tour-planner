@@ -47,7 +47,7 @@ export const STEPS = [
   { n: 1, slug: "trip", label: "Trip", hint: "Guests, dates and flights" },
   { n: 2, slug: "destinations", label: "Destinations", hint: "Where and how many nights" },
   { n: 3, slug: "stay", label: "Accommodation", hint: "Hotels, rooms and inclusions" },
-  { n: 4, slug: "meals", label: "Extra Meals", hint: "Meals outside the hotel and diets" },
+  { n: 4, slug: "meals", label: "Extras & Specials", hint: "Meals, diets, arrival charges, group events" },
   { n: 5, slug: "transport", label: "Transport & guide", hint: "Vehicle, guide and expenses" },
   { n: 6, slug: "activities", label: "Activities", hint: "Sightseeing and entry fees" },
   { n: 7, slug: "review", label: "Review & price", hint: "Itinerary, quotation and sending" },

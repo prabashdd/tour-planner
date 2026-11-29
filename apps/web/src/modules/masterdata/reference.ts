@@ -345,7 +345,7 @@ export function promotionDiscount(promotion: PromotionRef, subtotalUsd: Cents): 
   return promotion.type === "PERCENTAGE" ? percentOf(subtotalUsd, promotion.value / 100) : Math.min(promotion.value, subtotalUsd);
 }
 
-export type RestaurantRef = { id: number; name: string; dietaryIds: number[] };
+export type RestaurantRef = { id: number; name: string; category: string | null; dietaryIds: number[] };
 
 /** Restaurants in a destination that are open on a date (closed days excluded) and serve every requested dietary need (FR-4). */
 export async function restaurantsOpen(destinationId: number, date: string, dietaryIds: readonly number[] = [], db: DbOrTx = getDb()): Promise<RestaurantRef[]> {
@@ -362,14 +362,34 @@ export async function restaurantsOpen(destinationId: number, date: string, dieta
     (await db.select().from(t.restaurantClosedDay).where(and(inArray(t.restaurantClosedDay.restaurantId, ids), eq(t.restaurantClosedDay.dayOfWeek, dow)))).map((r) => r.restaurantId),
   );
   const diet = await db.select().from(t.restaurantDietary).where(inArray(t.restaurantDietary.restaurantId, ids));
+  const standard = await standardDietaryIds(db);
   return rows
     .filter((r) => !closed.has(r.id))
-    .map((r) => ({ id: r.id, name: r.name, dietaryIds: diet.filter((d) => d.restaurantId === r.id).map((d) => d.dietaryId) }))
-    .filter((r) => dietaryIds.every((d) => r.dietaryIds.includes(d)));
+    .map((r) => ({ id: r.id, name: r.name, category: r.category, dietaryIds: diet.filter((d) => d.restaurantId === r.id).map((d) => d.dietaryId) }))
+    .filter((r) => dietaryIds.every((d) => standard.has(d) || r.dietaryIds.includes(d)));
 }
 
+/** The order the offered dietary needs are listed in. */
+const DIET_ORDER = sql`case ${t.dietaryCategory.name} when 'Veg' then 1 when 'Non-Veg' then 2 when 'Jain Veg' then 3 when 'Halal' then 4 else 9 end`;
+
+/** Every dietary category, including the ones no longer offered: for reading old quotations and hotels. */
 export async function listDietaryCategories(db: DbOrTx = getDb()) {
   return db.select().from(t.dietaryCategory).orderBy(asc(t.dietaryCategory.id));
+}
+
+/** The dietary needs offered when planning (ADR 0048): Veg, Non-Veg, Jain Veg and Halal. */
+export async function listOfferedDietaryCategories(db: DbOrTx = getDb()) {
+  return db.select().from(t.dietaryCategory).where(eq(t.dietaryCategory.active, true)).orderBy(DIET_ORDER, asc(t.dietaryCategory.id));
+}
+
+/** The ones a hotel or restaurant is recorded as serving: offered, and not served by everyone (Non-Veg is). */
+export async function listRecordableDietaryCategories(db: DbOrTx = getDb()) {
+  return db.select().from(t.dietaryCategory).where(and(eq(t.dietaryCategory.active, true), eq(t.dietaryCategory.standard, false))).orderBy(DIET_ORDER, asc(t.dietaryCategory.id));
+}
+
+/** Ids of the dietary categories every hotel and restaurant serves. */
+export async function standardDietaryIds(db: DbOrTx = getDb()): Promise<Set<number>> {
+  return new Set((await db.select({ id: t.dietaryCategory.id }).from(t.dietaryCategory).where(eq(t.dietaryCategory.standard, true))).map((r) => r.id));
 }
 
 export async function listMealPlans(db: DbOrTx = getDb()) {

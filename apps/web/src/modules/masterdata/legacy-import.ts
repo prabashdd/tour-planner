@@ -70,6 +70,9 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 const str = (v: unknown): string | null => (v === null || v === undefined || v === "" ? null : String(v));
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
+/** ADR 0048: the old names of the dietary needs that were renamed. */
+const DIETARY_NAMES: Record<string, string> = { Vegetarian: "Veg", Jain: "Jain Veg" };
+
 export async function importLegacy(sourceUrl: string, target: Database = getDb()): Promise<ImportReport> {
   const source = new Client({ connectionString: sourceUrl });
   await source.connect();
@@ -133,8 +136,8 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
       .values({ code, name: String(r.name), sort: sort < 0 ? 99 : sort })
       .onConflictDoNothing();
   }
-  const byName = async (table: typeof t.propertyType, query: string) => {
-    const legacy = await read(query);
+  const byName = async (table: typeof t.propertyType, query: string, rename: Record<string, string> = {}) => {
+    const legacy = (await read(query)).map((r): Record<string, unknown> => ({ ...r, name: rename[String(r.name)] ?? r.name }));
     if (legacy.length) await tx.insert(table).values(legacy.map((r) => ({ name: String(r.name) }))).onConflictDoNothing();
     const saved = await tx.select({ id: table.id, name: table.name }).from(table);
     const ids = new Map(saved.map((r) => [r.name, r.id]));
@@ -142,7 +145,7 @@ async function run(tx: Tx, read: (query: string) => Promise<Row[]>): Promise<Imp
   };
   const typeMap = await byName(t.propertyType, "select id, name from property_type");
   const categoryMap = await byName(t.roomCategory as unknown as typeof t.propertyType, "select id, name from room_category");
-  const dietaryMap = await byName(t.dietaryCategory as unknown as typeof t.propertyType, "select id, name from dietary_category_v2");
+  const dietaryMap = await byName(t.dietaryCategory as unknown as typeof t.propertyType, "select id, name from dietary_category_v2", DIETARY_NAMES);
   const languageMap = await byName(t.language as unknown as typeof t.propertyType, "select id, name from language");
 
   const inclusions = await read("select id, name, description from hotel_inclusion");

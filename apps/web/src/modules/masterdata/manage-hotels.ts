@@ -1,5 +1,5 @@
 /** Head Office edits for hotels: the property itself, rooms, the child rule (FR-17.3), dietary cover, and inclusions (FR-17.8). */
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DomainError, parseUsd, toDecimalString } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
@@ -179,9 +179,10 @@ export async function saveDietary(actor: string, propertyId: number, items: read
   await getDb().transaction(async (tx) => {
     const [p] = await tx.select({ id: t.property.id }).from(t.property).where(eq(t.property.id, propertyId)).limit(1);
     if (!p) throw notFound("hotel");
-    const known = new Set((await tx.select({ id: t.dietaryCategory.id }).from(t.dietaryCategory)).map((d) => d.id));
+    // only the needs offered for recording (ADR 0048): what was recorded earlier for a need no longer offered stays as it was
+    const known = new Set((await tx.select({ id: t.dietaryCategory.id }).from(t.dietaryCategory).where(and(eq(t.dietaryCategory.active, true), eq(t.dietaryCategory.standard, false)))).map((d) => d.id));
     const unique = new Map(items.filter((i) => known.has(i.dietaryId)).map((i) => [i.dietaryId, i.onRequest]));
-    await tx.delete(t.propertyDietary).where(eq(t.propertyDietary.propertyId, propertyId));
+    await tx.delete(t.propertyDietary).where(and(eq(t.propertyDietary.propertyId, propertyId), inArray(t.propertyDietary.dietaryId, [...known, 0])));
     if (unique.size) await tx.insert(t.propertyDietary).values([...unique].map(([dietaryId, onRequest]) => ({ propertyId, dietaryId, onRequest })));
     await logChange(tx, actor, "property_dietary", "updated", propertyId, { count: unique.size });
   });

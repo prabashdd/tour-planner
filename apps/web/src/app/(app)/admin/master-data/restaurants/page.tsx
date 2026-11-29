@@ -7,7 +7,8 @@ import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/status-badge";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getRestaurant, listDestinations, listDietaryCategories, listRestaurants } from "@/modules/masterdata/server";
+import { RESTAURANT_CATEGORIES } from "@/modules/masterdata";
+import { getRestaurant, listDestinations, listRecordableDietaryCategories, listRestaurants } from "@/modules/masterdata/server";
 import { numParam, one, SubNav } from "../ui";
 import { saveRestaurantAction } from "./actions";
 
@@ -27,7 +28,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/admi
   const [result, destinations, diets, editing] = await Promise.all([
     listRestaurants({ q, destinationId, page }),
     listDestinations(),
-    listDietaryCategories(),
+    listRecordableDietaryCategories(),
     editId ? getRestaurant(editId) : Promise.resolve(null),
   ]);
   const select = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm";
@@ -56,12 +57,13 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/admi
               cancelHref={BASE}
               values={
                 editing
-                  ? { name: editing.name, destinationId: editing.destinationId, closedDays: editing.closedDays.map(String), dietaryIds: editing.dietaryIds.map(String), active: editing.active }
+                  ? { name: editing.name, destinationId: editing.destinationId, category: editing.category ?? "", closedDays: editing.closedDays.map(String), dietaryIds: editing.dietaryIds.map(String), active: editing.active }
                   : { active: true, destinationId: destinationId ?? "" }
               }
               fields={[
                 { kind: "text", name: "name", label: "Name", required: true },
                 { kind: "select", name: "destinationId", label: "Destination", required: true, blankLabel: "Choose…", options: destinations.map((d) => ({ value: String(d.id), label: d.name })) },
+                { kind: "select", name: "category", label: "Category", blankLabel: "Not set", options: RESTAURANT_CATEGORIES.map((c) => ({ value: c, label: c })) },
                 { kind: "checks", name: "closedDays", label: "Closed on", options: DAYS.map((d, i) => ({ value: String(i), label: d })) },
                 { kind: "checks", name: "dietaryIds", label: "Can cater for", options: diets.map((d) => ({ value: String(d.id), label: d.name })) },
                 { kind: "checkbox", name: "active", label: "Available when planning" },
@@ -103,6 +105,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/admi
             <tr>
               <th className={TH}>Restaurant</th>
               <th className={TH}>Destination</th>
+              <th className={TH}>Category</th>
               <th className={TH}>Closed on</th>
               <th className={TH}>Dietary</th>
               <th className={TH}>Status</th>
@@ -116,6 +119,7 @@ export default async function RestaurantsPage({ searchParams }: PageProps<"/admi
                   <strong>{r.name}</strong> {r.source === "DEMO" ? <StatusBadge status="review" label="Demo" /> : null}
                 </td>
                 <td className={TD}>{r.destination}</td>
+                <td className={TD}>{r.category ?? <span className="text-muted">Not set</span>}</td>
                 <td className={TD}>{r.closedDays.length ? r.closedDays.map((d) => DAYS[d]).join(", ") : <span className="text-muted">Open daily</span>}</td>
                 <td className={TD}>{r.dietary.length ? r.dietary.join(", ") : <span className="text-muted">-</span>}</td>
                 <td className={TD}>{r.active ? <StatusBadge status="confirmed" label="Available" /> : <StatusBadge status="draft" label="Switched off" />}</td>

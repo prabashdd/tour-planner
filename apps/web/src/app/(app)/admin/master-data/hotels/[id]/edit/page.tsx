@@ -6,7 +6,7 @@ import { LinkButton } from "@/components/ui/button";
 import { Alert, Card, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getPropertyDetail, listDestinations, listDietaryCategories, listInclusionTypes, listPropertyTypes, listRoomCategories } from "@/modules/masterdata/server";
+import { getPropertyDetail, listDestinations, listRecordableDietaryCategories, listInclusionTypes, listPropertyTypes, listRoomCategories } from "@/modules/masterdata/server";
 import { numParam, one } from "../../../ui";
 import { saveDietaryAction, saveHotelAction, saveInclusionsAction, saveRoomAction } from "../../actions";
 import { ChildRuleForm, type ChildRuleRow } from "../../child-rule-form";
@@ -25,7 +25,7 @@ export default async function EditHotelPage({ params, searchParams }: PageProps<
     listDestinations(),
     listPropertyTypes(),
     listRoomCategories(),
-    listDietaryCategories(),
+    listRecordableDietaryCategories(),
     listInclusionTypes(),
   ]);
   if (!d) notFound();

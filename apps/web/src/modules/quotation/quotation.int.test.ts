@@ -417,17 +417,17 @@ describe("FR-4: meals", () => {
   it("FR-4.6 to FR-4.8, FR-5.5: Extra Meals (outside the hotel) add 12 km, costed at the configured rate", async () => {
     await saveSettings(ACTOR, [{ key: "pricing.outside_meal_rate_per_km_lkr", value: 120, version: 0 }]);
     const id = await completeDraft(agent.user, { markup: 0 });
-    const day = (mealPlan: string, outsideMeals: boolean, outsideDinner = false) => ({ date: "2027-01-10", mealPlan, outsideMeals, outsideDinner, dietary: [], restaurantId: null });
-    await saveMeals(agent.user, id, [day("BB", false, true)]);
+    const day = (mealPlan: string, outsideMeals: boolean, extraMeals: ("DINNER")[] = []) => ({ date: "2027-01-10", mealPlan, outsideMeals, extraMeals, dietary: [], restaurantId: null });
+    await saveMeals(agent.user, id, [day("BB", false, ["DINNER"])]); // dinner outside the hotel on a Bed and Breakfast night (ADR 0048)
     let q = await getQuotation(agent.user, id);
     const line = q.priced.lines.find((l) => l.section === "EXTRA_MILEAGE")!;
     expect(line).toMatchObject({ quantity: 12, costCents: lkrToUsd(12 * 120 * 100, 333) });
     expect(q.itinerary[0]!.mealNote).toContain("+12 km");
     expect(q.priced.summary.totalKm).toBe(352);
-    // the field exists only on HB and BB days: on Room Only it is dropped
-    await saveMeals(agent.user, id, [day("RO", true, true)]);
+    // the plain Extra Meals box exists only on HB and BB days: on Room Only it is dropped
+    await saveMeals(agent.user, id, [day("RO", true)]);
     q = await getQuotation(agent.user, id);
-    expect(q.plan.days[0]).toMatchObject({ outsideMeals: false, outsideDinner: false });
+    expect(q.plan.days[0]).toMatchObject({ outsideMeals: false, extraMeals: [] });
     expect(q.priced.lines.some((l) => l.section === "EXTRA_MILEAGE")).toBe(false);
   });
 

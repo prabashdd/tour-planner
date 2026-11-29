@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { DomainError, parseUsd, toDecimalString } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
+import { RESTAURANT_CATEGORIES } from "./restaurant-categories";
 import { check, duplicate, logChange, notFound } from "./manage-common";
 import { addDays, setRateInTx } from "./rates";
 import * as t from "./schema";
@@ -145,6 +146,7 @@ export async function getInfoArticle(id: number, db: DbOrTx = getDb()) {
 const restaurantSchema = z.object({
   name: text(160),
   destinationId: z.number({ error: "Choose a destination" }).int().positive("Choose a destination"),
+  category: z.enum(RESTAURANT_CATEGORIES, { error: "Choose a category from the list" }).nullish(),
   closedDays: z.array(z.number().int().min(0).max(6)),
   dietaryIds: z.array(z.number().int().positive()),
   active: z.boolean(),
@@ -158,23 +160,22 @@ export async function saveRestaurant(actor: string, id: number | null, input: Re
     if (!d) throw new DomainError("not_found", "That destination does not exist.", { destinationId: "Choose a destination" });
     let restaurantId = id;
     if (id === null) {
-      const [row] = await tx.insert(t.restaurant).values({ name: v.name, destinationId: v.destinationId, active: v.active, source: "MANUAL" }).returning({ id: t.restaurant.id });
+      const [row] = await tx.insert(t.restaurant).values({ name: v.name, destinationId: v.destinationId, category: v.category ?? null, active: v.active, source: "MANUAL" }).returning({ id: t.restaurant.id });
       restaurantId = row!.id;
       await logChange(tx, actor, "restaurant", "created", restaurantId, { name: v.name });
     } else {
-      const res = await tx.update(t.restaurant).set({ name: v.name, destinationId: v.destinationId, active: v.active }).where(eq(t.restaurant.id, id)).returning({ id: t.restaurant.id });
+      const res = await tx.update(t.restaurant).set({ name: v.name, destinationId: v.destinationId, category: v.category ?? null, active: v.active }).where(eq(t.restaurant.id, id)).returning({ id: t.restaurant.id });
       if (!res.length) throw notFound("restaurant");
-      await logChange(tx, actor, "restaurant", "updated", id, { name: v.name, active: v.active });
+      await logChange(tx, actor, "restaurant", "updated", id, { name: v.name, category: v.category ?? null, active: v.active });
     }
     await tx.delete(t.restaurantClosedDay).where(eq(t.restaurantClosedDay.restaurantId, restaurantId!));
     const days = [...new Set(v.closedDays)];
     if (days.length) await tx.insert(t.restaurantClosedDay).values(days.map((dayOfWeek) => ({ restaurantId: restaurantId!, dayOfWeek })));
-    await tx.delete(t.restaurantDietary).where(eq(t.restaurantDietary.restaurantId, restaurantId!));
-    const diets = [...new Set(v.dietaryIds)];
-    if (diets.length) {
-      const known = await tx.select({ id: t.dietaryCategory.id }).from(t.dietaryCategory).where(inArray(t.dietaryCategory.id, diets));
-      await tx.insert(t.restaurantDietary).values(known.map((k) => ({ restaurantId: restaurantId!, dietaryId: k.id })));
-    }
+    // only the dietary needs offered for recording (ADR 0048); what was recorded for a need no longer offered stays
+    const recordable = (await tx.select({ id: t.dietaryCategory.id }).from(t.dietaryCategory).where(and(eq(t.dietaryCategory.active, true), eq(t.dietaryCategory.standard, false)))).map((d) => d.id);
+    await tx.delete(t.restaurantDietary).where(and(eq(t.restaurantDietary.restaurantId, restaurantId!), inArray(t.restaurantDietary.dietaryId, [...recordable, 0])));
+    const diets = [...new Set(v.dietaryIds)].filter((d) => recordable.includes(d));
+    if (diets.length) await tx.insert(t.restaurantDietary).values(diets.map((dietaryId) => ({ restaurantId: restaurantId!, dietaryId })));
     return { id: restaurantId! };
   });
 }
@@ -200,6 +201,7 @@ export async function listRestaurants(input: { destinationId?: number; q?: strin
       id: r.id,
       name: r.name,
       destination,
+      category: r.category,
       active: r.active,
       source: r.source,
       closedDays: closed.filter((c) => c.restaurantId === r.id).map((c) => c.dayOfWeek).sort(),

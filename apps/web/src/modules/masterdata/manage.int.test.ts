@@ -37,6 +37,11 @@ import {
   updateAttraction,
   updateDestination,
   activePromotions,
+  getRestaurant,
+  listOfferedDietaryCategories,
+  listRecordableDietaryCategories,
+  listRestaurants,
+  propertyExtras,
 } from "./server";
 import * as t from "./schema";
 
@@ -245,6 +250,15 @@ describe("hotels", () => {
     expect((await priceRoom(roomId, { checkIn: "2027-02-01", nights: 2, mealPlan: "BB", adults: 2, childAges: [8] })).ok).toBe(false);
   });
 
+  it("a hotel is never left out for Non-Veg, which every hotel serves", async () => {
+    const { id } = await saveProperty(ACTOR, null, property(kandy.id));
+    const [veg, nonVeg] = await db().insert(t.dietaryCategory).values([{ name: "Veg" }, { name: "Non-Veg", standard: true }]).returning();
+    expect((await propertyExtras(id, [nonVeg!.id, veg!.id])).dietary.missing).toEqual([veg!.id]);
+    await saveDietary(ACTOR, id, [{ dietaryId: veg!.id, onRequest: false }, { dietaryId: nonVeg!.id, onRequest: false }]);
+    expect(await db().select().from(t.propertyDietary)).toHaveLength(1);
+    expect((await propertyExtras(id, [nonVeg!.id, veg!.id])).dietary.missing).toEqual([]);
+  });
+
   it("saves dietary cover and inclusions with costs", async () => {
     const { id } = await saveProperty(ACTOR, null, property(kandy.id));
     const [veg, vegan] = await db().insert(t.dietaryCategory).values([{ name: "Vegetarian" }, { name: "Vegan" }]).returning();
@@ -281,6 +295,24 @@ describe("info articles, restaurants, packages, promotions", () => {
     await saveRestaurant(ACTOR, id, { name: "Spice", destinationId: kandy.id, closedDays: [], dietaryIds: [], active: true });
     expect((await restaurantsOpen(kandy.id, "2027-01-04")).map((r) => r.name)).toEqual(["Spice"]);
     expect((await restaurantsOpen(kandy.id, "2027-01-04", [veg!.id]))).toEqual([]);
+  });
+
+  it("gives a restaurant one of the five categories, and offers only Veg, Non-Veg, Jain Veg and Halal (ADR 0048)", async () => {
+    const [veg, nonVeg, vegan] = await db().insert(t.dietaryCategory).values([{ name: "Veg" }, { name: "Non-Veg", standard: true }, { name: "Vegan", active: false }]).returning();
+    expect((await listOfferedDietaryCategories()).map((d) => d.name)).toEqual(["Veg", "Non-Veg"]);
+    expect((await listRecordableDietaryCategories()).map((d) => d.name)).toEqual(["Veg"]);
+    const base = { name: "Dragon", destinationId: kandy.id, closedDays: [], dietaryIds: [veg!.id, nonVeg!.id, vegan!.id], active: true };
+    const { id } = await saveRestaurant(ACTOR, null, { ...base, category: "Chinese" });
+    expect((await listRestaurants({})).items[0]).toMatchObject({ name: "Dragon", category: "Chinese", dietary: ["Veg"] }); // Non-Veg and Vegan are not recorded per restaurant
+    expect((await restaurantsOpen(kandy.id, "2027-01-05", [nonVeg!.id])).map((r) => [r.name, r.category])).toEqual([["Dragon", "Chinese"]]); // everyone serves Non-Veg
+    expect((await restaurantsOpen(kandy.id, "2027-01-05", [veg!.id, nonVeg!.id])).map((r) => r.name)).toEqual(["Dragon"]);
+    expect((await fails(saveRestaurant(ACTOR, id, { ...base, category: "Martian" as never }))).fieldErrors).toHaveProperty("category");
+    await saveRestaurant(ACTOR, id, base); // no category given: cleared
+    expect((await getRestaurant(id))!.category).toBeNull();
+    // a need no longer offered that was recorded earlier stays when the restaurant is saved again
+    await db().insert(t.restaurantDietary).values({ restaurantId: id, dietaryId: vegan!.id });
+    await saveRestaurant(ACTOR, id, { ...base, dietaryIds: [] });
+    expect((await db().select().from(t.restaurantDietary)).map((r) => r.dietaryId)).toEqual([vegan!.id]);
   });
 
   it("saves a package with its sites and refuses an empty one", async () => {

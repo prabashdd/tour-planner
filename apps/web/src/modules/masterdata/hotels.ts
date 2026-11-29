@@ -8,7 +8,7 @@ import { and, asc, eq, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-
 import { DomainError, parseUsd, type Cents } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { addDays, assertIsoDate, demoHidden } from "./rates";
-import { getNationality, toUsdCents, type Money } from "./reference";
+import { getNationality, standardDietaryIds, toUsdCents, type Money } from "./reference";
 import {
   allocateAdults,
   priceStay,
@@ -336,10 +336,12 @@ export async function propertyExtras(propertyId: number, dietaryIds: readonly nu
     .orderBy(asc(t.hotelInclusion.name));
   const diet = await db.select().from(t.propertyDietary).where(eq(t.propertyDietary.propertyId, propertyId));
   const have = new Map(diet.map((d) => [d.dietaryId, d.onRequest]));
+  const standard = dietaryIds.length ? await standardDietaryIds(db) : new Set<number>();
   return {
     inclusions: inc.map((i) => ({ id: i.id, name: i.name, costCents: i.cost === null ? null : cents(i.cost) })),
     dietary: {
-      missing: dietaryIds.filter((id) => !have.has(id)),
+      // Non-Veg is served everywhere and is not recorded per hotel
+      missing: dietaryIds.filter((id) => !have.has(id) && !standard.has(id)),
       onRequest: dietaryIds.filter((id) => have.get(id) === true),
     },
   };

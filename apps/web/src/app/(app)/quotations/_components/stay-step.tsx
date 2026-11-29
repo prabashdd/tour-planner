@@ -198,6 +198,15 @@ export function StayStep({
           </Card>
         );
       })}
+      <div className="flex flex-wrap items-center gap-3 border-t border-divider pt-5">
+        <Link href={`/quotations/${quotation.id}/plan/meals`} className={buttonClass("primary")}>
+          Save and continue
+        </Link>
+        <Link href={`/quotations/${quotation.id}/plan/destinations`} className="inline-flex h-11 items-center px-3 text-sm font-semibold text-link hover:text-link-hover">
+          Back
+        </Link>
+        <p className="text-sm text-muted">Each hotel is saved as you choose it. Continue to the Extras & Specials step when every destination has one.</p>
+      </div>
     </>
   );
 }

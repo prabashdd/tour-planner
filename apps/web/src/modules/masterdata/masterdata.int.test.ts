@@ -71,7 +71,7 @@ async function buildWorld() {
       { name: "Mini Coach", minCapacity: 9, maxCapacity: 14, guideRule: "NATIONAL_COMPULSORY", sort: 3 },
     ])
     .returning();
-  const [diet] = await db.insert(t.dietaryCategory).values([{ name: "Vegetarian" }, { name: "Halal" }]).returning();
+  const [diet] = await db.insert(t.dietaryCategory).values([{ name: "Veg" }, { name: "Halal" }, { name: "Jain Veg" }]).returning();
 
   const [hotel] = await db
     .insert(t.property)
