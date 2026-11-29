@@ -6,7 +6,7 @@ import { isDomainError, lkrToUsd } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/schema";
 import { listVehicleChoices, saveExpresswayTrip, saveVehicleType } from "@/modules/masterdata/server";
-import { TRANSPORT_COST_LABEL } from "./plan";
+import { TRANSPORT_COST_KINDS_OFFERED, TRANSPORT_COST_LABEL } from "./plan";
 import { addTransportCost, getQuotation, quoteExpresswayToll, saveTransport, tollDefaults } from "./server";
 
 const ACTOR = "11111111-1111-1111-1111-111111111111";
@@ -53,6 +53,12 @@ describe("the expressway toll calculator of the driver costs (ADR 0056)", () => 
     await addTransportCost(manager.user, id, { kind: "HELPER", label: "", amountCents: 1000 });
     const labels = (await getQuotation(manager.user, id)).priced.lines.filter((l) => l.section === "DRIVER_COSTS").map((l) => l.label);
     expect(labels).toEqual(["Driver Bata: 4 days", "Assistant"]);
+  });
+
+  it("Guide fee is not offered as a new expense, and one already on a quotation stays", async () => {
+    expect(TRANSPORT_COST_KINDS_OFFERED).toEqual(["DRIVER_ALLOWANCE", "HELPER", "PARKING", "TOLLS", "OTHER"]);
+    const id = await completeDraft(w, manager.user, { markup: 0 });
+    expect((await fails(addTransportCost(manager.user, id, { kind: "GUIDE_FEE", label: "", amountCents: 1000 }))).code).toBe("invalid");
   });
 
   it("a vehicle type keeps the expressway category it pays by, and a save that leaves it out does not change it", async () => {

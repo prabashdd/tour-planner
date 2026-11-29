@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { listExpresswayCategories, listInterchanges } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
-import { TRANSPORT_COST_KINDS, TRANSPORT_COST_LABEL, tripDates } from "@/modules/quotation";
+import { TRANSPORT_COST_KINDS_OFFERED, TRANSPORT_COST_LABEL, tripDates } from "@/modules/quotation";
 import { tollDefaults, type QuotationView } from "@/modules/quotation/server";
 import { removeTransportCostAction, setDayExtraKmAction } from "../actions";
 import { AddCostForm } from "./add-cost-form";
@@ -27,7 +27,7 @@ export async function TransportExtras({ quotation }: { quotation: QuotationView 
     <div className="flex flex-col gap-6">
       <Card
         title="Driver costs and trip expenses"
-        description={editable ? "Driver Bata, an assistant, the guide's own fee, parking and tolls (FR-5.4). The Agent sees them but cannot change them." : "Added by the Manager during review. They are in the price."}
+        description={editable ? "Driver Bata, an assistant, parking and tolls (FR-5.4). The Agent sees them but cannot change them." : "Added by the Manager during review. They are in the price."}
       >
         {costs.length ? (
           <ul className="mb-4 flex flex-col divide-y divide-divider rounded-lg border border-line">
@@ -56,7 +56,7 @@ export async function TransportExtras({ quotation }: { quotation: QuotationView 
         {editable && toll ? (
           <AddCostForm
             quotationId={quotation.id}
-            kinds={TRANSPORT_COST_KINDS.map((k) => ({ value: k, label: TRANSPORT_COST_LABEL[k] }))}
+            kinds={TRANSPORT_COST_KINDS_OFFERED.map((k) => ({ value: k, label: TRANSPORT_COST_LABEL[k] }))}
             interchanges={toll[0]}
             categories={toll[1].map((c) => ({ category: c.category, name: c.name }))}
             defaultCategory={toll[2].category}

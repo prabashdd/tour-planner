@@ -25,6 +25,8 @@ export const GUIDE_TYPE_LABEL: Record<GuideType, string> = { DRIVER: "Driver", C
 
 export const TRANSPORT_COST_KINDS = ["DRIVER_ALLOWANCE", "HELPER", "GUIDE_FEE", "PARKING", "TOLLS", "OTHER"] as const;
 export type TransportCostKind = (typeof TRANSPORT_COST_KINDS)[number];
+/** The kinds a Manager can add. "Guide fee" is no longer offered: the guide's fee comes from the guide costs (ADR 0052). A quotation that already holds one keeps it. */
+export const TRANSPORT_COST_KINDS_OFFERED = TRANSPORT_COST_KINDS.filter((k) => k !== "GUIDE_FEE");
 export const TRANSPORT_COST_LABEL: Record<TransportCostKind, string> = {
   DRIVER_ALLOWANCE: "Driver Bata", // renamed from "Driver allowance" (ADR 0056); the stored kind is unchanged
   HELPER: "Assistant", // renamed from "Helper"

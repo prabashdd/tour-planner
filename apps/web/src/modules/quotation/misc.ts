@@ -10,7 +10,7 @@ import { DomainError, lkrToUsd, parseUsd } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
 import { loadFacts } from "./facts";
-import { planSchema, TRANSPORT_COST_KINDS, tripDates, type Plan } from "./plan";
+import { planSchema, TRANSPORT_COST_KINDS, TRANSPORT_COST_KINDS_OFFERED, tripDates, type Plan } from "./plan";
 import { columnsFor, loadAdditions, priceAndCorrect, recordEvent } from "./service";
 import { pricingSheet } from "./sheet-pricing";
 import { quotation, quotationMiscCost } from "./schema";
@@ -248,7 +248,7 @@ const newCostId = () => `c${Date.now().toString(36)}${(counter++).toString(36)}$
 
 /** Driver Bata, an assistant, the guide's own fee, parking, tolls (FR-5.4): added by the reviewer (or a Manager or Head Office planning their own trip). */
 export async function addTransportCost(actor: SessionUser, quotationId: number, input: TransportCostInput): Promise<void> {
-  if (!TRANSPORT_COST_KINDS.includes(input.kind)) throw new DomainError("invalid", "Choose the kind of expense.", { kind: "Choose one" });
+  if (!(TRANSPORT_COST_KINDS_OFFERED as readonly string[]).includes(input.kind)) throw new DomainError("invalid", "Choose the kind of expense.", { kind: "Choose one" });
   if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new DomainError("invalid", "Enter an amount above zero.", { amount: "Above zero" });
   if (input.amountCents > 100_000_000) throw new DomainError("invalid", "That amount is too large.", { amount: "Too large" });
   await getDb().transaction(async (tx) => {
