@@ -123,7 +123,7 @@ Run these in `apps/web`.
 | `npm run check:modules` | Enforces the module boundaries (see below) |
 | `npm run ci` | Lint, typecheck, module boundaries and tests, as the CI does |
 | `npm run db:generate` · `npm run db:migrate` | New migration from schema changes · apply migrations |
-| `npm run seed:dev` · `npm run seed:demo` | Local demo accounts · demo master data |
+| `npm run seed:dev` · `npm run seed:demo` | Local demo accounts · demo master data (`npm run seed:demo -- --add-missing-hotels` adds only the demo hotels not there yet, without resetting the rest) |
 | `npm run etl:legacy` | Copy master data from the old database (read-only on the source) |
 | `npm run admin:create` | Create the first Head Office user of an environment |
 | `npm run admin:reset-2fa -- <username>` | Start a user's authenticator set-up again (the only Head Office user lost their phone) |

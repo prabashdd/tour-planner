@@ -25,7 +25,7 @@ const NATIONALITIES = [
   ["KZ", "Kazakhstan", "FOREIGN", "RUSSIA_CIS"],
 ] as const;
 
-type DemoHotel = { name: string; destination: string; stars: number; baseDbl: number; type: string; lkr?: boolean; childVariant?: "B"; nye?: boolean };
+type DemoHotel = { name: string; destination: string; stars: number | null; baseDbl: number; type: string; lkr?: boolean; childVariant?: "B"; nye?: boolean; code?: string };
 
 const HOTELS: DemoHotel[] = [
   { name: "Demo Colombo Harbour Hotel", destination: "Colombo", stars: 5, baseDbl: 190, type: "Hotel", nye: true },
@@ -38,6 +38,24 @@ const HOTELS: DemoHotel[] = [
   { name: "Demo Bentota River Resort", destination: "Bentota", stars: 4, baseDbl: 115, type: "Resort" },
   { name: "Demo Yala Safari Camp", destination: "Yala", stars: 3, baseDbl: 100, type: "Eco Lodge" },
   { name: "Demo Trincomalee Bay Hotel", destination: "Trincomalee", stars: 4, baseDbl: 105, type: "Hotel" },
+  // More in Kandy and Bentota, one or more of every category and star category, to try the filters on the Accommodation step (ADR 0045).
+  // A villa, apartment or bungalow has no star rating; "stars: null" is Non-Classified.
+  { name: "Demo Kandy Lake View Hotel", destination: "Kandy", stars: 5, baseDbl: 160, type: "Hotel", code: "DEMO-KAN-2" },
+  { name: "Demo Kandy Heritage Hotel", destination: "Kandy", stars: 4, baseDbl: 105, type: "Hotel", code: "DEMO-KAN-3" },
+  { name: "Demo Kandy City Inn", destination: "Kandy", stars: 3, baseDbl: 70, type: "Hotel", code: "DEMO-KAN-4" },
+  { name: "Demo Kandy Budget Stay", destination: "Kandy", stars: null, baseDbl: 45, type: "Hotel", code: "DEMO-KAN-5" },
+  { name: "Demo Kandy Hilltop Villa", destination: "Kandy", stars: null, baseDbl: 140, type: "Villa", code: "DEMO-KAN-6" },
+  { name: "Demo Kandy Residence Apartments", destination: "Kandy", stars: null, baseDbl: 85, type: "Apartment", code: "DEMO-KAN-7" },
+  { name: "Demo Kandy Tea Estate Bungalow", destination: "Kandy", stars: null, baseDbl: 110, type: "Bungalow", code: "DEMO-KAN-8" },
+  { name: "Demo Kandy Garden Boutique", destination: "Kandy", stars: 3, baseDbl: 90, type: "Boutique Hotel", code: "DEMO-KAN-9" },
+  { name: "Demo Bentota Beach Hotel", destination: "Bentota", stars: 5, baseDbl: 175, type: "Hotel", code: "DEMO-BEN-2" },
+  { name: "Demo Bentota Sands Hotel", destination: "Bentota", stars: 4, baseDbl: 100, type: "Hotel", code: "DEMO-BEN-3" },
+  { name: "Demo Bentota Lagoon Hotel", destination: "Bentota", stars: 3, baseDbl: 75, type: "Hotel", code: "DEMO-BEN-4" },
+  { name: "Demo Bentota Guest House", destination: "Bentota", stars: null, baseDbl: 50, type: "Hotel", code: "DEMO-BEN-5" },
+  { name: "Demo Bentota Ocean Villa", destination: "Bentota", stars: null, baseDbl: 150, type: "Villa", code: "DEMO-BEN-6" },
+  { name: "Demo Bentota Sea Apartments", destination: "Bentota", stars: null, baseDbl: 90, type: "Apartment", code: "DEMO-BEN-7" },
+  { name: "Demo Bentota Riverside Bungalow", destination: "Bentota", stars: null, baseDbl: 120, type: "Bungalow", code: "DEMO-BEN-8" },
+  { name: "Demo Bentota Boutique House", destination: "Bentota", stars: 4, baseDbl: 125, type: "Boutique Hotel", code: "DEMO-BEN-9" },
 ];
 
 const PERIODS = [
@@ -163,99 +181,138 @@ async function run(tx: Tx): Promise<DemoReport> {
   const inclusions = await tx.select().from(t.hotelInclusion);
   let hotels = 0;
   for (const h of HOTELS) {
-    const destinationId = dest.get(h.destination);
-    if (!destinationId) continue;
-    const [p] = await tx
-      .insert(t.property)
-      .values({
-        code: `DEMO-${h.destination.slice(0, 3).toUpperCase()}`,
-        name: h.name,
-        typeId: types.get(h.type) ?? null,
-        destinationId,
-        starRating: h.stars,
-        childrenAllowed: true,
-        babyCot: h.stars >= 4 ? "COMPLIMENTARY" : "CHARGEABLE",
-        extraBeds: "AVAILABLE",
-        checkInTime: "14:00",
-        checkOutTime: "11:00",
-        source: "DEMO",
-        rated: true,
-        ratesConfirmed: true,
-        rateCurrency: h.lkr ? "LKR" : "USD",
-        rateTaxIncluded: h.stars >= 4,
-        rateServiceChargeIncluded: h.stars >= 4 ? true : false,
-        rateTerms: "Demo data: invented rates for testing only.",
-      })
-      .returning({ id: t.property.id });
-    const propertyId = p!.id;
-
-    const rooms = await tx
-      .insert(t.propertyRoom)
-      .values([
-        { propertyId, name: "Deluxe Room", categoryId: categories.get("Deluxe") ?? null, pricingUnit: "ROOM", unitCount: 20, maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 },
-        { propertyId, name: "Suite", categoryId: categories.get("Suite") ?? null, pricingUnit: "ROOM", unitCount: 6, maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 },
-      ])
-      .returning({ id: t.propertyRoom.id, name: t.propertyRoom.name });
-
-    await tx.insert(t.propertyChildRule).values(
-      h.childVariant === "B"
-        ? [
-            { propertyId, ageFrom: "2.0", ageTo: "6.0", bedArrangement: "SHARING", stayPolicy: "COMPLIMENTARY", notes: "Demo: free under 6 when sharing." },
-            { propertyId, ageFrom: "6.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "NOT_PERMITTED", notes: "Demo: children 6 to 11 need their own bed." },
-            { propertyId, ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: "Demo: extra bed at a fixed charge." },
-          ]
-        : [
-            { propertyId, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE", notes: "Demo: 50% of the per-person rate when sharing." },
-            { propertyId, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: "Demo: extra bed available." },
-          ],
-    );
-    const dietIds = [diets.get("Vegetarian"), diets.get("Vegan"), h.stars >= 4 ? diets.get("Halal") : undefined].filter((v): v is number => !!v);
-    await tx.insert(t.propertyDietary).values(dietIds.map((dietaryId, i) => ({ propertyId, dietaryId, onRequest: i === 1 })));
-    if (inclusions.length) await tx.insert(t.propertyInclusion).values(inclusions.slice(0, 2).map((i) => ({ propertyId, inclusionId: i.id, cost: null })));
-
-    const periods = await tx
-      .insert(t.ratePeriod)
-      .values(PERIODS.map((pd) => ({ propertyId, label: pd.label, validFrom: pd.from, validTo: pd.to })))
-      .returning({ id: t.ratePeriod.id, label: t.ratePeriod.label });
-
-    const rateRows: (typeof t.roomRate.$inferInsert)[] = [];
-    const unit = h.lkr ? 350 : 1; // LKR hotel: amounts in rupees
-    for (const period of periods) {
-      const factor = PERIODS.find((pd) => pd.label === period.label)!.factor;
-      for (const room of rooms) {
-        const roomFactor = room.name === "Suite" ? 1.8 : 1;
-        const dbl = h.baseDbl * factor * roomFactor;
-        for (const [plan, add] of [["BB", 0], ["HB", 30], ["FB", 55]] as const) {
-          const money = (v: number) => dollars(Math.round(v * unit));
-          rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "DBL", amount: money(dbl + add), source: "DEMO" });
-          rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "SGL", amount: money(dbl * 0.75 + add * 0.6), source: "DEMO" });
-          rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "TPL", amount: money(dbl * 1.3 + add * 1.4), source: "DEMO" });
-        }
-      }
-    }
-    await tx.insert(t.roomRate).values(rateRows);
-
-    const supplements: (typeof t.rateSupplement.$inferInsert)[] = [
-      { propertyId, kind: "EXTRA_BED", label: "Additional bed", amount: dollars(30 * unit), unit: "PER_NIGHT", compulsory: false },
-      { propertyId, kind: "BABY_COT", label: "Baby cot", amount: dollars(h.stars >= 4 ? 0 : 5 * unit), unit: "PER_NIGHT", compulsory: false },
-      { propertyId, kind: "GALA_DINNER", label: "Christmas Eve gala dinner", amount: dollars(100 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-24" },
-      { propertyId, kind: "GALA_DINNER", label: "New Year's Eve gala dinner", amount: dollars(115 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-31" },
-    ];
-    await tx.insert(t.rateSupplement).values(supplements);
-    await tx.insert(t.rateChildPolicy).values(
-      h.childVariant === "B"
-        ? [{ propertyId, appliesTo: "ACCOMMODATION", ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "FIXED", amount: dollars(25 * unit), note: "Demo: extra-bed child, fixed per night." }]
-        : [
-            { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: "50.00", note: "Demo: 50% of the per-person rate." },
-            { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "PERCENT", percent: "75.00", note: "Demo: 75% of the per-person rate with an extra bed." },
-          ],
-    );
-    await tx.insert(t.rateCancellationRule).values({ propertyId, periodLabel: null, withinDays: 21, penaltyPercent: "100.00", penaltyBasis: "WHOLE_STAY", note: "Demo: free until 21 days before arrival." });
-    if (h.nye) await tx.insert(t.rateStayRule).values({ propertyId, validFrom: "2026-12-28", validTo: "2027-01-03", minNights: 3, note: "Demo: minimum 3 nights over New Year." });
-    hotels++;
+    if (await insertDemoHotel(tx, h, { dest, diets, types, categories, inclusions })) hotels++;
   }
   report.hotels = hotels;
 
   await markRated(tx);
   return report;
+}
+
+type HotelContext = {
+  dest: Map<string, number>;
+  diets: Map<string, number>;
+  types: Map<string, number>;
+  categories: Map<string, number>;
+  inclusions: (typeof t.hotelInclusion.$inferSelect)[];
+};
+
+/** One demo hotel with its rooms, child rules, dietary needs, inclusions and a full set of rates. False when its destination does not exist. */
+async function insertDemoHotel(tx: Tx, h: DemoHotel, ctx: HotelContext): Promise<boolean> {
+  const { dest, diets, types, categories, inclusions } = ctx;
+  const destinationId = dest.get(h.destination);
+  if (!destinationId) return false;
+  const [p] = await tx
+    .insert(t.property)
+    .values({
+      code: h.code ?? `DEMO-${h.destination.slice(0, 3).toUpperCase()}`,
+      name: h.name,
+      typeId: types.get(h.type) ?? null,
+      destinationId,
+      starRating: h.stars,
+      childrenAllowed: true,
+      babyCot: (h.stars ?? 0) >= 4 ? "COMPLIMENTARY" : "CHARGEABLE",
+      extraBeds: "AVAILABLE",
+      checkInTime: "14:00",
+      checkOutTime: "11:00",
+      source: "DEMO",
+      rated: true,
+      ratesConfirmed: true,
+      rateCurrency: h.lkr ? "LKR" : "USD",
+      rateTaxIncluded: (h.stars ?? 0) >= 4,
+      rateServiceChargeIncluded: (h.stars ?? 0) >= 4 ? true : false,
+      rateTerms: "Demo data: invented rates for testing only.",
+    })
+    .returning({ id: t.property.id });
+  const propertyId = p!.id;
+
+  const rooms = await tx
+    .insert(t.propertyRoom)
+    .values([
+      { propertyId, name: "Deluxe Room", categoryId: categories.get("Deluxe") ?? null, pricingUnit: "ROOM", unitCount: 20, maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 },
+      { propertyId, name: "Suite", categoryId: categories.get("Suite") ?? null, pricingUnit: "ROOM", unitCount: 6, maxTotal: 4, maxAdults: 3, maxChildren: 2, maxExtraBeds: 1 },
+    ])
+    .returning({ id: t.propertyRoom.id, name: t.propertyRoom.name });
+
+  await tx.insert(t.propertyChildRule).values(
+    h.childVariant === "B"
+      ? [
+          { propertyId, ageFrom: "2.0", ageTo: "6.0", bedArrangement: "SHARING", stayPolicy: "COMPLIMENTARY", notes: "Demo: free under 6 when sharing." },
+          { propertyId, ageFrom: "6.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "NOT_PERMITTED", notes: "Demo: children 6 to 11 need their own bed." },
+          { propertyId, ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: "Demo: extra bed at a fixed charge." },
+        ]
+      : [
+          { propertyId, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", stayPolicy: "CHARGEABLE", notes: "Demo: 50% of the per-person rate when sharing." },
+          { propertyId, ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", stayPolicy: "CHARGEABLE", notes: "Demo: extra bed available." },
+        ],
+  );
+  const dietIds = [diets.get("Vegetarian"), diets.get("Vegan"), (h.stars ?? 0) >= 4 ? diets.get("Halal") : undefined].filter((v): v is number => !!v);
+  await tx.insert(t.propertyDietary).values(dietIds.map((dietaryId, i) => ({ propertyId, dietaryId, onRequest: i === 1 })));
+  if (inclusions.length) await tx.insert(t.propertyInclusion).values(inclusions.slice(0, 2).map((i) => ({ propertyId, inclusionId: i.id, cost: null })));
+
+  const periods = await tx
+    .insert(t.ratePeriod)
+    .values(PERIODS.map((pd) => ({ propertyId, label: pd.label, validFrom: pd.from, validTo: pd.to })))
+    .returning({ id: t.ratePeriod.id, label: t.ratePeriod.label });
+
+  const rateRows: (typeof t.roomRate.$inferInsert)[] = [];
+  const unit = h.lkr ? 350 : 1; // LKR hotel: amounts in rupees
+  for (const period of periods) {
+    const factor = PERIODS.find((pd) => pd.label === period.label)!.factor;
+    for (const room of rooms) {
+      const roomFactor = room.name === "Suite" ? 1.8 : 1;
+      const dbl = h.baseDbl * factor * roomFactor;
+      for (const [plan, add] of [["BB", 0], ["HB", 30], ["FB", 55]] as const) {
+        const money = (v: number) => dollars(Math.round(v * unit));
+        rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "DBL", amount: money(dbl + add), source: "DEMO" });
+        rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "SGL", amount: money(dbl * 0.75 + add * 0.6), source: "DEMO" });
+        rateRows.push({ periodId: period.id, roomId: room.id, mealPlan: plan, occupancy: "TPL", amount: money(dbl * 1.3 + add * 1.4), source: "DEMO" });
+      }
+    }
+  }
+  await tx.insert(t.roomRate).values(rateRows);
+
+  const supplements: (typeof t.rateSupplement.$inferInsert)[] = [
+    { propertyId, kind: "EXTRA_BED", label: "Additional bed", amount: dollars(30 * unit), unit: "PER_NIGHT", compulsory: false },
+    { propertyId, kind: "BABY_COT", label: "Baby cot", amount: dollars((h.stars ?? 0) >= 4 ? 0 : 5 * unit), unit: "PER_NIGHT", compulsory: false },
+    { propertyId, kind: "GALA_DINNER", label: "Christmas Eve gala dinner", amount: dollars(100 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-24" },
+    { propertyId, kind: "GALA_DINNER", label: "New Year's Eve gala dinner", amount: dollars(115 * unit), unit: "PER_PERSON", compulsory: true, appliesOn: "2026-12-31" },
+  ];
+  await tx.insert(t.rateSupplement).values(supplements);
+  await tx.insert(t.rateChildPolicy).values(
+    h.childVariant === "B"
+      ? [{ propertyId, appliesTo: "ACCOMMODATION", ageFrom: "6.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "FIXED", amount: dollars(25 * unit), note: "Demo: extra-bed child, fixed per night." }]
+      : [
+          { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "SHARING", mealPlan: null, charge: "PERCENT", percent: "50.00", note: "Demo: 50% of the per-person rate." },
+          { propertyId, appliesTo: "ACCOMMODATION", ageFrom: "2.0", ageTo: "12.0", bedArrangement: "EXTRA_BED", mealPlan: null, charge: "PERCENT", percent: "75.00", note: "Demo: 75% of the per-person rate with an extra bed." },
+        ],
+  );
+  await tx.insert(t.rateCancellationRule).values({ propertyId, periodLabel: null, withinDays: 21, penaltyPercent: "100.00", penaltyBasis: "WHOLE_STAY", note: "Demo: free until 21 days before arrival." });
+  if (h.nye) await tx.insert(t.rateStayRule).values({ propertyId, validFrom: "2026-12-28", validTo: "2027-01-03", minNights: 3, note: "Demo: minimum 3 nights over New Year." });
+
+  return true;
+}
+
+/**
+ * Add the demo hotels that are not there yet, without touching anything else. The full seed clears every DEMO row first, which would also
+ * delete the demo hotels that a quotation already points to; this is for adding hotels to a database that is in use.
+ */
+export async function seedMissingDemoHotels(db: Database = getDb()): Promise<{ added: string[] }> {
+  return db.transaction(async (tx) => {
+    const have = new Set((await tx.select({ name: t.property.name }).from(t.property).where(eq(t.property.source, "DEMO"))).map((x) => x.name));
+    const ctx: HotelContext = {
+      dest: new Map((await tx.select().from(t.destination)).map((d) => [d.name, d.id])),
+      diets: new Map((await tx.select().from(t.dietaryCategory)).map((d) => [d.name, d.id])),
+      types: new Map((await tx.select().from(t.propertyType)).map((p) => [p.name, p.id])),
+      categories: new Map((await tx.select().from(t.roomCategory)).map((c) => [c.name, c.id])),
+      inclusions: await tx.select().from(t.hotelInclusion),
+    };
+    const added: string[] = [];
+    for (const h of HOTELS) {
+      if (have.has(h.name)) continue;
+      if (await insertDemoHotel(tx, h, ctx)) added.push(h.name);
+    }
+    await markRated(tx);
+    return { added };
+  });
 }

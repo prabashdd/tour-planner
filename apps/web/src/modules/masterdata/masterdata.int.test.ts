@@ -19,6 +19,7 @@ import {
   restaurantsOpen,
   seasonFor,
   seedDemoData,
+  seedMissingDemoHotels,
   setRate,
   suggestProperties,
   vehicleFor,
@@ -355,6 +356,31 @@ describe("attractions, promotions, restaurants", () => {
 });
 
 describe("demo data", () => {
+  it("has Kandy and Bentota hotels of every category and star category, and can add the missing ones without touching the rest", async () => {
+    const [kandy, bentota] = await w.db.insert(t.destination).values([{ name: "Kandy" }, { name: "Bentota" }]).returning();
+    await w.db.insert(t.propertyType).values(["Hotel", "Villa", "Apartment", "Boutique Hotel", "Bungalow", "Resort"].map((name) => ({ name })));
+    await seedDemoData();
+    const kinds = async (destinationId: number) => {
+      const rows = await w.db.select({ name: t.property.name, type: t.propertyType.name, stars: t.property.starRating, rated: t.property.rated, confirmed: t.property.ratesConfirmed }).from(t.property).innerJoin(t.propertyType, eq(t.propertyType.id, t.property.typeId)).where(eq(t.property.destinationId, destinationId));
+      return rows;
+    };
+    for (const id of [kandy!.id, bentota!.id]) {
+      const rows = await kinds(id);
+      expect(rows.every((r) => r.rated && r.confirmed)).toBe(true);
+      expect(new Set(rows.map((r) => r.type))).toEqual(new Set(["Hotel", "Villa", "Apartment", "Bungalow", "Boutique Hotel", ...(id === bentota!.id ? ["Resort"] : [])]));
+      const hotelStars = rows.filter((r) => r.type === "Hotel").map((r) => r.stars);
+      for (const wanted of [3, 4, 5, null]) expect(hotelStars).toContain(wanted); // every star category, and Non-Classified
+    }
+
+    const before = new Map((await w.db.select({ id: t.property.id, name: t.property.name }).from(t.property).where(eq(t.property.source, "DEMO"))).map((r) => [r.name, r.id]));
+    expect((await seedMissingDemoHotels()).added).toEqual([]);
+    await w.db.delete(t.property).where(eq(t.property.name, "Demo Kandy City Inn"));
+    expect((await seedMissingDemoHotels()).added).toEqual(["Demo Kandy City Inn"]);
+    const after = new Map((await w.db.select({ id: t.property.id, name: t.property.name }).from(t.property).where(eq(t.property.source, "DEMO"))).map((r) => [r.name, r.id]));
+    expect(after.size).toBe(before.size);
+    for (const [name, id] of before) if (name !== "Demo Kandy City Inn") expect(after.get(name)).toBe(id); // the others keep their ids, so quotations that point to them still do
+  });
+
   it("loads, can be loaded again without duplicates, and lets hotels be suggested", async () => {
     const [colombo] = await w.db.insert(t.destination).values({ name: "Colombo" }).returning();
     await w.db.insert(t.propertyType).values({ name: "Hotel" });

@@ -10,7 +10,7 @@ export type { Gallery, GalleryKind } from "./gallery";
 export { addImage, imageBytes, IMAGE_MAX_BYTES, IMAGE_SUBJECTS, IMAGES_PER_SUBJECT, isImageSubject, listImages, pictureRefs, removeImage, UPLOADED_NAME } from "./images";
 export type { ImageSubject, ImageView, PictureRef } from "./images";
 export type { PhotoKind, PlacePhoto, PlacePhotos } from "./photos";
-export { seedDemoData } from "./demo";
+export { seedDemoData, seedMissingDemoHotels } from "./demo";
 export type { DemoReport } from "./demo";
 export { findRate, setRate, demoHidden } from "./rates";
 export type { Currency, FeeClass, FoundRate, RateKey, SetRateInput } from "./rates";
