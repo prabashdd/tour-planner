@@ -8,6 +8,7 @@ import { getNationality } from "@/modules/masterdata/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canSeeSheet, canUseSheet, canView, forbidden, notFound } from "./access";
+import { costingSheetEnabled } from "./feature";
 import { seedSheetFromPlan, startingSheet } from "./costing";
 import type { PricedQuotation } from "./engine/types";
 import { planSchema, type Plan } from "./plan";
@@ -162,6 +163,7 @@ export async function setPricingBasis(actor: SessionUser, id: number, basis: "PL
 /** A Manager starts a quotation in the costing sheet: a Draft that is priced on the sheet from the first moment. */
 export async function startSheetQuotation(actor: SessionUser): Promise<{ id: number }> {
   if (!hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET)) throw forbidden();
+  if (!costingSheetEnabled()) throw new DomainError("sheet_off", "The costing sheet is switched off for now. Plan the tour step by step.");
   const { id } = await createQuotation(actor);
   await setPricingBasis(actor, id, "SHEET");
   return { id };

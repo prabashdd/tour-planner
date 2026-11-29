@@ -6,6 +6,7 @@
  * My Packages (reusable templates, FR-15) arrives with the booking phase.
  */
 export const MODULE = "quotation" as const;
+export { costingSheetEnabled } from "./feature";
 
 export {
   GUIDE_TYPES,

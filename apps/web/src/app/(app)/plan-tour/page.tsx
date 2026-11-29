@@ -6,7 +6,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatUsd } from "@/modules/shared";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { badgeFor, STATUS_LABEL, STEPS } from "@/modules/quotation";
+import { badgeFor, costingSheetEnabled, STATUS_LABEL, STEPS } from "@/modules/quotation";
 import { listQuotations } from "@/modules/quotation/server";
 import { startPlanAction } from "../quotations/actions";
 import { startSheetAction } from "../quotations/sheet-actions";
@@ -24,7 +24,7 @@ const resumeHref = (id: number, step: number, basis: "PLAN" | "SHEET") => {
 export default async function PlanTourPage() {
   const actor = await requirePagePermission(PERMISSIONS.QUOTATION_CREATE);
   const drafts = await listQuotations(actor, { status: "DRAFT", pageSize: 8 });
-  const sheetUser = hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET);
+  const sheetUser = costingSheetEnabled() && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET);
   return (
     <>
       <PageHeader title="Plan Tour" description="Plan a trip and build the quotation step by step. Every step saves a Draft, so you can stop at any point and carry on later." />

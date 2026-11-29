@@ -3,6 +3,7 @@ import { and, eq, ne, or, type SQL } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import { quotation } from "./schema";
+import { costingSheetEnabled } from "./feature";
 
 type Row = typeof quotation.$inferSelect;
 
@@ -54,11 +55,11 @@ export function canAddMisc(actor: SessionUser, row: Row): boolean {
  * Seeing it needs the permission and sight of the quotation; changing it also needs the right to edit or review.
  */
 export function canSeeSheet(actor: SessionUser, row: Row): boolean {
-  return hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && canView(actor, row);
+  return costingSheetEnabled() && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && canView(actor, row);
 }
 
 export function canUseSheet(actor: SessionUser, row: Row): boolean {
-  return hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && (canEdit(actor, row) || canReview(actor, row));
+  return costingSheetEnabled() && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET) && (canEdit(actor, row) || canReview(actor, row));
 }
 
 export function canCancel(actor: SessionUser, row: Row): boolean {
