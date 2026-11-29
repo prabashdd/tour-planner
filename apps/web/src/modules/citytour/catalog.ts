@@ -31,6 +31,7 @@ async function load(db: DbOrTx, where: ReturnType<typeof and> | undefined): Prom
         destinationIds,
         destinationNames: destinationIds.map(nameOf),
         durationMinutes: tour.durationMinutes,
+        distanceKm: tour.distanceKm === null ? null : Number(tour.distanceKm),
         description: tour.description,
         agentNote: tour.agentNote,
         introText: tour.introText,

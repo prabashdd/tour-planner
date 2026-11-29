@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgSchema, primaryKey, serial, smallint, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, numeric, pgSchema, primaryKey, serial, smallint, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const cityTourSchema = pgSchema("citytour");
 
@@ -17,6 +17,8 @@ export const cityTour = cityTourSchema.table(
     name: text("name").notNull(),
     /** How long it takes: counts against the day's sightseeing time (FR-2.6). */
     durationMinutes: smallint("duration_minutes").notNull().default(240),
+    /** The distance driven for the tour, in km: added to the day it is ticked and costed at the vehicle's per-kilometre rate (ADR 0053). Null: none recorded. */
+    distanceKm: numeric("distance_km", { precision: 6, scale: 1 }),
     description: text("description"),
     /** A note for the Agent on Step 6 (what to tell the guests, what to bring). */
     agentNote: text("agent_note"),

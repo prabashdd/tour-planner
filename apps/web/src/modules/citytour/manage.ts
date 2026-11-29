@@ -65,6 +65,8 @@ const tourSchema = z.object({
   alsoDestinationIds: z.array(z.number().int().positive()).default([]),
   name: text(120),
   durationMinutes: z.number().int().min(30, "At least 30 minutes").max(720, "At most 12 hours"),
+  /** Blank: no distance. */
+  distanceKm: z.number().min(0, "Not below 0").max(1000, "At most 1,000 km").nullable().default(null),
   description: optionalText(1000),
   agentNote: optionalText(600),
   introText: optionalText(600),
@@ -104,6 +106,7 @@ export async function saveCityTour(actor: string, id: number | null, input: City
         destinationId: v.destinationId,
         name: v.name,
         durationMinutes: v.durationMinutes,
+        distanceKm: v.distanceKm === null ? null : (Math.round(v.distanceKm * 10) / 10).toFixed(1),
         description: v.description,
         agentNote: v.agentNote,
         introText: v.introText,

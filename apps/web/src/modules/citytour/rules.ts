@@ -52,6 +52,8 @@ export type CityTourRef = {
   destinationIds: number[];
   destinationNames: string[];
   durationMinutes: number;
+  /** The distance driven for the tour in km (ADR 0053); null when none is recorded. */
+  distanceKm: number | null;
   description: string | null;
   agentNote: string | null;
   /** The opening and closing lines of the tour's mini itinerary. */

@@ -56,6 +56,7 @@ export async function saveCityTourAction(_previous: FormState, formData: FormDat
       alsoDestinationIds: ids(formData, "alsoDestinationIds"),
       name: str(formData, "name"),
       durationMinutes: intOrNull(formData, "durationMinutes") ?? 0,
+      distanceKm: str(formData, "distanceKm").trim() === "" ? null : Number(str(formData, "distanceKm").replace(/,/g, "")),
       description: str(formData, "description"),
       agentNote: str(formData, "agentNote"),
       introText: str(formData, "intro"),

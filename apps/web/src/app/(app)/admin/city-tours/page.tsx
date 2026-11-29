@@ -156,6 +156,11 @@ export default async function CityToursPage({ searchParams }: PageProps<"/admin/
                   How long it takes (minutes)
                   <input name="durationMinutes" type="number" min={30} max={720} step={15} defaultValue={editing?.durationMinutes ?? durationDefault} className={control} />
                 </label>
+                <label className={label}>
+                  Distance driven (km)
+                  <input name="distanceKm" inputMode="decimal" defaultValue={editing?.distanceKm ?? ""} placeholder="40" className={control} />
+                  <span className="text-xs font-normal text-muted">Added to the day the tour is ticked, costed per kilometre. Leave blank for none.</span>
+                </label>
                 <label className={`${label} md:col-span-2`}>
                   Also offered in (hold Ctrl to choose several)
                   <select name="alsoDestinationIds" multiple size={5} defaultValue={editing ? editing.destinationIds.slice(1).map(String) : []} className="rounded-md border border-line-input bg-surface px-2 py-1 text-sm font-normal focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25">
@@ -341,7 +346,7 @@ function TourCard({ tour }: { tour: CityTourRef }) {
   const h = Math.floor(tour.durationMinutes / 60);
   const m = tour.durationMinutes % 60;
   return (
-    <Card title={tour.name} description={`${tour.destinationNames.join(" · ")} · about ${h} h${m ? ` ${m} min` : ""}${tour.seasonMonths.length ? ` · ${monthsLabel(tour.seasonMonths)}` : ""}${tour.description ? ` · ${tour.description}` : ""}`}>
+    <Card title={tour.name} description={`${tour.destinationNames.join(" · ")} · about ${h} h${m ? ` ${m} min` : ""}${tour.distanceKm !== null ? ` · ${tour.distanceKm} km` : ""}${tour.seasonMonths.length ? ` · ${monthsLabel(tour.seasonMonths)}` : ""}${tour.description ? ` · ${tour.description}` : ""}`}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         {tour.active ? <StatusBadge status="confirmed" label="Offered" /> : <StatusBadge status="draft" label="Switched off" />}
         <LinkButton variant="secondary" href={`${BASE}?edit=${tour.id}`}>
