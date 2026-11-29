@@ -32,6 +32,8 @@ const vehicleTypeSchema = z
     maxCapacity: z.number({ error: "Enter a number" }).int().min(1, "At least 1").max(100),
     suggestMaxCapacity: z.number({ error: "Enter a number" }).int().min(1, "At least 1").max(100).nullish().transform((v) => v ?? null),
     guideRule: z.enum(["OPTIONAL", "NATIONAL_COMPULSORY"], { error: "Choose a guide rule" }),
+    /** The expressway category the vehicle pays the toll by; left out, a new type is Category 1 and an old one keeps its category (ADR 0056). */
+    expresswayCategory: z.number({ error: "Choose a category" }).int().min(1, "Choose a category").max(3, "Choose a category").nullish().transform((v) => v ?? undefined),
   })
   .refine((v) => v.maxCapacity >= v.minCapacity, { path: ["maxCapacity"], message: "Must be at least the minimum" })
   .refine((v) => v.suggestMaxCapacity === null || (v.suggestMaxCapacity >= v.minCapacity && v.suggestMaxCapacity <= v.maxCapacity), { path: ["suggestMaxCapacity"], message: "Must be between the smallest and largest group" });

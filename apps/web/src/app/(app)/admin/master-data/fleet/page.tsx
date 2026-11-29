@@ -6,7 +6,7 @@ import { Alert, Card, EmptyState, PageHeader, TableWrap, TD, TH } from "@/compon
 import { StatusBadge } from "@/components/status-badge";
 import { PERMISSIONS, hasPermission } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
-import { getDriver, getVehicle, listFleet, type ExpiryState } from "@/modules/masterdata/server";
+import { getDriver, getVehicle, listExpresswayCategories, listFleet, type ExpiryState } from "@/modules/masterdata/server";
 import { ImagesCard } from "../images-card";
 import { numParam, one, SubNav } from "../ui";
 import { saveDriverAction, saveVehicleAction, saveVehicleTypeAction } from "./actions";
@@ -29,7 +29,8 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
   const canWrite = hasPermission(actor, PERMISSIONS.MASTERDATA_WRITE);
   const sp = await searchParams;
   const today = new Date().toISOString().slice(0, 10);
-  const { vehicles, drivers, vehicleTypes } = await listFleet(today);
+  const [{ vehicles, drivers, vehicleTypes }, categories] = await Promise.all([listFleet(today), listExpresswayCategories()]);
+  const categoryName = (n: number) => `Category ${String(n).padStart(2, "0")}: ${categories.find((c) => c.category === n)?.name ?? ""}`.replace(/: $/, "");
 
   const vehicleId = numParam(sp.vehicle);
   const driverId = numParam(sp.driver);
@@ -55,10 +56,11 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
               action={saveVehicleTypeAction}
               hidden={type ? { id: type.id } : {}}
               cancelHref={BASE}
-              values={type ? { name: type.name, minCapacity: type.minCapacity, maxCapacity: type.maxCapacity, suggestMaxCapacity: type.suggestMaxCapacity, guideRule: type.guideRule } : { guideRule: "OPTIONAL" }}
+              values={type ? { name: type.name, minCapacity: type.minCapacity, maxCapacity: type.maxCapacity, suggestMaxCapacity: type.suggestMaxCapacity, guideRule: type.guideRule, expresswayCategory: type.expresswayCategory } : { guideRule: "OPTIONAL", expresswayCategory: 1 }}
               fields={[
                 { kind: "text", name: "name", label: "Name", required: true },
-                { kind: "select", name: "guideRule", label: "Guide", options: [{ value: "OPTIONAL", label: "Optional" }, { value: "NATIONAL_COMPULSORY", label: "National Guide compulsory" }] },
+                { kind: "select", name: "guideRule", label: "Guide", options: [{ value: "OPTIONAL", label: "Optional" }, { value: "NATIONAL_COMPULSORY", label: "Driver + National Guide compulsory" }] },
+                { kind: "select", name: "expresswayCategory", label: "Expressway toll category", hint: "The toll the Manager's expressway calculator charges this vehicle by", options: categories.map((c) => ({ value: String(c.category), label: categoryName(c.category) })) },
                 { kind: "number", name: "minCapacity", label: "Smallest group (seats)", required: true, inputMode: "numeric" },
                 { kind: "number", name: "maxCapacity", label: "Largest group (seats)", required: true, inputMode: "numeric" },
                 { kind: "number", name: "suggestMaxCapacity", label: "Suggest up to (seats)", hint: "Blank = the largest group. The 33-seat bus is suggested up to 24 because luggage takes room", inputMode: "numeric" },
@@ -70,7 +72,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
 
         <Card
           title="Vehicle types"
-          description="The smallest type that seats the guests plus the guide is chosen. Mini Coach and larger need a National Guide. Rates per km are on the Rates page."
+          description="The smallest type that seats the guests plus the guide is chosen. Mini Coach and larger need a Driver + National Guide. Rates per km are on the Rates page."
         >
           {canWrite ? (
             <div className="mb-4">
@@ -85,6 +87,7 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
                 <th className={TH}>Type</th>
                 <th className={TH}>Seats</th>
                 <th className={TH}>Guide</th>
+                <th className={TH}>Expressway toll</th>
                 {canWrite ? <th className={TH} /> : null}
               </tr>
             </thead>
@@ -96,7 +99,8 @@ export default async function FleetPage({ searchParams }: PageProps<"/admin/mast
                     {t.minCapacity} to {t.maxCapacity}
                     {t.suggestMaxCapacity ? ` (suggested up to ${t.suggestMaxCapacity})` : ""}
                   </td>
-                  <td className={TD}>{t.guideRule === "OPTIONAL" ? "Optional" : "National Guide compulsory"}</td>
+                  <td className={TD}>{t.guideRule === "OPTIONAL" ? "Optional" : "Driver + National Guide compulsory"}</td>
+                  <td className={TD}>{categoryName(t.expresswayCategory)}</td>
                   {canWrite ? (
                     <td className={TD}>
                       <Link href={`${BASE}?type=${t.id}`} className="font-semibold text-link hover:text-link-hover">

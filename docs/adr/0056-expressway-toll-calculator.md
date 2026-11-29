@@ -1,0 +1,19 @@
+# ADR 0056: Expressway toll calculator in the driver costs, and two renames
+
+Status: accepted and built (2026-11-30). The product owner asked for the "Driver costs and trip expenses" block to use the names the drivers use, and for a small calculator that reads an expressway toll from the tolls Head Office already holds (ADR 0037 to 0038, migrations 0035 to 0038).
+
+## Decision
+
+- **Two renames, on screen only.** "Driver allowance" is now **Driver Bata** and "Helper" is now **Assistant**, in the Kind list, on the quotation lines and in the block's description. The stored kinds (`DRIVER_ALLOWANCE`, `HELPER`) do not change, so existing quotations and the tests keep working.
+- **When the Kind is Tolls, an expressway toll calculator opens under the form** (the reviewer only, like the rest of the block; an Agent never sees it). The Manager types the **entrance** and the **exit** of a journey (both search the interchanges the tolls name, 29 of them) and may tick **also the way back**. **A toll can be the sum of several journeys:** Add another journey gives another entrance and exit (the new one starts at the previous exit), up to 10, each with or without its way back, and Remove journey takes one away. Find the toll (Add up the tolls) lists every journey with its distance and toll in rupees, the total, and the total in dollars at the Settings exchange rate. **Use this** puts the dollar amount into **Amount** and a generated sentence into **Note** ("Kottawa to Pinnaduwa + Pinnaduwa to Galle, Category 01, Rs 1,500"; when the names do not fit in the Note's 80 characters it says "3 expressway journeys, Category 01, Rs 2,400"); both can still be changed before Add. Nothing is stored by the calculator itself: the expense is added as before.
+- **The toll is read for the vehicle of the quotation.** Each **vehicle type has an expressway category** (1, 2 or 3, the categories of ADR 0036), set on Vehicles and drivers > Vehicle types. The calculator starts with the category of the vehicle the quotation is priced with (the one the Agent chose, else the one the plan resolved to), and the Manager can read another category (a hired bus, a vehicle not chosen yet).
+- **Migration 0045** adds `vehicle_type.expressway_category` (default 1) and starts it as **Category 2 for every type that seats 14 or more** (Mini Coach, Long Coach, the buses) and Category 1 for the car and the vans. This is a starting point for Head Office to check; see the trade-offs.
+- **A journey that is not held** (or is held without a toll for the category) is not guessed: the calculator says which journey is missing, and the Manager types the amount by hand.
+
+## Trade-offs
+
+- **The category of a vehicle type is a judgement, not a rule the data can settle.** Category 1 is "2 axles and 4 wheels", and a coach with twin rear wheels may be charged as Category 2 while a small coach is not. The migration's split at 14 seats is a guess; Head Office should confirm each type before the first quotation is reviewed (go-live checklist).
+- **The tolls were read from a third-party site** (highwaybus.lk, ADR 0037), not from the Road Development Authority; each journey carries its source and date, and the calculator shows no more certainty than that.
+- **The exchange rate is Settings' rate at the moment of Find the toll,** not the rate stored on the quotation (a Finalized quotation keeps its own). The dollar amount is stored as typed, so a later rate change does not reprice an expense that was already added.
+- **Each journey is looked up on its own.** The calculator adds up the tolls of the journeys the Manager enters; it does not work out the route between interchanges or join two expressways into one journey.
+- The calculator never fills the amount by itself and never adds an expense: the Manager stays in control of what reaches the price.

@@ -23,6 +23,7 @@ export async function saveVehicleTypeAction(_previous: FormState, formData: Form
       maxCapacity: intOrNull(formData, "maxCapacity") as number,
       suggestMaxCapacity: intOrNull(formData, "suggestMaxCapacity"),
       guideRule: str(formData, "guideRule") as "OPTIONAL" | "NATIONAL_COMPULSORY",
+      expresswayCategory: intOrNull(formData, "expresswayCategory"),
     });
   } catch (error) {
     return errorState(error, formData);

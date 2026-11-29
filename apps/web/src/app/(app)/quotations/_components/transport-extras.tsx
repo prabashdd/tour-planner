@@ -1,20 +1,20 @@
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/ui/layout";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { listExpresswayCategories, listInterchanges } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
 import { TRANSPORT_COST_KINDS, TRANSPORT_COST_LABEL, tripDates } from "@/modules/quotation";
-import type { QuotationView } from "@/modules/quotation/server";
-import { addTransportCostAction, removeTransportCostAction, setDayExtraKmAction } from "../actions";
+import { tollDefaults, type QuotationView } from "@/modules/quotation/server";
+import { removeTransportCostAction, setDayExtraKmAction } from "../actions";
+import { AddCostForm } from "./add-cost-form";
 import { weekdayDate } from "./quote-view";
-
-const field = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm font-normal";
 
 /**
  * Driver costs and trip expenses, and the extra touring distance on a day (FR-5.4; ADR 0026). Only the reviewer (a Manager or Head Office, while a quotation is
  * Submitted), or a Manager or Head Office planning their own trip, can add or change them. An Agent sees what was added, read-only, and nothing when
  * nothing was. Shown on the quotation page while it is under review and on the transport step of a Manager's own Draft.
  */
-export function TransportExtras({ quotation }: { quotation: QuotationView }) {
+export async function TransportExtras({ quotation }: { quotation: QuotationView }) {
   const { plan } = quotation;
   if (plan.tripType === "ACCOMMODATION_ONLY" || quotation.pricingBasis === "SHEET") return null; // a costing-sheet price has its own costs and its own Extra distance
   const costs = plan.transport.costs;
@@ -22,11 +22,12 @@ export function TransportExtras({ quotation }: { quotation: QuotationView }) {
   const editable = quotation.can.transportExtras;
   if (!editable && costs.length === 0 && extra.length === 0) return null;
   const days = tripDates(plan).slice(0, -1);
+  const toll = editable ? await Promise.all([listInterchanges(), listExpresswayCategories(), tollDefaults(plan, quotation.priced?.summary.vehicle)]) : null;
   return (
     <div className="flex flex-col gap-6">
       <Card
         title="Driver costs and trip expenses"
-        description={editable ? "Driver allowance, a helper, the guide's own fee, parking and tolls (FR-5.4). The Agent sees them but cannot change them." : "Added by the Manager during review. They are in the price."}
+        description={editable ? "Driver Bata, an assistant, the guide's own fee, parking and tolls (FR-5.4). The Agent sees them but cannot change them." : "Added by the Manager during review. They are in the price."}
       >
         {costs.length ? (
           <ul className="mb-4 flex flex-col divide-y divide-divider rounded-lg border border-line">
@@ -52,29 +53,15 @@ export function TransportExtras({ quotation }: { quotation: QuotationView }) {
         ) : (
           <p className="mb-4 text-sm text-muted">None added.</p>
         )}
-        {editable ? (
-          <ActionForm action={addTransportCostAction} className="grid items-end gap-3 sm:grid-cols-[12rem_minmax(0,1fr)_9rem_auto]">
-            <input type="hidden" name="quotationId" value={quotation.id} />
-            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-              Kind
-              <select name="kind" className={field}>
-                {TRANSPORT_COST_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {TRANSPORT_COST_LABEL[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-              Note
-              <input name="label" maxLength={80} placeholder="Optional" className={field} />
-            </label>
-            <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink-2">
-              Amount (USD)
-              <input name="amount" inputMode="decimal" placeholder="0.00" className={field} />
-            </label>
-            <SubmitButton variant="secondary">Add</SubmitButton>
-          </ActionForm>
+        {editable && toll ? (
+          <AddCostForm
+            quotationId={quotation.id}
+            kinds={TRANSPORT_COST_KINDS.map((k) => ({ value: k, label: TRANSPORT_COST_LABEL[k] }))}
+            interchanges={toll[0]}
+            categories={toll[1].map((c) => ({ category: c.category, name: c.name }))}
+            defaultCategory={toll[2].category}
+            vehicle={toll[2].vehicle}
+          />
         ) : null}
       </Card>
 
