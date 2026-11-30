@@ -333,6 +333,15 @@ describe("attractions, promotions, restaurants", () => {
     expect(missing).toEqual({ ok: false, reason: "No entry fee for Rock." });
   });
 
+  it("prices a ride at one rate per person for every nationality, as the Colombo tuk-tuk ride is (ADR 0066)", async () => {
+    const [ride] = await w.db.insert(t.attraction).values({ destinationId: w.sigiriya.id, name: "Colombo Ride by Tuk-Tuk", pricingMethod: "PER_PERSON" }).returning();
+    await setRate(ACTOR, { family: "ATTRACTION", subjectId: ride!.id, kind: "PER_PERSON", amount: "25", currency: "USD", effectiveFrom: "2026-01-01" });
+    for (const feeClass of ["FOREIGN", "SAARC", "LOCAL"] as const) {
+      const r = await priceAttraction({ attractionId: ride!.id, feeClass, adults: 3, children: 0, withGuide: false, at: "2027-01-01" });
+      expect(r.ok && r.lines.map((l) => [l.quantity, l.total.cents])).toEqual([[3, 7500]]);
+    }
+  });
+
   it("returns promotions in force for the group, season and destination", async () => {
     const [p] = await w.db.insert(t.promotion).values({ name: "Early bird", type: "PERCENTAGE", validFrom: "2026-11-01", validTo: "2027-03-31", minGroupSize: 2 }).returning();
     await setRate(ACTOR, { family: "PROMOTION_VALUE", subjectId: p!.id, amount: "5", currency: "PERCENT", effectiveFrom: "2026-01-01" });
