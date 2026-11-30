@@ -101,11 +101,13 @@ const attractionSchema = z
     jeepCapacity: z.number().int().min(1, "At least 1").max(20, "At most 20").nullable(),
     fixedGroupSize: z.number().int().min(1, "At least 1").max(200, "At most 200").nullable(),
     tukTuk: z.boolean(),
+    noTukTuk: z.boolean().default(false),
     visitMinutes: z.number({ error: "Enter the minutes" }).int().min(15, "At least 15").max(720, "At most 720").default(120),
     active: z.boolean(),
   })
   .superRefine((v, ctx) => {
     if (v.pricingMethod === "FIXED_GROUP" && v.fixedGroupSize === null) ctx.addIssue({ code: "custom", path: ["fixedGroupSize"], message: "Needed for a fixed-group price" });
+    if (v.tukTuk && v.noTukTuk) ctx.addIssue({ code: "custom", path: ["noTukTuk"], message: "Cannot also need a Tuk Tuk or walk decision" });
     if (v.isSafari && v.jeepCapacity === null) ctx.addIssue({ code: "custom", path: ["jeepCapacity"], message: "Needed for a safari (guests per jeep)" });
   });
 export type AttractionInput = z.input<typeof attractionSchema>;

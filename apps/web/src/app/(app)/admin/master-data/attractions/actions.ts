@@ -21,6 +21,7 @@ export async function saveAttractionAction(_previous: FormState, formData: FormD
       jeepCapacity: intOrNull(formData, "jeepCapacity"),
       fixedGroupSize: intOrNull(formData, "fixedGroupSize"),
       tukTuk: bool(formData, "tukTuk"),
+      noTukTuk: bool(formData, "noTukTuk"),
       visitMinutes: intOrNull(formData, "visitMinutes") as number,
       active: bool(formData, "active"),
     };

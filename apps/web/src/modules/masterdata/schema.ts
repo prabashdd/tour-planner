@@ -546,6 +546,8 @@ export const attraction = masterdataSchema.table(
     fixedGroupSize: smallint("fixed_group_size"),
     /** Needs a Tuk Tuk transfer decision (FR-7.10). */
     tukTuk: boolean("tuk_tuk").notNull().default(false),
+    /** A city tour or a tuk-tuk ride: the planner does not offer the Tuk Tuk or walk question for it, it is "Not applicable" (ADR 0066). */
+    noTukTuk: boolean("no_tuk_tuk").notNull().default(false),
     /** Typical time on site, used to check a day is not overfilled (FR-2.6, FR-7.2). */
     visitMinutes: smallint("visit_minutes").notNull().default(120),
     active: boolean("active").notNull().default(true),

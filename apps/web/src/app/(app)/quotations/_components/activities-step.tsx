@@ -5,6 +5,7 @@ import { LinkButton } from "@/components/ui/button";
 import { PlacePhotosButton } from "@/components/place-photos-button";
 import type { ActivityChoices, QuotationView } from "@/modules/quotation/server";
 import { addActivityAction, removeActivityAction, saveDayNoteAction, setTukTukAction } from "../actions";
+import { AddActivityFields } from "./add-activity-fields";
 import { CityTourEntry, CityTourSuggestion } from "./city-tour-panel";
 import { OtherPlaceForm } from "./other-place-form";
 import { weekdayDate } from "./quote-view";
@@ -99,45 +100,20 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
               .map((t) => (
                 <CityTourSuggestion key={t.id} quotationId={quotation.id} date={day.date} tour={t} feeClass={choices.feeClass} taxPercent={priced.taxPercent} />
               ))}
-            <ActionForm action={addActivityAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_14rem_auto]">
+            <ActionForm action={addActivityAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
               <input type="hidden" name="quotationId" value={quotation.id} />
               <input type="hidden" name="date" value={day.date} />
-              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-ink-2">
-                Add an attraction or activity
-                <select name="target" defaultValue="" className="h-11 w-full min-w-0 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
-                  <option value="">Choose…</option>
-                  {day.attractions.length ? (
-                    <optgroup label={`Attractions in ${day.location || "the plan"}`}>
-                      {day.attractions.map((a) => (
-                        <option key={a.id} value={`a:${a.id}`} disabled={a.alreadyAdded}>
-                          {a.name} (about {hours(a.visitMinutes)}){a.tukTuk ? " · Tuk Tuk option" : ""}
-                          {a.isSafari ? " · safari" : ""}
-                          {a.coveredBy ? ` · in ${a.coveredBy} ticket` : ""}
-                          {!a.fits ? " · will not fit" : ""}
-                          {a.alreadyAdded ? " · added" : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                  {pricedPackages.length ? (
-                    <optgroup label="Site-tour packages (combined ticket)">
-                      {pricedPackages.map((p) => (
-                        <option key={p.id} value={`p:${p.id}`}>
-                          {p.name} ({p.sites.length} sites)
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
-              </label>
-              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold text-ink-2">
-                Tuk Tuk or walk
-                <select name="tukTuk" defaultValue="" className="h-11 w-full min-w-0 rounded-md border border-line-input bg-surface px-3 text-sm font-normal">
-                  <option value="">Not applicable</option>
-                  <option value="TUK_TUK">Tuk Tuk transfer</option>
-                  <option value="WALK">Happy to walk</option>
-                </select>
-              </label>
+              <AddActivityFields
+                key={day.attractions.filter((x) => x.alreadyAdded).length} // starts again once the chosen activity is added, as the form does
+                attractionsLabel={`Attractions in ${day.location || "the plan"}`}
+                attractions={day.attractions.map((x) => ({
+                  value: `a:${x.id}`,
+                  disabled: x.alreadyAdded,
+                  noTukTuk: x.noTukTuk,
+                  label: `${x.name} (about ${hours(x.visitMinutes)})${x.tukTuk ? " · Tuk Tuk option" : ""}${x.isSafari ? " · safari" : ""}${x.coveredBy ? ` · in ${x.coveredBy} ticket` : ""}${!x.fits ? " · will not fit" : ""}${x.alreadyAdded ? " · added" : ""}`,
+                }))}
+                packages={pricedPackages.map((x) => ({ value: `p:${x.id}`, label: `${x.name} (${x.sites.length} sites)` }))}
+              />
               <SubmitButton variant="secondary">Add</SubmitButton>
             </ActionForm>
             <OtherPlaceForm action={addActivityAction} quotationId={quotation.id} date={day.date} base={day.location} excludeIds={day.placeIds} places={choices.places} />

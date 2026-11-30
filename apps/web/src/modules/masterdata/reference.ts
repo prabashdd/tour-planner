@@ -185,7 +185,7 @@ export async function guideAccommodationRate(destinationId: number | null, at: s
 // Attractions, Tuk Tuk, packages, misc costs, promotions, restaurants
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean; visitMinutes: number; destinationId: number; active: boolean };
+export type AttractionRef = { id: number; name: string; pricingMethod: "PER_PERSON" | "FIXED_GROUP"; isSafari: boolean; tukTuk: boolean; /** "Not applicable" is the only Tuk Tuk answer (a city tour or a tuk-tuk ride, ADR 0066). */ noTukTuk: boolean; visitMinutes: number; destinationId: number; active: boolean };
 
 /** The destinations that have attractions on offer, each with them: for an activity at a place the group does not sleep in (ADR 0055). */
 export async function listAttractionPlaces(db: DbOrTx = getDb()): Promise<{ id: number; name: string; attractions: { id: number; name: string; tukTuk: boolean; isSafari: boolean; visitMinutes: number }[] }[]> {
@@ -212,7 +212,7 @@ export async function attractionsFor(destinationId: number, db: DbOrTx = getDb()
     .from(t.attraction)
     .where(and(eq(t.attraction.destinationId, destinationId), eq(t.attraction.active, true), hide ? ne(t.attraction.source, "DEMO") : undefined))
     .orderBy(asc(t.attraction.name));
-  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, noTukTuk: r.noTukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
 }
 
 /** GUEST = the guests' entry fee (taxed); JEEP = safari jeep hire; GUIDE = the guide's own entry fee. */
@@ -222,7 +222,7 @@ export type AttractionLine = { label: string; kind: "GUEST" | "JEEP" | "GUIDE"; 
 export async function getAttractionRefs(ids: readonly number[], db: DbOrTx = getDb()): Promise<AttractionRef[]> {
   if (!ids.length) return [];
   const rows = await db.select().from(t.attraction).where(inArray(t.attraction.id, [...new Set(ids)]));
-  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pricingMethod: r.pricingMethod as AttractionRef["pricingMethod"], isSafari: r.isSafari, tukTuk: r.tukTuk, noTukTuk: r.noTukTuk, visitMinutes: r.visitMinutes, destinationId: r.destinationId, active: r.active }));
 }
 
 export type AttractionPrice =

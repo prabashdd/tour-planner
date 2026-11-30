@@ -112,6 +112,12 @@ describe("attractions", () => {
     expect((await listAttractionsAdmin({ tukTukOnly: true })).items).toEqual([expect.objectContaining({ id, destination: "Ella", isSafari: true, tukTuk: true })]);
     expect((await listAttractionsAdmin({ destinationId: kandy.id })).items).toHaveLength(0);
   });
+
+  it("can be marked as never asking Tuk Tuk or walk, but not together with the Tuk Tuk decision (ADR 0066)", async () => {
+    const { id } = await createAttraction(ACTOR, { ...base, name: "Colombo Ride by Tuk-Tuk", destinationId: kandy.id, noTukTuk: true });
+    expect((await db().select().from(t.attraction).where(eq(t.attraction.id, id)))[0]!.noTukTuk).toBe(true);
+    expect((await fails(updateAttraction(ACTOR, id, { ...base, name: "Colombo Ride by Tuk-Tuk", destinationId: kandy.id, tukTuk: true, noTukTuk: true }))).fieldErrors).toHaveProperty("noTukTuk");
+  });
 });
 
 describe("distances", () => {

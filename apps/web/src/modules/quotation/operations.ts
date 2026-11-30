@@ -376,16 +376,18 @@ export async function addActivity(actor: SessionUser, id: number, input: Activit
       if (!tripDates(plan).includes(input.date)) fail("Choose a day of the trip.", "date");
       if ((input.attractionId === null) === (input.packageId === null)) fail("Choose an attraction or a site-tour package.");
       if (plan.activities.some((a) => a.date === input.date && a.attractionId === input.attractionId && a.packageId === input.packageId)) fail("That is already on this day.");
+      let noTukTuk = false;
       if (input.attractionId !== null) {
         const [a] = await getAttractionRefs([input.attractionId]);
+        noTukTuk = a?.noTukTuk ?? false; // a city tour or a tuk-tuk ride has no Tuk Tuk or walk answer
         if (!a) return fail("That attraction does not exist.");
         // FR-7.1, ADR 0055: an attraction of the plan's destinations, or of another place (a trip from where the group is, there and back); it must be on offer
         if (!a!.active) fail("That attraction is not on offer.");
-        if (a!.tukTuk && input.tukTuk === null) fail("Say whether the group takes a Tuk Tuk or walks (FR-7.12).", "tukTuk");
+        if (a!.tukTuk && !a!.noTukTuk && input.tukTuk === null) fail("Say whether the group takes a Tuk Tuk or walks (FR-7.12).", "tukTuk");
       } else if (!(await listPackages()).some((p) => p.id === input.packageId)) fail("That site-tour package does not exist.");
       return {
         ...plan,
-        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null ? input.tukTuk : null, cityTourId: null, stopIds: [], textOverrides: {} }],
+        activities: [...plan.activities, { id: newId(), date: input.date, attractionId: input.attractionId, packageId: input.packageId, tukTuk: input.attractionId !== null && !noTukTuk ? input.tukTuk : null, cityTourId: null, stopIds: [], textOverrides: {} }],
       };
     },
     { step: 6 },

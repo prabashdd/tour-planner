@@ -372,6 +372,13 @@
       "when": 1796017077846,
       "tag": "0052_indian_restaurants",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796017717398,
+      "tag": "0053_attraction_no_tuk_tuk",
+      "breakpoints": true
     }
   ]
 }

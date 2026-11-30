@@ -307,6 +307,14 @@ describe("pricing a whole plan (FR-9)", () => {
     expect(tuk?.costCents).toBe(lkrToUsd(150000, 333));
   });
 
+  it("ADR 0066: a city tour or a tuk-tuk ride keeps no Tuk Tuk or walk answer, whatever is sent", async () => {
+    const id = await completeDraft(agent.user);
+    await getDb().update(md.attraction).set({ noTukTuk: true }).where(eq(md.attraction.id, w.temple.id));
+    await addActivity(agent.user, id, { date: "2027-01-10", attractionId: w.temple.id, packageId: null, tukTuk: "TUK_TUK" });
+    const act = (await getQuotation(agent.user, id)).plan.activities.find((a) => a.attractionId === w.temple.id)!;
+    expect(act.tukTuk).toBeNull();
+  });
+
   it("FR-7.1, ADR 0055: an attraction of another place can be added: it is a trip there and back, and costs an entry fee like any other", async () => {
     const id = await completeDraft(agent.user);
     const [elsewhere] = await getDb().insert(md.destination).values({ name: "Galle" }).returning();
