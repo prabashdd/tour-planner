@@ -1,5 +1,5 @@
 /** notification - server-only public API. */
-export { deliverEmails, pickProvider, resendProvider } from "./delivery";
+export { deliverEmails, pickProvider, resendProvider, resolveProvider } from "./delivery";
 export type { DeliveryOutcome, EmailMessage, EmailProvider, SendResult } from "./delivery";
 export { listInbox, markAllRead, openNotification, unreadCount } from "./inbox";
 export type { InboxItem } from "./inbox";

@@ -16,7 +16,7 @@ export default async function DevMailboxPage() {
   const mails = await getDb().select().from(emailOutbox).orderBy(desc(emailOutbox.createdAt)).limit(30);
   return (
     <>
-      <PageHeader title="Dev mailbox" description="Local only. With no email service set (RESEND_API_KEY), nothing leaves this machine: every message the system sends is listed here instead." />
+      <PageHeader title="Dev mailbox" description="Local only. With no email service set (Settings > Email service), nothing leaves this machine: every message the system sends is listed here instead." />
       {mails.length === 0 ? (
         <EmptyState title="No emails yet">Ask for a password reset, or finalize a quotation, to see one here.</EmptyState>
       ) : (

@@ -1,5 +1,5 @@
 import { and, asc, eq, lt, notInArray } from "drizzle-orm";
-import { getSetting } from "@/modules/settings/server";
+import { getSecret, getSetting } from "@/modules/settings/server";
 import { emailOutbox, getDb, getEnv } from "@/modules/shared/server";
 import { MAX_ATTEMPTS, writeLog } from "./process";
 
@@ -57,8 +57,8 @@ export function resendProvider(apiKey: string, fetchImpl: Fetch = fetch, baseUrl
 const devProvider: EmailProvider = { name: "Dev mailbox", send: async () => ({ ok: true, note: "Left in the Dev mailbox (no email provider is set)." }) };
 
 /**
- * Which provider sends. Resend when RESEND_API_KEY and EMAIL_FROM_ADDRESS are both set; the Dev mailbox when running locally
- * without them; otherwise none, and mail waits (the log page says so).
+ * Which provider sends, from the variables given (see `resolveProvider` for the Settings values). Resend when RESEND_API_KEY and
+ * EMAIL_FROM_ADDRESS are both set; the Dev mailbox when running locally without them; otherwise none, and mail waits (the log page says so).
  */
 export function pickProvider(env: Env = process.env, appEnv: string = getEnv().APP_ENV, fetchImpl: Fetch = fetch): EmailProvider | null {
   const key = env.RESEND_API_KEY?.trim();
@@ -66,9 +66,23 @@ export function pickProvider(env: Env = process.env, appEnv: string = getEnv().A
   return appEnv === "local" ? devProvider : null;
 }
 
-function fromHeader(name: string, env: Env): string {
+/** The address emails are sent from: what Head Office saved in Settings > Email service, else the EMAIL_FROM_ADDRESS variable. */
+async function fromAddressOf(env: Env): Promise<string> {
+  return ((await getSetting("email.from_address")) || env.EMAIL_FROM_ADDRESS || "").trim();
+}
+
+/**
+ * The provider to use now (ADR 0072): the Resend key and sender address saved in Settings, each falling back to its environment
+ * variable, so a key changed in Settings takes effect on the next run without a deploy.
+ */
+export async function resolveProvider(env: Env = process.env, appEnv: string = getEnv().APP_ENV, fetchImpl: Fetch = fetch): Promise<EmailProvider | null> {
+  const apiKey = (await getSecret("email.resend_api_key", env)) ?? "";
+  return pickProvider({ ...env, RESEND_API_KEY: apiKey, EMAIL_FROM_ADDRESS: await fromAddressOf(env) }, appEnv, fetchImpl);
+}
+
+function fromHeader(name: string, address: string): string {
   const clean = name.replace(/["<>\r\n]/g, "").trim() || "Serene Travels";
-  return `${clean} <${env.EMAIL_FROM_ADDRESS?.trim() ?? ""}>`;
+  return `${clean} <${address}>`;
 }
 
 export type DeliveryOutcome = { sent: number; failed: number; skipped: number; waiting: boolean };
@@ -81,7 +95,8 @@ export type DeliveryOutcome = { sent: number; failed: number; skipped: number; w
 export async function deliverEmails(options: { limit?: number; env?: Env; provider?: EmailProvider | null } = {}): Promise<DeliveryOutcome> {
   const env = options.env ?? process.env;
   const limit = options.limit ?? 25;
-  const provider = options.provider === undefined ? pickProvider(env) : options.provider;
+  const provider = options.provider === undefined ? await resolveProvider(env) : options.provider;
+  const fromAddress = await fromAddressOf(env);
   const db = getDb();
   const outcome: DeliveryOutcome = { sent: 0, failed: 0, skipped: 0, waiting: false };
   const emailsOn = await getSetting("notifications.email_enabled");
@@ -112,7 +127,7 @@ export async function deliverEmails(options: { limit?: number; env?: Env; provid
         outcome.skipped++;
         return true;
       }
-      const result = await provider!.send({ from: fromHeader(fromName, env), replyTo, to: mail.toAddress, subject: mail.subject, text: mail.bodyText, idempotencyKey: mail.id });
+      const result = await provider!.send({ from: fromHeader(fromName, fromAddress), replyTo, to: mail.toAddress, subject: mail.subject, text: mail.bodyText, idempotencyKey: mail.id });
       if (result.ok) {
         await tx.update(emailOutbox).set({ status: "SENT", sentAt: new Date(), attempts: mail.attempts + 1, lastError: null }).where(eq(emailOutbox.id, mail.id));
         await writeLog(tx, { ...base, status: "SENT", detail: result.note });

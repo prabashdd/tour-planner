@@ -23,7 +23,7 @@ export type SettingType =
   /** A write-only API key: stored encrypted, never shown again, never audited by value (see secrets.ts). */
   | "secret";
 
-export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "documents" | "ratesync" | "citytours" | "ai" | "google" | "notifications" | "access" | "system";
+export type SettingGroupId = "company" | "pricing" | "quotation" | "invoice" | "documents" | "ratesync" | "citytours" | "ai" | "google" | "notifications" | "email" | "access" | "system";
 
 export type SettingDefinition = {
   readonly key: string;
@@ -56,6 +56,7 @@ export const SETTING_GROUPS: readonly { id: SettingGroupId; label: string; descr
   { id: "ratesync", label: "Rate sync", description: "Reading hotel rates from the Google Sheet. The service account key is an environment variable, not set here." },
   { id: "google", label: "Google services", description: "Photos of attractions, and live road distances. Each has a switch and its own API key; the key is write-only and stored encrypted. Administrators only." , adminOnly: true },
   { id: "notifications", label: "Notifications", description: "Email sender details and switches (FR-13)." },
+  { id: "email", label: "Email service", description: "The Resend key and the address emails are sent from (ADR 0072). The key is write-only and stored encrypted. Administrators only.", adminOnly: true },
   { id: "access", label: "Sign-in and access", description: "Registration and session rules." },
   { id: "system", label: "System", description: "Switches for the whole system." },
 ];
@@ -140,6 +141,10 @@ export const SETTING_DEFINITIONS = [
   { key: "notifications.from_name", group: "notifications", label: "Sender name", type: "text", default: "Serene Travels", required: true, maxLength: 80 },
   { key: "notifications.reply_to", group: "notifications", label: "Reply-to address", type: "email", default: "" },
   { key: "notifications.email_enabled", group: "notifications", label: "Send emails", type: "boolean", default: true, help: "Turn off while testing so no real person is emailed." },
+
+  // ---- Email service
+  { key: "email.resend_api_key", group: "email", label: "Resend API key", type: "secret", default: "", env: "RESEND_API_KEY", maxLength: 256, help: "From the Resend dashboard (API Keys). A key with only the Sending access permission is enough. Write-only: once saved it is never shown again, only its last four characters." },
+  { key: "email.from_address", group: "email", label: "Send emails from this address", type: "email", default: "", help: "Must be on a domain verified in Resend (SPF, DKIM, DMARC). Emails are sent only when both this and the key are set. Left empty, the EMAIL_FROM_ADDRESS environment variable is used." },
 
   // ---- Sign-in and access
   { key: "auth.registration_open", group: "access", label: "Agents can register themselves", type: "boolean", default: true, help: "New registrations still need Head Office to verify them." },

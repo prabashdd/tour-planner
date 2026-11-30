@@ -56,7 +56,7 @@ Replaced so far: the Colombo City Tour (2026-11-22): entered as a city tour (ADR
 
 ## 3. Environment and accounts
 
-- Email: `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` per environment; verify the sending domain (SPF, DKIM, DMARC).
+- Email (ADR 0072): the Resend key and the sender address in Settings > Email service (or `RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` as the fallback) per environment; verify the sending domain (SPF, DKIM, DMARC). Both must be set before emails leave the system.
 - `SETTINGS_ENCRYPTION_KEY`, `CRON_SECRET`, `DATABASE_URL` per environment.
 - OpenAI (ADR 0016): `OPENAI_API_KEY` or Settings > AI drafting. A restricted key from its own OpenAI project, only Model capabilities set to Request, with a spending limit on the project. The model name is a setting.
 - Google: the Places and Routes keys (Settings > Google services), the Sheet service account for the rate sync.

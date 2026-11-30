@@ -2,7 +2,7 @@ import { and, count, desc, eq, type SQL } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import { emailOutbox, getDb, getEnv } from "@/modules/shared/server";
-import { pickProvider } from "./delivery";
+import { resolveProvider } from "./delivery";
 import { log } from "./schema";
 
 export type LogRow = {
@@ -58,5 +58,5 @@ export async function emailStatus(actor: SessionUser): Promise<EmailStatus> {
     db.select({ n: count() }).from(emailOutbox).where(eq(emailOutbox.status, "PENDING")),
     db.select({ n: count() }).from(emailOutbox).where(eq(emailOutbox.status, "FAILED")),
   ]);
-  return { provider: pickProvider(process.env, getEnv().APP_ENV)?.name ?? null, waiting: waiting?.n ?? 0, failed: failed?.n ?? 0 };
+  return { provider: (await resolveProvider(process.env, getEnv().APP_ENV))?.name ?? null, waiting: waiting?.n ?? 0, failed: failed?.n ?? 0 };
 }

@@ -4,7 +4,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import { users } from "@/modules/identity/server";
 import { saveSettings } from "@/modules/settings/server";
 import { domainEvent, emailOutbox, getDb, publishEvent, queueEmail } from "@/modules/shared/server";
-import { deliverEmails, emailStatus, listInbox, listNotificationLog, markAllRead, openNotification, processEvents, runNotificationWork, unreadCount, type EmailMessage, type EmailProvider } from "./server";
+import { deliverEmails, emailStatus, listInbox, listNotificationLog, markAllRead, openNotification, processEvents, resolveProvider, runNotificationWork, unreadCount, type EmailMessage, type EmailProvider } from "./server";
 import { MAX_ATTEMPTS } from "./process";
 import { inbox } from "./schema";
 
@@ -148,6 +148,26 @@ describe("notification: events to inbox, email and log (FR-10.5, FR-13.1, FR-13.
     // delivering again sends nothing more
     expect((await deliverEmails({ provider: f.provider })).sent).toBe(0);
     expect(f.sent).toHaveLength(1);
+  });
+
+  it("uses the Resend key and sender address saved in Settings, which win over the environment (ADR 0072)", async () => {
+    const env = { SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"), RESEND_API_KEY: "re_from_env", EMAIL_FROM_ADDRESS: "env@example.test" };
+    await saveSettings(admin.id, [{ key: "email.resend_api_key", value: "re_saved_key_0001", version: 0 }, { key: "email.from_address", value: "office@example.test", version: 0 }], env);
+    const requests: { auth: string | null; from: string }[] = [];
+    const impl = (async (_url: unknown, init?: RequestInit) => {
+      requests.push({ auth: new Headers(init?.headers).get("authorization"), from: JSON.parse(String(init?.body)).from });
+      return Response.json({ id: "x" });
+    }) as typeof fetch;
+    const provider = await resolveProvider(env, "production", impl);
+    expect(provider?.name).toBe("Resend");
+    await finalized(agent.id);
+    await processEvents();
+    expect(await deliverEmails({ provider, env })).toMatchObject({ sent: 1 });
+    expect(requests[0]).toEqual({ auth: "Bearer re_saved_key_0001", from: "Serene Travels <office@example.test>" });
+    // with nothing saved the environment variables are used, and with neither there is no provider
+    await resetDatabase();
+    expect(await resolveProvider(env, "production")).not.toBeNull();
+    expect(await resolveProvider({ SETTINGS_ENCRYPTION_KEY: env.SETTINGS_ENCRYPTION_KEY }, "production")).toBeNull();
   });
 
   it("with Send emails off nothing is sent, and the log says why", async () => {

@@ -36,7 +36,11 @@ export default async function NotificationLogPage({ searchParams }: PageProps<"/
       <div className="mb-6 flex flex-col gap-3">
         {mail.provider === null ? (
           <Alert tone="error">
-            No email service is set up on this environment, so {mail.waiting} email{mail.waiting === 1 ? " is" : "s are"} waiting. Set RESEND_API_KEY and EMAIL_FROM_ADDRESS (see docs/hosting-plan.md).
+            No email service is set up on this environment, so {mail.waiting} email{mail.waiting === 1 ? " is" : "s are"} waiting. Set the Resend key and the sender address in{" "}
+            <Link href="/admin/settings" className="font-semibold underline">
+              Settings &gt; Email service
+            </Link>
+            .
           </Alert>
         ) : mail.provider === "Dev mailbox" ? (
           <Alert tone="info">

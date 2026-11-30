@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { SETTING_DEFINITIONS, SETTING_GROUPS, groupIsAdminOnly } from "./definitions";
 
 describe("settings groups for the administrator role only", () => {
-  it("are the Google services (the API keys), and nothing else", () => {
-    expect(SETTING_GROUPS.filter((g) => g.adminOnly).map((g) => g.id)).toEqual(["ai", "google"]);
+  it("are the ones that hold API keys (AI, Google, Email service), and nothing else", () => {
+    expect(SETTING_GROUPS.filter((g) => g.adminOnly).map((g) => g.id)).toEqual(["ai", "google", "email"]);
     expect(groupIsAdminOnly("google")).toBe(true);
     expect(groupIsAdminOnly("pricing")).toBe(false);
     expect(groupIsAdminOnly(undefined)).toBe(false);
