@@ -9,7 +9,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { getPropertyDetail, type RatesDetail } from "@/modules/masterdata/server";
-import { KeyValue, money, yesNo } from "../../ui";
+import { KeyValue, money, numParam, one, yesNo } from "../../ui";
+import { SpecialRequestsCard } from "./special-requests-card";
 import { setRatesConfirmedAction } from "../actions";
 
 export const metadata: Metadata = { title: "Hotel" };
@@ -140,9 +141,10 @@ function RatesCard({ c, propertyId, canWrite }: { c: RatesDetail; propertyId: nu
   );
 }
 
-export default async function HotelPage({ params }: PageProps<"/admin/master-data/hotels/[id]">) {
+export default async function HotelPage({ params, searchParams }: PageProps<"/admin/master-data/hotels/[id]">) {
   const actor = await requirePagePermission(PERMISSIONS.MASTERDATA_READ);
   const { id } = await params;
+  const sp = await searchParams;
   const propertyId = Number(id);
   if (!Number.isInteger(propertyId) || propertyId < 1) notFound();
   const d = await getPropertyDetail(propertyId);
@@ -179,6 +181,7 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
               ["Check-in / out", [p.checkInTime, p.checkOutTime].filter(Boolean).join(" / ")],
               ["Children allowed", yesNo(p.childrenAllowed)],
               ["Accommodation for the guide or driver", yesNo(p.guideAccommodation)],
+              ["Conferences and gala dinners", yesNo(p.offersSpecialRequests)],
               ["Baby cot", p.babyCot ? words(p.babyCot) : null],
               ["Extra beds", p.extraBeds ? words(p.extraBeds) : null],
               ["Payment terms", p.paymentTerms],
@@ -250,8 +253,10 @@ export default async function HotelPage({ params }: PageProps<"/admin/master-dat
           </Card>
         ) : null}
 
+        {one(sp.saved) ? <Alert tone="success">Saved.</Alert> : null}
         <h2 className="mt-2 text-lg font-extrabold">Rates</h2>
         {d.rates === null ? <Alert tone="info">This hotel has no rates yet, so it is not suggested on quotations. Add its rates to the Google Sheet.</Alert> : <RatesCard c={d.rates} propertyId={propertyId} canWrite={canWrite} />}
+        <SpecialRequestsCard propertyId={propertyId} offers={p.offersSpecialRequests === true} canWrite={canWrite} editRateId={numParam(sp.specialRate) ?? null} adding={one(sp.newSpecialRate) === "1"} />
       </div>
     </>
   );

@@ -36,6 +36,8 @@ const propertySchema = z.object({
   childrenAllowed: z.boolean(),
   /** The hotel gives the guide or driver a room (ADR 0052). */
   guideAccommodation: z.boolean().default(false),
+  /** The hotel offers conferences and the gala dinner (ADR 0061). */
+  offersSpecialRequests: z.boolean().default(false),
   babyCot: z.enum(["COMPLIMENTARY", "CHARGEABLE", "ON_REQUEST", "NOT_AVAILABLE"]).nullable(),
   extraBeds: z.enum(["AVAILABLE", "ON_REQUEST", "NOT_AVAILABLE"]).nullable(),
   checkInTime: time,

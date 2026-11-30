@@ -1,7 +1,10 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
-import { hotelsWithSpecialRate, saveRestaurant, saveSpecialItem, saveSpecialRate } from "@/modules/masterdata/server";
+import { hotelsWithSpecialRate, listSpecialRatesOfHotel, saveRestaurant, saveSpecialItem, saveSpecialRate, venueOptions } from "@/modules/masterdata/server";
+import * as md from "@/modules/masterdata/schema";
+import { getDb } from "@/modules/shared/server";
 import { isDomainError } from "@/modules/shared";
 import { checkPlan } from "./engine/rules";
 import { createQuotation, getQuotation, saveDestinations, saveSpecialRequests, saveTrip } from "./server";
@@ -36,6 +39,7 @@ beforeEach(async () => {
     await make("Hard Liquor", "ADDON", ["GALA_DINNER"]),
   ]);
   const hill = w.rooms["Hill Hotel"]!.propertyId;
+  await getDb().update(md.property).set({ offersSpecialRequests: true }).where(eq(md.property.id, hill)); // a hotel offers them before it can have prices (ADR 0061)
   const rate = (eventCode: "FULL_DAY_CONFERENCE" | "HALF_DAY_CONFERENCE" | "GALA_DINNER", item: string | null, per: "PERSON" | "EVENT", amount: string, venue: "HOTEL" | "RESTAURANT", venueId: number) =>
     saveSpecialRate(ACTOR, null, { eventCode, itemId: item ? items[item]! : null, venue, venueId, per, amount });
   await rate("FULL_DAY_CONFERENCE", null, "PERSON", "45", "HOTEL", hill);
@@ -58,6 +62,28 @@ async function groupDraft(adults = 11, infants = 1) {
 const conference = (over: Record<string, unknown> = {}) => ({ event: "FULL_DAY_CONFERENCE" as const, date: "2027-01-11", venue: "HOTEL" as const, propertyId: null as number | null, restaurantId: null, addOnIds: [] as number[], ...over });
 
 describe("special requests for a group of 11 or more (ADR 0049)", () => {
+  it("a hotel has prices only if it offers conferences and gala dinners, and its own page lists them (ADR 0061)", async () => {
+    const rock = w.rooms["Rock Hotel"]!.propertyId;
+    const hill = w.rooms["Hill Hotel"]!.propertyId;
+    const price = { eventCode: "FULL_DAY_CONFERENCE" as const, itemId: null, venue: "HOTEL" as const, venueId: rock, per: "PERSON" as const, amount: "60" };
+    const refused = await fails(saveSpecialRate(ACTOR, null, price));
+    expect(refused.message).toContain("not marked as offering");
+    expect(refused.fieldErrors).toHaveProperty("venueId");
+    // it is not offered as a place to hold a rate either
+    expect((await venueOptions("HOTEL", w.sigiriya.id)).map((h) => h.name)).toEqual([]);
+    await getDb().update(md.property).set({ offersSpecialRequests: true }).where(eq(md.property.id, rock));
+    expect((await venueOptions("HOTEL", w.sigiriya.id)).map((h) => h.name)).toEqual(["Rock Hotel"]);
+    await saveSpecialRate(ACTOR, null, price);
+    expect((await listSpecialRatesOfHotel(rock)).map((r) => [r.eventCode, r.itemName, r.amountCents])).toEqual([["FULL_DAY_CONFERENCE", null, 6000]]);
+    // the Hill Hotel's own list holds its four prices, with the add-on names
+    expect((await listSpecialRatesOfHotel(hill)).map((r) => [r.eventCode, r.itemName])).toEqual([
+      ["FULL_DAY_CONFERENCE", null],
+      ["FULL_DAY_CONFERENCE", "LED Panel"],
+      ["GALA_DINNER", null],
+      ["GALA_DINNER", "DJ"],
+    ]);
+  });
+
   it("prices a full day conference at the hotel the group sleeps in, per person for the package and once for an add-on", async () => {
     const id = await groupDraft();
     await saveSpecialRequests(agent.user, id, [conference({ addOnIds: [items["LED Panel"]!] })]);
@@ -93,6 +119,7 @@ describe("special requests for a group of 11 or more (ADR 0049)", () => {
   it("a conference or gala dinner can be at a different hotel, which is priced from that hotel's own rates", async () => {
     const id = await groupDraft();
     const rock = w.rooms["Rock Hotel"]!.propertyId;
+    await getDb().update(md.property).set({ offersSpecialRequests: true }).where(eq(md.property.id, rock));
     await saveSpecialRate(ACTOR, null, { eventCode: "FULL_DAY_CONFERENCE", itemId: null, venue: "HOTEL", venueId: rock, per: "PERSON", amount: "60" });
     // 2027-01-11 the group sleeps in Kandy (Hill Hotel); the conference is held at the Rock Hotel
     await saveSpecialRequests(agent.user, id, [conference({ propertyId: rock })]);

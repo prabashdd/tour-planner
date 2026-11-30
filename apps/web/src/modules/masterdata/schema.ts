@@ -196,6 +196,8 @@ export const property = masterdataSchema.table(
     childrenAllowed: boolean("children_allowed"),
     /** The hotel provides a room for the guide or driver; where it does not, the guide cost scheme charges accommodation (ADR 0052). */
     guideAccommodation: boolean("guide_accommodation").notNull().default(false),
+    /** The hotel offers conferences and the gala dinner to groups (ADR 0061): only then can it have special request rates. */
+    offersSpecialRequests: boolean("offers_special_requests").notNull().default(false),
     /** COMPLIMENTARY, CHARGEABLE, ON_REQUEST or NOT_AVAILABLE (the charge itself is a BABY_COT supplement of the hotel's rates). */
     babyCot: text("baby_cot"),
     /** AVAILABLE, ON_REQUEST or NOT_AVAILABLE */

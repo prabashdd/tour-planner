@@ -104,8 +104,9 @@ export async function saveSpecialRate(actor: string, id: number | null, input: S
       if (!item || item.kind !== "ADDON" || !item.events.includes(v.eventCode)) throw new DomainError("invalid", "That is not an add-on of this event.", { itemId: "Choose an add-on of this event, or the package itself." });
     }
     if (v.venue === "HOTEL") {
-      const [p] = await tx.select({ id: t.property.id }).from(t.property).where(eq(t.property.id, v.venueId)).limit(1);
+      const [p] = await tx.select({ id: t.property.id, offers: t.property.offersSpecialRequests }).from(t.property).where(eq(t.property.id, v.venueId)).limit(1);
       if (!p) throw new DomainError("not_found", "That hotel does not exist.", { venueId: "Choose the hotel" });
+      if (!p.offers) throw new DomainError("invalid", "That hotel is not marked as offering conferences and gala dinners. Tick it on the hotel first.", { venueId: "Not marked as offering special requests" });
     } else {
       const [r] = await tx.select({ id: t.restaurant.id }).from(t.restaurant).where(eq(t.restaurant.id, v.venueId)).limit(1);
       if (!r) throw new DomainError("not_found", "That restaurant does not exist.", { venueId: "Choose the restaurant" });
@@ -179,9 +180,20 @@ export async function listSpecialRates(input: { eventCode?: SpecialEventCode; ve
   };
 }
 
-/** The hotels or restaurants of a destination to choose from when adding a rate. */
+/** Everything one hotel charges for conferences and the gala dinner, with the add-on names, for the hotel's own page (ADR 0061). */
+export async function listSpecialRatesOfHotel(propertyId: number, db: DbOrTx = getDb()) {
+  const rows = await db
+    .select({ r: t.specialRate, item: t.specialItem.name })
+    .from(t.specialRate)
+    .leftJoin(t.specialItem, eq(t.specialItem.id, t.specialRate.itemId))
+    .where(eq(t.specialRate.propertyId, propertyId))
+    .orderBy(asc(t.specialRate.eventCode), sql`${t.specialRate.itemId} asc nulls first`); // the package first, then its add-ons
+  return rows.map(({ r, item }) => ({ ...toRate(r), itemName: item, source: r.source }));
+}
+
+/** The hotels or restaurants of a destination to choose from when adding a rate (a hotel only if it offers special requests). */
 export async function venueOptions(venue: SpecialVenue, destinationId: number, db: DbOrTx = getDb()): Promise<{ id: number; name: string }[]> {
-  if (venue === "HOTEL") return db.select({ id: t.property.id, name: t.property.name }).from(t.property).where(eq(t.property.destinationId, destinationId)).orderBy(asc(t.property.name));
+  if (venue === "HOTEL") return db.select({ id: t.property.id, name: t.property.name }).from(t.property).where(and(eq(t.property.destinationId, destinationId), eq(t.property.offersSpecialRequests, true))).orderBy(asc(t.property.name));
   return db
     .select({ id: t.restaurant.id, name: t.restaurant.name })
     .from(t.restaurant)

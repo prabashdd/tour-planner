@@ -11,6 +11,14 @@ import type { FormState } from "@/lib/form-state";
 
 const BASE = "/admin/master-data/special-requests";
 
+/** Where to go after saving a rate: the hotel's own page when the form came from there (ADR 0061), else the Special requests page. Only paths inside Master data are accepted. */
+function afterRate(formData: FormData): string {
+  const back = str(formData, "returnTo");
+  const hotelPage = "/admin/master-data/hotels/";
+  if (back.startsWith(hotelPage) && Number.isInteger(Number(back.slice(hotelPage.length))) && Number(back.slice(hotelPage.length)) > 0) return `${back}?saved=1#special-requests`;
+  return `${BASE}?saved=1#rates`;
+}
+
 export async function saveSpecialItemAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const actor = await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
   try {
@@ -44,7 +52,8 @@ export async function saveSpecialRateAction(_previous: FormState, formData: Form
     return errorState(error, formData);
   }
   revalidatePath(BASE);
-  redirect(`${BASE}?saved=1#rates`);
+  revalidatePath("/admin/master-data/hotels", "layout");
+  redirect(afterRate(formData));
 }
 
 export async function deleteSpecialRateAction(_previous: FormState, formData: FormData): Promise<FormState> {
@@ -55,5 +64,6 @@ export async function deleteSpecialRateAction(_previous: FormState, formData: Fo
     return errorState(error, formData);
   }
   revalidatePath(BASE);
-  redirect(`${BASE}?saved=1#rates`);
+  revalidatePath("/admin/master-data/hotels", "layout");
+  redirect(afterRate(formData));
 }

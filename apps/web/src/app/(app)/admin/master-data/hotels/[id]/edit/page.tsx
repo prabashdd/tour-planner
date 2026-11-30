@@ -79,7 +79,7 @@ export default async function EditHotelPage({ params, searchParams }: PageProps<
             fields={hotelFields(destinations, types)}
             values={{
               name: p.name, code: p.code, legalName: p.legalName, typeId: p.typeId, destinationId: p.destinationId, address: p.address, starRating: p.starRating,
-              phone: p.phone, email: p.email, website: p.website, childrenAllowed: p.childrenAllowed === true, guideAccommodation: p.guideAccommodation === true, babyCot: p.babyCot, extraBeds: p.extraBeds,
+              phone: p.phone, email: p.email, website: p.website, childrenAllowed: p.childrenAllowed === true, guideAccommodation: p.guideAccommodation === true, offersSpecialRequests: p.offersSpecialRequests === true, babyCot: p.babyCot, extraBeds: p.extraBeds,
               checkInTime: p.checkInTime, checkOutTime: p.checkOutTime, vatRegistered: p.vatRegistered === true, paymentTerms: p.paymentTerms, notes: p.notes, active: p.active,
             }}
           />

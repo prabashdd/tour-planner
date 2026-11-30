@@ -330,6 +330,13 @@
       "when": 1795948642310,
       "tag": "0046_guest_details_at_agent_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795960054863,
+      "tag": "0047_hotel_offers_special_requests",
+      "breakpoints": true
     }
   ]
 }

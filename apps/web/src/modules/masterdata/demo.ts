@@ -355,5 +355,6 @@ async function seedDemoSpecialRates(tx: Tx): Promise<number> {
     for (const v of r.hotel ? hotels : restaurants) rows.push({ eventCode: r.event, itemId, propertyId: r.hotel ? v.id : null, restaurantId: r.hotel ? null : v.id, per: r.per, amount: r.usd, source: "DEMO" });
   }
   for (let i = 0; i < rows.length; i += 500) await tx.insert(t.specialRate).values(rows.slice(i, i + 500)).onConflictDoNothing();
+  await tx.update(t.property).set({ offersSpecialRequests: true }).where(eq(t.property.source, "DEMO")); // a hotel with special request prices is one that offers them (ADR 0061)
   return rows.length;
 }
