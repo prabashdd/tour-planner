@@ -1,6 +1,6 @@
 import type { NavIcon } from "@/lib/navigation";
 
-const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close", React.ReactNode> = {
+const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close" | "sun" | "moon" | "cloud" | "rain" | "bolt" | "poya" | "chevronLeft" | "chevronRight", React.ReactNode> = {
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1" />
@@ -67,6 +67,29 @@ const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close", React.ReactN
     </>
   ),
   logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </>
+  ),
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
+  cloud: <path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.75 3.75 0 0 1-.5 7.5H7z" />,
+  rain: (
+    <>
+      <path d="M7 15a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 7.5a3.75 3.75 0 0 1-.5 7.5H7z" />
+      <path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2" />
+    </>
+  ),
+  bolt: <path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z" />,
+  chevronLeft: <path d="M15 5l-7 7 7 7" />,
+  chevronRight: <path d="M9 5l7 7-7 7" />,
+  poya: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8.5 9.5a4 4 0 0 1 3 -1.5M9 14.5a4 4 0 0 0 6 .5" />
+    </>
+  ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   user: (

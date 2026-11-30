@@ -5,7 +5,12 @@ import { displayName, ROLE_LABELS } from "@/modules/identity";
 import { requireUser } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { getEnv } from "@/modules/shared/server";
+import { ColomboClock } from "@/components/colombo-clock";
+import { ExchangeRateChip } from "@/components/exchange-rate-chip";
 import { NotificationBell } from "@/components/notification-bell";
+import { PoyaPill, WeatherPill } from "@/components/top-bar-pills";
+import { HolidayStrip } from "@/components/holiday-strip";
+import { colomboToday, HOLIDAYS, HOLIDAYS_THROUGH } from "@/lib/holidays";
 import { openBellAction } from "./notifications/actions";
 import { signOutAction } from "./actions";
 
@@ -32,6 +37,22 @@ async function Shell({ children }: { children: React.ReactNode }) {
       envLabel={env === "production" ? null : env === "uat" ? "UAT" : "Local"}
       signOut={signOutAction}
       idleMinutes={idleMinutes}
+      calendar={<HolidayStrip holidays={[...HOLIDAYS]} today={colomboToday()} through={HOLIDAYS_THROUGH} />}
+      widgets={
+        <>
+          <PoyaPill />
+          <Suspense fallback={null}>
+            <WeatherPill />
+          </Suspense>
+          {/* Agents do not see rupee prices, so only the office roles see the rate (ADR 0069) */}
+          {user.role === "AGENT" ? null : (
+            <Suspense fallback={null}>
+              <ExchangeRateChip />
+            </Suspense>
+          )}
+          <ColomboClock />
+        </>
+      }
       bell={
         <Suspense fallback={null}>
           <NotificationBell user={user} onOpen={openBellAction} />

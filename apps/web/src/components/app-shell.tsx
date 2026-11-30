@@ -22,6 +22,10 @@ type Props = {
   idleMinutes: number;
   /** The notification bell, rendered on the server. */
   bell?: ReactNode;
+  /** The strip of the next days with Sri Lanka's holidays marked, at the left of the top bar on large screens (ADR 0071). */
+  calendar?: ReactNode;
+  /** Small readouts at the left of the top bar: the Colombo time, the exchange rate (ADR 0069). */
+  widgets?: ReactNode;
   children: ReactNode;
 };
 
@@ -59,7 +63,7 @@ function NavGroup({ title, items, pathname, onNavigate }: { title: string; items
 }
 
 /** The signed-in frame: sidebar (a drawer on phones), top bar with the user, theme and sign-out. */
-export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, idleMinutes, bell, children }: Props) {
+export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, signOut, idleMinutes, bell, widgets, calendar, children }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
@@ -94,7 +98,9 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
           <button type="button" onClick={() => setOpen(true)} aria-label="Open menu" className="inline-flex h-11 w-11 items-center justify-center rounded-md text-ink-2 hover:bg-divider lg:hidden">
             <Icon name="menu" />
           </button>
-          <div className="ml-auto flex items-center gap-3">
+          {calendar ? <div className="hidden lg:block">{calendar}</div> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap">
+            {widgets ? <div className="flex items-center gap-5 border-r border-line pr-4">{widgets}</div> : null}
             <Link href="/account" aria-label="My account" title="My account" className="hidden rounded-md px-2 py-1 text-right hover:bg-brand-tint sm:block">
               <p className="text-sm font-bold leading-tight">{userName}</p>
               <p className="text-xs text-muted">{roleLabel}</p>
@@ -117,7 +123,7 @@ export function AppShell({ mainNav, adminNav, userName, roleLabel, envLabel, sig
               onClick={(e) => {
                 if (e.target === e.currentTarget) e.currentTarget.close(); // a click on the backdrop
               }}
-              className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-6 text-ink shadow-xl backdrop:bg-black/50"
+              className="m-auto w-[min(24rem,calc(100vw-2rem))] whitespace-normal rounded-xl border border-line bg-surface p-6 text-ink shadow-xl backdrop:bg-black/50"
             >
               <h2 id="sign-out-title" className="text-lg font-bold">
                 Sign out?
