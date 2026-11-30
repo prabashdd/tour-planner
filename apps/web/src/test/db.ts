@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { hashPassword } from "@/modules/identity/password";
 import { loadPermissions } from "@/modules/identity/sessions";
 import { company, users } from "@/modules/identity/schema";
@@ -71,4 +71,13 @@ export async function makeUser(
     permissions: await loadPermissions(db, role),
   };
   return { user, id: row!.id, username: row!.username, password: TEST_PASSWORD };
+}
+
+/**
+ * The id of a verified Agent company, made when there is none: a Manager or Head Office user starts a quotation for one (ADR 0068), so tests that do pass it.
+ * Not for an Agent, whose own company is used.
+ */
+export async function testCompanyId(): Promise<string> {
+  const [found] = await getDb().select({ id: company.id }).from(company).where(eq(company.verified, true)).limit(1);
+  return found?.id ?? (await makeCompany()).id;
 }

@@ -74,9 +74,16 @@ function afterStep(fd: FormData, id: number, step: number): never {
 // Start
 // ---------------------------------------------------------------------------------------------------------------------
 
-export async function startPlanAction(): Promise<void> {
+/** ADR 0068: a Manager or Head Office user chooses the Agent company first; the form sends it as "companyId" (an Agent sends nothing). */
+export async function startPlanAction(formData: FormData): Promise<void> {
   const actor = await requirePermission(PERMISSIONS.QUOTATION_CREATE);
-  const { id } = await createQuotation(actor);
+  let id: number;
+  try {
+    id = (await createQuotation(actor, {}, { companyId: str(formData, "companyId") || null })).id;
+  } catch (error) {
+    if (isDomainError(error) && error.fieldErrors?.companyId) redirect("/plan-tour?company=needed");
+    throw error;
+  }
   redirect(`/quotations/${id}/plan/trip`);
 }
 

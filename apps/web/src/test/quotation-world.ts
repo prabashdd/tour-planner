@@ -1,6 +1,7 @@
 import * as md from "@/modules/masterdata/server";
 import type { SessionUser } from "@/modules/identity";
 import { getDb } from "@/modules/shared/server";
+import { testCompanyId } from "@/test/db";
 import { addActivity, chooseStay, createQuotation, savePricing, saveDestinations, saveTrip } from "@/modules/quotation/server";
 
 /** A small quotation world shared by the integration tests that need a priced, finalizable quotation. */
@@ -87,7 +88,7 @@ export type World = Awaited<ReturnType<typeof buildWorld>>;
 
 /** Fill a quotation: 2 adults, Jan 10-14 2027, Kandy 2 nights then Sigiriya 2 nights, both hotels, the Temple, a Car. */
 export async function completeDraft(w: World, actor: SessionUser, opts: { markup?: number } = {}) {
-  const { id } = await createQuotation(actor);
+  const { id } = await createQuotation(actor, {}, actor.role === "AGENT" ? {} : { companyId: await testCompanyId() });
   await saveTrip(actor, id, {
     clientName: "Mr and Mrs Smith",
     notes: "",

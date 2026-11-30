@@ -359,6 +359,14 @@ export async function companyNamesForQuotations(actor: SessionUser, ids: readonl
   return new Map(rows.map((r) => [r.id, r.company]));
 }
 
+/** The id of the company each user belongs to (Agents only), for copying a quotation's company. Unknown ids and users without a company are left out. */
+export async function companyIdsOfUsers(ids: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (unique.length === 0) return new Map();
+  const rows = await getDb().select({ id: users.id, companyId: users.companyId }).from(users).where(inArray(users.id, unique));
+  return new Map(rows.flatMap((r) => (r.companyId ? [[r.id, r.companyId] as [string, string]] : [])));
+}
+
 /** The signed-in user's own editable details (the phone number is not kept on the session). */
 export async function getOwnProfile(actor: SessionUser): Promise<{ firstName: string; lastName: string; email: string; phone: string }> {
   const row = await loadUser(getDb(), actor.id);

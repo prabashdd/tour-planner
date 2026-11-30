@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, ilike, inArray, sql, type SQL } from "drizzle-orm";
 import { zodFieldErrors } from "@/modules/shared";
 import { audit, getDb } from "@/modules/shared/server";
 import { forbidden, IdentityError, notFound } from "./errors";
@@ -52,6 +52,23 @@ export async function listCompanyLookup(): Promise<{ id: string; name: string }[
   // Unverified companies are included on purpose: a second agent from the same new employer should pick it,
   // instead of registering a duplicate company.
   return getDb().select({ id: company.id, name: company.name }).from(company).orderBy(asc(company.name));
+}
+
+/**
+ * The verified partner companies, for a Manager or Head Office user who starts a quotation on an Agent's behalf (ADR 0068): they choose the company it is for.
+ * Anyone who may start a quotation can read the names.
+ */
+export async function listCompanyChoices(actor: SessionUser): Promise<{ id: string; name: string }[]> {
+  if (!hasPermission(actor, PERMISSIONS.QUOTATION_CREATE)) throw forbidden();
+  return getDb().select({ id: company.id, name: company.name }).from(company).where(eq(company.verified, true)).orderBy(asc(company.name));
+}
+
+/** Name and address of companies by id, for the quotation module (the people on a quotation it is about to show or invoice). Unknown ids are left out. */
+export async function companyDetailsFor(ids: readonly string[]): Promise<Map<string, { name: string; address: string | null; verified: boolean }>> {
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (unique.length === 0) return new Map();
+  const rows = await getDb().select({ id: company.id, name: company.name, address: company.address, verified: company.verified }).from(company).where(inArray(company.id, unique));
+  return new Map(rows.map((r) => [r.id, { name: r.name, address: r.address, verified: r.verified }]));
 }
 
 export async function listCompanies(

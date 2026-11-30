@@ -1,5 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
-import { contactsFor } from "@/modules/identity/server";
+import { companyDetailsFor, contactsFor } from "@/modules/identity/server";
 import { guestCount } from "@/modules/quotation";
 import type { MovedQuotation } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
@@ -58,6 +58,7 @@ async function baseData(tx: Tx, quotation: MovedQuotation, now: Date): Promise<O
     getSetting("invoice.bank_swift", tx),
   ]);
   const agent = (await contactsFor([quotation.agentId])).get(quotation.agentId);
+  const chosen = quotation.agentCompanyId ? (await companyDetailsFor([quotation.agentCompanyId])).get(quotation.agentCompanyId) : undefined; // ADR 0068: the company a Manager chose
   const bank = { beneficiary: String(beneficiary), accountType: String(accountType), bank: String(bankName), accountNo: String(accountNo), branch: String(branch), swift: String(swift) };
   return {
     issuedOn: longDate(now.toISOString().slice(0, 10)),
@@ -66,8 +67,8 @@ async function baseData(tx: Tx, quotation: MovedQuotation, now: Date): Promise<O
     guests: partyText(quotation),
     dates: quotation.startDate && quotation.endDate ? `${longDate(quotation.startDate)} to ${longDate(quotation.endDate)}` : "",
     agentName: agent ? `${agent.firstName} ${agent.lastName}`.trim() : "Agent",
-    agentCompany: agent?.companyName ?? null,
-    agentCompanyAddress: agent?.companyAddress ?? null,
+    agentCompany: chosen?.name ?? agent?.companyName ?? null,
+    agentCompanyAddress: chosen ? chosen.address : (agent?.companyAddress ?? null),
     company: { name: String(name), address: String(address), phone: String(phone), email: String(email), website: String(website), footer: String(footer), accountsAddress: String(accountsAddress), accountsEmail: String(accountsEmail) },
     priced: quotation.priced,
     paymentTerms: String(terms),

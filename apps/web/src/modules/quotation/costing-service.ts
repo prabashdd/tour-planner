@@ -161,10 +161,10 @@ export async function setPricingBasis(actor: SessionUser, id: number, basis: "PL
 }
 
 /** A Manager starts a quotation in the costing sheet: a Draft that is priced on the sheet from the first moment. */
-export async function startSheetQuotation(actor: SessionUser): Promise<{ id: number }> {
+export async function startSheetQuotation(actor: SessionUser, companyId?: string | null): Promise<{ id: number }> {
   if (!hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET)) throw forbidden();
   if (!costingSheetEnabled()) throw new DomainError("sheet_off", "The costing sheet is switched off for now. Plan the tour step by step.");
-  const { id } = await createQuotation(actor);
+  const { id } = await createQuotation(actor, {}, { companyId });
   await setPricingBasis(actor, id, "SHEET");
   return { id };
 }

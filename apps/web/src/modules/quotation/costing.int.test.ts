@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { makeUser, resetDatabase, testCompanyId } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
@@ -134,7 +134,7 @@ function filledSheet(base: Sheet, overrides: Partial<Sheet> = {}): Sheet {
 }
 
 async function managerSheetDraft() {
-  const { id } = await startSheetQuotation(manager.user);
+  const { id } = await startSheetQuotation(manager.user, await testCompanyId());
   await saveTrip(manager.user, id, TRIP);
   const view = await getCostingSheet(manager.user, id);
   await saveCostingSheet(manager.user, id, filledSheet(view.sheet));
@@ -143,7 +143,7 @@ async function managerSheetDraft() {
 
 describe("a Manager starts a quotation in the costing sheet", () => {
   it("makes a Draft priced on the sheet, with the fleet as the vehicle options and Settings as the starting rates", async () => {
-    const { id } = await startSheetQuotation(manager.user);
+    const { id } = await startSheetQuotation(manager.user, await testCompanyId());
     const q = await getQuotation(manager.user, id);
     expect(q.status).toBe("DRAFT");
     expect(q.pricingBasis).toBe("SHEET");
@@ -156,7 +156,7 @@ describe("a Manager starts a quotation in the costing sheet", () => {
   });
 
   it("driver costs and a day's extra distance are refused on it: the sheet's own costs stand (ADR 0026)", async () => {
-    const { id } = await startSheetQuotation(manager.user);
+    const { id } = await startSheetQuotation(manager.user, await testCompanyId());
     const q = await getQuotation(manager.user, id);
     expect(q.can.transportExtras).toBe(false);
     expect((await fails(addTransportCost(manager.user, id, { kind: "DRIVER_ALLOWANCE", label: "", amountCents: 5000 }))).code).toBe("sheet_priced");
@@ -168,7 +168,7 @@ describe("a Manager starts a quotation in the costing sheet", () => {
     const { id } = await createQuotation(agent.user);
     await fails(getCostingSheet(agent.user, id));
     await fails(setPricingBasis(agent.user, id, "SHEET"));
-    const { id: managers } = await startSheetQuotation(manager.user);
+    const { id: managers } = await startSheetQuotation(manager.user, await testCompanyId());
     await fails(saveCostingSheet(agent.user, id, filledSheet((await getCostingSheet(manager.user, managers)).sheet)));
     expect((await getQuotation(agent.user, id)).can.sheet).toBe(false);
   });
@@ -202,7 +202,7 @@ describe("pricing on the sheet", () => {
   });
 
   it("is incomplete until the sheet has nights, a vehicle and guests, and says so on the sheet", async () => {
-    const { id } = await startSheetQuotation(manager.user);
+    const { id } = await startSheetQuotation(manager.user, await testCompanyId());
     const q = await getQuotation(manager.user, id);
     expect(q.priced.complete).toBe(false);
     const codes = q.priced.issues.filter((i) => i.where === "sheet").map((i) => i.code);
@@ -251,7 +251,7 @@ describe("the review rule and the workflow", () => {
   });
 
   it("is not finalized while the sheet is incomplete", async () => {
-    const { id } = await startSheetQuotation(manager.user);
+    const { id } = await startSheetQuotation(manager.user, await testCompanyId());
     await saveTrip(manager.user, id, TRIP);
     await fails(submitForReview(manager.user, id));
     await fails(finalizeQuotation(manager.user, id));
@@ -334,7 +334,7 @@ describe("the review rule and the workflow", () => {
 
 /** The Agent's plan: Kandy 2 nights then Sigiriya 2 nights, both hotels, a Car. */
 async function agentPlan(kidAges: number[] = [], owner: { user: Parameters<typeof createQuotation>[0] } = agent) {
-  const { id } = await createQuotation(owner.user);
+  const { id } = await createQuotation(owner.user, {}, owner.user.role === "AGENT" ? {} : { companyId: await testCompanyId() });
   await saveTrip(owner.user, id, { ...TRIP, kidAges });
   await saveDestinations(owner.user, id, {
     arrivalPointId: w.airport.id,

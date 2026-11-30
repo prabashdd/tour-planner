@@ -556,7 +556,7 @@ export async function reissueInvoice(actor: SessionUser, quotationId: number, no
     if (!["CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw new DomainError("state", "An invoice is re-issued for a confirmed booking.");
     const issued = await issueInvoice(tx, {
       reservationId: res.id,
-      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, agentCompanyId: q.agentCompanyId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
       actorId: actor.id,
       note: why,
     });
@@ -583,7 +583,7 @@ export async function createCreditNote(actor: SessionUser, quotationId: number, 
     const { res } = await loadForChange(actor, quotationId, tx);
     const issued = await issueCreditNote(tx, {
       reservationId: res.id,
-      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
+      quotation: { id: q.id, reference: q.reference, agentId: q.agentId, agentCompanyId: q.agentCompanyId, managerId: q.managerId, clientName: q.clientName, status: q.status, plan: q.plan, priced: q.priced, startDate: q.plan.startDate, endDate: q.plan.endDate, flights: q.flights },
       actorId: actor.id,
       amountCents,
       reason,

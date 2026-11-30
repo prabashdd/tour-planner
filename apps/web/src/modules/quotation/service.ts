@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
-import { companyNamesForQuotations, namesForQuotations } from "@/modules/identity/server";
+import { companyDetailsFor, companyIdsOfUsers, companyNamesForQuotations, namesForQuotations } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
@@ -39,8 +39,10 @@ export type QuotationView = {
   /** The status people see: a Finalized quotation past its validity reads as Expired. */
   shownStatus: QuotationStatus;
   agentId: string;
+  /** ADR 0068: the company chosen for it by the Manager or Head Office user who made it; null for an Agent's own. */
+  agentCompanyId: string | null;
   agentName: string;
-  /** The Agent's company; null for a Manager or Head Office user, who belong to none. */
+  /** The Agent's company, or for a quotation a Manager or Head Office user made, the company they chose for it (ADR 0068); null only for one made before that rule. */
   agentCompany: string | null;
   managerId: string | null;
   managerName: string | null;
@@ -175,9 +177,25 @@ function assertAgent(actor: SessionUser) {
 // Create, save, read
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * ADR 0068: a Manager or Head Office user belongs to no Agent company, so when they start a quotation they choose the verified company it is for first. An
+ * Agent's own quotation needs no choice: it is their company's. `copied` is for a copy of a quotation that has no company (one made before this rule).
+ */
+async function agentCompanyFor(actor: SessionUser, companyId: string | null | undefined, copied = false): Promise<string | null> {
+  if (actor.role === "AGENT") return null;
+  if (!companyId) {
+    if (copied) return null;
+    throw new DomainError("invalid", "Choose the Agent company this quotation is for.", { companyId: "Choose the Agent company" });
+  }
+  const found = (await companyDetailsFor([companyId])).get(companyId);
+  if (!found || !found.verified) throw new DomainError("invalid", "Choose one of the Agent companies.", { companyId: "Choose one of the Agent companies" });
+  return companyId;
+}
+
 /** FR-2.1: start a new plan. It is a Draft from the first moment, so nothing the Agent enters is ever lost. */
-export async function createQuotation(actor: SessionUser, initial: Partial<Plan> = {}): Promise<{ id: number }> {
+export async function createQuotation(actor: SessionUser, initial: Partial<Plan> = {}, options: { companyId?: string | null; copied?: boolean } = {}): Promise<{ id: number }> {
   assertAgent(actor);
+  const agentCompanyId = await agentCompanyFor(actor, options.companyId, options.copied);
   return getDb().transaction(async (tx) => {
     const defaultMarkup = Number(await getSetting("pricing.default_markup_percent", tx));
     const plan = planSchema.parse({ ...emptyPlan(), markupPercent: defaultMarkup, ...initial });
@@ -185,7 +203,7 @@ export async function createQuotation(actor: SessionUser, initial: Partial<Plan>
     const { priced } = await priceAndCorrect(tx, plan, NO_ADDITIONS);
     const [row] = await tx
       .insert(quotation)
-      .values({ reference, agentId: actor.id, managerId: null, status: "DRAFT", reviewRequired: reviewDecision(actor.role).required, plan, priced, ...columnsFor(plan, priced) })
+      .values({ reference, agentId: actor.id, agentCompanyId, managerId: null, status: "DRAFT", reviewRequired: reviewDecision(actor.role).required, plan, priced, ...columnsFor(plan, priced) })
       .returning({ id: quotation.id });
     await recordEvent(tx, row!.id, actor.id, "CREATED");
     await audit(tx, { actor: actor.id, action: "quotation.created", subjectType: "quotation", subjectId: String(row!.id), detail: { reference } });
@@ -255,6 +273,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
   const companies = await companyNamesForQuotations(actor, [row.agentId], { authorizedByQuotation: true });
+  const chosenCompany = row.agentCompanyId ? (await companyDetailsFor([row.agentCompanyId])).get(row.agentCompanyId)?.name : undefined; // ADR 0068
   const reviewNeeded = row.reviewRequired;
   const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
   const owner = isOwner(actor, row);
@@ -267,8 +286,9 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     status: row.status as QuotationStatus,
     shownStatus: effectiveStatus(row.status as QuotationStatus, row.validUntil, todayIso()),
     agentId: row.agentId,
+    agentCompanyId: row.agentCompanyId,
     agentName: names.get(row.agentId) ?? "Agent",
-    agentCompany: companies.get(row.agentId) ?? null,
+    agentCompany: chosenCompany ?? companies.get(row.agentId) ?? null,
     managerId: row.managerId,
     managerName: row.managerId ? names.get(row.managerId) ?? null : null,
     clientName: plan.clientName,
@@ -590,7 +610,9 @@ export async function duplicateQuotation(actor: SessionUser, id: number): Promis
   if (!row || !canView(actor, row)) throw notFound();
   const plan = planSchema.parse(row.plan);
   // The Manager's driver costs, trip expenses and extra touring distance belong to that review and are the reviewer's to set (ADR 0026): a copy starts without them.
-  const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null, transport: { ...plan.transport, costs: [], extraKm: [] } });
+  // ADR 0068: a Manager's copy is for the same Agent company as the original.
+  const companyId = row.agentCompanyId ?? (await companyIdsOfUsers([row.agentId])).get(row.agentId) ?? null;
+  const copy = await createQuotation(actor, { ...plan, clientName: plan.clientName ? `${plan.clientName} (copy)` : "", promotionId: null, transport: { ...plan.transport, costs: [], extraKm: [] } }, { companyId, copied: true });
   await recordEvent(db, copy.id, actor.id, "COPIED", `Copied from ${row.reference}`);
   // A quotation priced on the costing sheet keeps its sheet in the copy (for those who may use it).
   if (row.pricingBasis === "SHEET" && row.costing && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET)) {

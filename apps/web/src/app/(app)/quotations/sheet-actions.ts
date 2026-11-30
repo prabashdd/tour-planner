@@ -32,9 +32,16 @@ async function answer<T>(run: () => Promise<T>): Promise<Answer<T>> {
 }
 
 /** A Manager starts a quotation in the costing sheet; the trip details come first, then the sheet. */
-export async function startSheetAction(): Promise<void> {
+export async function startSheetAction(formData: FormData): Promise<void> {
   const actor = await requirePermission(PERMISSIONS.QUOTATION_COSTING_SHEET);
-  const { id } = await startSheetQuotation(actor);
+  const companyId = formData.get("companyId");
+  let id: number;
+  try {
+    id = (await startSheetQuotation(actor, typeof companyId === "string" && companyId ? companyId : null)).id;
+  } catch (error) {
+    if (isDomainError(error) && error.fieldErrors?.companyId) redirect("/plan-tour?company=needed"); // ADR 0068
+    throw error;
+  }
   redirect(`/quotations/${id}/plan/trip`);
 }
 

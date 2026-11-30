@@ -28,6 +28,8 @@ export const quotation = quotationSchema.table(
     /** Human reference, QT-2027-0001. */
     reference: text("reference").notNull().unique(),
     agentId: uuid("agent_id").notNull(),
+    /** ADR 0068: the Agent company the quotation is for, chosen by the Manager or Head Office user who made it (they belong to none). Null for an Agent's own: their company is their own. */
+    agentCompanyId: uuid("agent_company_id"),
     /** The Manager who last returned or approved it (ADR 0029). Null while it waits in the pool. */
     managerId: uuid("manager_id"),
     status: text("status").notNull().default("DRAFT"),

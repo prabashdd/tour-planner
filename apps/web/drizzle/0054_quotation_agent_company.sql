@@ -1,0 +1,1 @@
+ALTER TABLE "quotation"."quotation" ADD COLUMN "agent_company_id" uuid;

@@ -5,7 +5,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusBadge } from "@/components/status-badge";
 import { formatUsd } from "@/modules/shared";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
-import { requirePagePermission } from "@/modules/identity/server";
+import { listCompanyChoices, requirePagePermission } from "@/modules/identity/server";
+import { SelectField } from "@/components/ui/field";
 import { badgeFor, costingSheetEnabled, STATUS_LABEL, STEPS } from "@/modules/quotation";
 import { listQuotations } from "@/modules/quotation/server";
 import { startPlanAction } from "../quotations/actions";
@@ -21,8 +22,22 @@ const resumeHref = (id: number, step: number, basis: "PLAN" | "SHEET") => {
   return slug === "review" ? `/quotations/${id}` : `/quotations/${id}/plan/${slug}`;
 };
 
-export default async function PlanTourPage() {
+export default async function PlanTourPage({ searchParams }: PageProps<"/plan-tour">) {
   const actor = await requirePagePermission(PERMISSIONS.QUOTATION_CREATE);
+  const sp = await searchParams;
+  // ADR 0068: a Manager or Head Office user belongs to no Agent company, so they choose the one the quotation is for before the plan starts
+  const companies = actor.role === "AGENT" ? null : await listCompanyChoices(actor);
+  const companyField = (id: string) =>
+    companies ? (
+    <SelectField id={id} label="Agent company" name="companyId" required defaultValue="" error={sp.company === "needed" ? "Choose the Agent company" : undefined} hint="The quotation is made for this company. Its name goes on the quotation and the invoice.">
+      <option value="">Choose…</option>
+      {companies.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </SelectField>
+  ) : null;
   const drafts = await listQuotations(actor, { status: "DRAFT", pageSize: 8 });
   const sheetUser = costingSheetEnabled() && hasPermission(actor, PERMISSIONS.QUOTATION_COSTING_SHEET);
   return (
@@ -40,13 +55,19 @@ export default async function PlanTourPage() {
               </li>
             ))}
           </ol>
-          <form action={startPlanAction}>
-            <SubmitButton pendingLabel="Starting…">Start a new plan</SubmitButton>
+          <form action={startPlanAction} className="flex flex-col gap-4">
+            {companyField("company-plan")}
+            <div>
+              <SubmitButton pendingLabel="Starting…">Start a new plan</SubmitButton>
+            </div>
           </form>
           {sheetUser ? (
-            <form action={startSheetAction} className="mt-4 border-t border-divider pt-4">
+            <form action={startSheetAction} className="mt-4 flex flex-col gap-3 border-t border-divider pt-4">
               <p className="mb-3 text-sm text-muted">Prefer the costing sheet? Cost the tour in the same layout as the Excel sheet: hotels and rates by day, distances, vehicle options side by side, entrance fees and markup, with the price updating as you type. You can switch between the two views at any time.</p>
-              <SubmitButton variant="secondary" pendingLabel="Starting…">Start in the costing sheet</SubmitButton>
+              {companies ? <div>{companyField("company-sheet")}</div> : null}
+              <div>
+                <SubmitButton variant="secondary" pendingLabel="Starting…">Start in the costing sheet</SubmitButton>
+              </div>
             </form>
           ) : null}
         </Card>

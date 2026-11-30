@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { makeUser, resetDatabase, testCompanyId } from "@/test/db";
 import type { SessionUser } from "@/modules/identity";
 import { lkrToUsd } from "@/modules/shared";
 import { isDomainError } from "@/modules/shared";
@@ -155,7 +155,7 @@ beforeEach(async () => {
 
 /** Fill a quotation: 2 adults, Jan 10-14 2027, Kandy 2 nights then Sigiriya 2 nights, both hotels, the Temple, a Car. */
 async function completeDraft(actor: SessionUser, opts: { markup?: number } = {}) {
-  const { id } = await createQuotation(actor);
+  const { id } = await createQuotation(actor, {}, actor.role === "AGENT" ? {} : { companyId: await testCompanyId() });
   await saveTrip(actor, id, {
     clientName: "Mr and Mrs Smith",
     notes: "",
@@ -897,7 +897,7 @@ describe("extra distance and other costs added by the Manager", () => {
     const id = await submitted();
     expect((await fails(setManagerExtraKm(manager.user, id, { km: -5, note: "" }))).fieldErrors).toHaveProperty("km");
     expect((await fails(setManagerExtraKm(manager.user, id, { km: 99999, note: "" }))).fieldErrors).toHaveProperty("km");
-    const { id: stay } = await createQuotation(admin.user);
+    const { id: stay } = await createQuotation(admin.user, {}, { companyId: await testCompanyId() });
     await saveTrip(admin.user, stay, { clientName: "Stay", notes: "", tripType: "ACCOMMODATION_ONLY", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
     expect((await fails(setManagerExtraKm(admin.user, stay, { km: 5, note: "" }))).code).toBe("no_transport");
   });

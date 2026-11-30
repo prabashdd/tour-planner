@@ -26,6 +26,8 @@ export type MovedQuotation = {
   id: number;
   reference: string;
   agentId: string;
+  /** ADR 0068: the company a Manager or Head Office user chose when they started it; null for an Agent's own. */
+  agentCompanyId: string | null;
   managerId: string | null;
   clientName: string;
   status: QuotationStatus;
@@ -180,5 +182,5 @@ export async function moveQuotation(tx: Tx, actorId: string, id: number, to: Quo
       },
     });
   }
-  return { id: row.id, reference: row.reference, agentId: row.agentId, managerId: row.managerId, clientName: plan.clientName, status: to, plan, priced: row.priced as PricedQuotation, startDate: row.startDate, endDate: row.endDate, flights: effectiveFlights(plan, row.flightDetails) };
+  return { id: row.id, reference: row.reference, agentId: row.agentId, agentCompanyId: row.agentCompanyId, managerId: row.managerId, clientName: plan.clientName, status: to, plan, priced: row.priced as PricedQuotation, startDate: row.startDate, endDate: row.endDate, flights: effectiveFlights(plan, row.flightDetails) };
 }
