@@ -43,6 +43,8 @@ export type WrittenState = {
   draftAt: Date | null;
   issued: WrittenItinerary | null;
   issuedAt: Date | null;
+  /** The draft on the page is exactly what the Itinerary PDF carries (nothing changed since the last save). */
+  draftIsSaved: boolean;
   aiAvailable: boolean;
   prompt: string;
 };
@@ -60,6 +62,7 @@ export async function getWrittenState(actor: SessionUser, quotationId: number): 
     draftAt: draft?.success ? (row?.draftAt ?? null) : null,
     issued: issued?.success ? issued.data : null,
     issuedAt: issued?.success ? (row?.issuedAt ?? null) : null,
+    draftIsSaved: Boolean(draft?.success && issued?.success && JSON.stringify(draft.data) === JSON.stringify(issued.data)),
     aiAvailable: await aiIsConfigured(),
     prompt: buildItineraryPrompt(promptInput(q)),
   };
@@ -126,8 +129,8 @@ export async function discardWrittenDraft(actor: SessionUser, quotationId: numbe
 }
 
 /**
- * Issue the draft: it becomes the booking's written itinerary and a new version of the Itinerary document is made with it (the earlier version stays on file,
- * FR-12.6). The client link shows it from then on, and later re-issues of the documents carry it.
+ * Make the draft the booking's written itinerary and a new version of the Itinerary document with it (the earlier version stays on file, FR-12.6). The client link
+ * shows it from then on, and later re-issues of the documents carry it. The draft stays, so it can be edited and saved again (ADR 0075).
  */
 export async function issueWrittenItinerary(actor: SessionUser, quotationId: number, note = "Written itinerary"): Promise<void> {
   const { q, reservationId } = await load(actor, quotationId);
@@ -138,7 +141,7 @@ export async function issueWrittenItinerary(actor: SessionUser, quotationId: num
     const draft = row?.draft ? writtenSchema.safeParse(row.draft) : null;
     if (!draft?.success) throw new DomainError("state", "There is no draft to issue.");
     if (!draft.data.intro && !draft.data.days.some((d) => d.heading || d.summary)) throw new DomainError("invalid", "The draft is empty. Write something or draft it with ChatGPT first.");
-    await tx.update(writtenItinerary).set({ issued: draft.data, issuedBy: actor.id, issuedAt: new Date(), draft: null, draftSource: null, draftBy: null, draftAt: null }).where(eq(writtenItinerary.reservationId, reservationId));
+    await tx.update(writtenItinerary).set({ issued: draft.data, issuedBy: actor.id, issuedAt: new Date() }).where(eq(writtenItinerary.reservationId, reservationId));
     await issueDocuments(tx, { reservationId, source, actorId: actor.id, note, only: (s) => s.kind === "ITINERARY" });
     await audit(tx, { actor: actor.id, action: "itinerary.issued", subjectType: "quotation", subjectId: String(quotationId) });
   });

@@ -40,6 +40,14 @@ export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHo
               </a>
             </div>
             {g.latest.note ? <p className="mt-1 text-xs text-muted">Version {g.latest.version}, {date(g.latest.issuedAt)}: {g.latest.note}</p> : null}
+            {canWrite && g.kind === "ITINERARY" ? (
+              <p className="mt-2 text-xs text-muted">
+                <a href={`/quotations/${quotationId}/itinerary`} className="font-semibold text-link hover:text-link-hover">
+                  Write the itinerary with ChatGPT
+                </a>{" "}
+                An intro, a heading and a story for each day. You read and edit it, then save it, and it goes into a new version of this PDF.
+              </p>
+            ) : null}
             {canWord && g.kind === "ITINERARY" ? (
               <p className="mt-2 text-xs text-muted">
                 <a href={`/quotations/${quotationId}/itinerary/word`} className="font-semibold text-link hover:text-link-hover">
@@ -75,14 +83,6 @@ export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHo
             <SubmitButton>Issue the hotel vouchers</SubmitButton>
           </div>
         </ActionForm>
-      ) : null}
-      {canWrite ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4 text-sm">
-          <a href={`/quotations/${quotationId}/itinerary`} className="font-semibold text-link hover:text-link-hover">
-            Write the itinerary with ChatGPT
-          </a>
-          <span className="text-muted">An intro, a heading and a story for each day. You read and edit it before it goes into the Itinerary.</span>
-        </div>
       ) : null}
       {canReissue ? (
         <details className="mt-4">

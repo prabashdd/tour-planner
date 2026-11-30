@@ -123,7 +123,8 @@ describe("the written itinerary (ADR 0017)", () => {
 
     await issueWrittenItinerary(manager.user, id);
     const state = await getWrittenState(manager.user, id);
-    expect(state.draft).toBeNull();
+    expect(state.draft).toEqual(state.issued); // the draft stays, so it can be edited and saved again (ADR 0075)
+    expect(state.draftIsSaved).toBe(true);
     expect(state.issued!.intro).toBe("Our own welcome.");
     expect(state.issued!.days.find((d) => d.dayNumber === 2)!.heading).toBe("A day by the lake");
 
@@ -159,6 +160,25 @@ describe("the written itinerary (ADR 0017)", () => {
     expect((await fails(issueWrittenItinerary(manager.user, id))).message).toContain("empty");
     await discardWrittenDraft(manager.user, id);
     expect((await getWrittenState(manager.user, id)).draft).toBeNull();
+  });
+
+  it("saving again after a change makes another version, and discarding the draft keeps what is saved (ADR 0075)", async () => {
+    const id = await booking();
+    await createWrittenDraft(manager.user, id, { kind: "AI" });
+    const draft = (await getWrittenState(manager.user, id)).draft!;
+    await saveWrittenDraft(manager.user, id, { ...draft, intro: "First." });
+    await issueWrittenItinerary(manager.user, id);
+    await saveWrittenDraft(manager.user, id, { ...draft, intro: "Second." });
+    expect((await getWrittenState(manager.user, id)).draftIsSaved).toBe(false); // a change not yet in the PDF
+    await issueWrittenItinerary(manager.user, id);
+    const state = await getWrittenState(manager.user, id);
+    expect(state.draftIsSaved).toBe(true);
+    expect(state.issued!.intro).toBe("Second.");
+    expect((await listDocuments(manager.user, id)).find((d) => d.kind === "ITINERARY")!.latest.version).toBe(3);
+    await discardWrittenDraft(manager.user, id);
+    const after = await getWrittenState(manager.user, id);
+    expect(after.draft).toBeNull();
+    expect(after.issued!.intro).toBe("Second.");
   });
 
   it("says so when OpenAI is not set up, and when its answer is not usable", async () => {

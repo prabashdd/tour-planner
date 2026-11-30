@@ -19,7 +19,7 @@ const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month:
 
 /**
  * The written itinerary of a confirmed booking (ADR 0017): ChatGPT (or a person) writes the intro, a heading and a story for each day, and the closing. The
- * timed lines stay the system's own. A Manager or Head Office reads and edits the draft, then issues it as the next version of the Itinerary.
+ * timed lines stay the system's own. A Manager or Head Office reads and edits the text, then saves it: saving makes the next version of the Itinerary PDF (ADR 0075).
  */
 export default async function WrittenItineraryPage({ params }: PageProps<"/quotations/[id]/itinerary">) {
   const { id: raw } = await params;
@@ -32,12 +32,18 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
 
   return (
     <>
-      <PageHeader title="Written itinerary" description={`${state.reference}. ChatGPT writes the intro, a heading and a short story for each day; the times and places below each day stay exactly as planned. Nothing reaches the client until you issue it.`} actions={<LinkButton variant="secondary" href={`/quotations/${id}`}>Back to the quotation</LinkButton>} />
+      <PageHeader title="Written itinerary" description={`${state.reference}. ChatGPT writes the intro, a heading and a short story for each day; the times and places below each day stay exactly as planned. Saving puts the text in the Itinerary PDF and on the client link.`} actions={<LinkButton variant="secondary" href={`/quotations/${id}`}>Back to the quotation</LinkButton>} />
 
       {state.issued ? (
         <div className="mb-5">
           <Alert tone="success">
-            A written itinerary was issued{state.issuedAt ? ` on ${when(state.issuedAt)}` : ""}. It is in the Itinerary PDF{itinerary ? ` (version ${itinerary.version})` : ""} and on the client link.
+            The written itinerary was saved{state.issuedAt ? ` on ${when(state.issuedAt)}` : ""}. It is in the Itinerary PDF{itinerary ? ` (version ${itinerary.version})` : ""} and on the client link.{" "}
+            {itinerary ? (
+              <a href={`/quotations/${id}/documents/${itinerary.id}`} target="_blank" rel="noreferrer" className="font-semibold underline">
+                Open the Itinerary PDF
+              </a>
+            ) : null}
+            {state.draft && !state.draftIsSaved ? " The text below has changes that are not saved yet, so they are not in the PDF." : ""}
           </Alert>
         </div>
       ) : null}
@@ -89,7 +95,7 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
         <div className="flex flex-col gap-6">
           <Card
             title="Draft"
-            description={`${state.draftSource === "AI" ? "Written by ChatGPT" : state.draftSource === "PASTED" ? "From a ChatGPT reply" : "Started by hand"}${state.draftAt ? `, ${when(state.draftAt)}` : ""}. Read every line and change what you like: this is what the client will read.`}
+            description={`${state.draftSource === "AI" ? "Written by ChatGPT" : state.draftSource === "PASTED" ? "From a ChatGPT reply" : "Started by hand"}${state.draftAt ? `, ${when(state.draftAt)}` : ""}. Read every line and change what you like: saving puts it in the Itinerary PDF and on the client link.`}
           >
             <ActionForm action={saveWrittenDraftAction} className="flex flex-col gap-5">
               <input type="hidden" name="quotationId" value={id} />
@@ -132,19 +138,16 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
                 <textarea name="closing" rows={2} maxLength={500} defaultValue={state.draft.closing} className={`${box} font-normal`} />
               </label>
               <div className="flex flex-wrap gap-3">
-                <button type="submit" name="intent" value="save" className={buttonClass("secondary", "")}>
-                  Save the draft
-                </button>
-                <button type="submit" name="intent" value="issue" className={buttonClass("primary", "")}>
-                  Issue to the client
+                <button type="submit" className={buttonClass("primary", "")}>
+                  Save and make the PDF
                 </button>
               </div>
-              <p className="text-xs text-muted">Issuing makes a new version of the Itinerary PDF and shows the text on the client link. The earlier version stays on file.</p>
+              <p className="text-xs text-muted">Saving makes a new version of the Itinerary PDF and shows the text on the client link. The earlier versions stay on file.</p>
             </ActionForm>
             <ActionForm action={discardWrittenDraftAction} className="mt-4 border-t border-line pt-4">
               <input type="hidden" name="quotationId" value={id} />
               <div>
-                <SubmitButton variant="secondary">Discard this draft</SubmitButton>
+                <SubmitButton variant="secondary">{state.issued ? "Discard the draft (the saved itinerary stays)" : "Discard this draft"}</SubmitButton>
               </div>
             </ActionForm>
           </Card>

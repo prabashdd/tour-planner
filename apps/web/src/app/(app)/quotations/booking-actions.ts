@@ -260,10 +260,10 @@ export async function startWrittenDraftAction(_previous: FormState, formData: Fo
     return failed(error, formData);
   }
   revalidatePath(`/quotations/${id}`, "layout");
-  return OK("The draft is ready below. Read it, change what you like, then issue it.");
+  return OK("The draft is ready below. Read it, change what you like, then save it to make the PDF.");
 }
 
-/** Save the edits, or save them and issue the itinerary (the button's `intent`). */
+/** ADR 0075: save the edits and make the Itinerary PDF with them: one step, so what is saved is what the PDF and the client link carry. */
 export async function saveWrittenDraftAction(_previous: FormState, formData: FormData): Promise<FormState> {
   const actor = await requirePermission(PERMISSIONS.BOOKING_OPERATIONS);
   const id = quotationId(formData);
@@ -271,12 +271,12 @@ export async function saveWrittenDraftAction(_previous: FormState, formData: For
   const days = Array.from({ length: count }, (_, i) => ({ dayNumber: Number(text(formData, `d${i}number`)), heading: text(formData, `d${i}heading`), summary: text(formData, `d${i}summary`) }));
   try {
     await saveWrittenDraft(actor, id, { intro: text(formData, "intro"), closing: text(formData, "closing"), days });
-    if (text(formData, "intent") === "issue") await issueWrittenItinerary(actor, id);
+    await issueWrittenItinerary(actor, id);
   } catch (error) {
     return failed(error, formData);
   }
   revalidatePath(`/quotations/${id}`, "layout");
-  return OK(text(formData, "intent") === "issue" ? "Issued. A new version of the Itinerary was made and the client link shows it." : "Draft saved.");
+  return OK("Saved. A new version of the Itinerary PDF was made with it; open it from the link above. The client link shows it too.");
 }
 
 export async function discardWrittenDraftAction(_previous: FormState, formData: FormData): Promise<FormState> {
