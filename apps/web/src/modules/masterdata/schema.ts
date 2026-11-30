@@ -891,3 +891,51 @@ export const guideCost = masterdataSchema.table(
     check("guide_cost_amount", sql`${t.amountLkr} >= 0`),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Technical visits (ADR 0062)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What a technical visit is of: a tea factory, a spice garden, a gem museum... Head Office keeps the list. */
+export const technicalVisitCategory = masterdataSchema.table("technical_visit_category", {
+  id: serial("id").primaryKey(),
+  /** SPICE GARDEN, TEA...: the short name the office uses. */
+  code: text("code").notNull().unique(),
+  description: text("description").notNull(),
+  active: boolean("active").notNull().default(true),
+});
+
+/**
+ * A place that groups are taken to see, which costs nothing and is mostly visited on the way (a tea factory on the drive from Nuwara Eliya to Kandy).
+ * `route_kind` says when it fits: EN_ROUTE on the drive between two destinations, either way (`from_destination_id` and `to_destination_id`), or IN_CITY while
+ * the group is in one destination (`from_destination_id`, and no `to_destination_id`). Held for the office for now: the tour planner does not offer them yet.
+ */
+export const technicalVisitPlace = masterdataSchema.table(
+  "technical_visit_place",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull().unique(),
+    categoryId: integer("category_id")
+      .notNull()
+      .references(() => technicalVisitCategory.id),
+    /** The town it is in (Labukale, Pilimathalawe...). */
+    location: text("location").notNull(),
+    /** The street address and the telephone number of the venue, as the office has them (ADR 0064). Blank when not known. */
+    address: text("address").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    routeKind: text("route_kind").notNull(),
+    fromDestinationId: integer("from_destination_id")
+      .notNull()
+      .references(() => destination.id),
+    toDestinationId: integer("to_destination_id").references(() => destination.id),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    index("technical_visit_place_category_idx").on(t.categoryId),
+    check("technical_visit_place_kind", sql`${t.routeKind} in ('EN_ROUTE', 'IN_CITY')`),
+    check(
+      "technical_visit_place_route",
+      sql`(${t.routeKind} = 'EN_ROUTE' and ${t.toDestinationId} is not null and ${t.toDestinationId} <> ${t.fromDestinationId}) or (${t.routeKind} = 'IN_CITY' and ${t.toDestinationId} is null)`,
+    ),
+  ],
+);

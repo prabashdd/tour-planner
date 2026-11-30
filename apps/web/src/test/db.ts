@@ -14,7 +14,7 @@ export async function resetDatabase(): Promise<void> {
     truncate identity.users, identity.company, identity.sessions, identity.password_resets, identity.rate_limits,
              settings.setting, shared.audit_log, shared.email_outbox, shared.domain_event, notification.inbox, notification.log,
              masterdata.destination, masterdata.season, masterdata.nationality, masterdata.meal_plan, masterdata.dietary_category,
-             masterdata.property_type, masterdata.special_item, masterdata.arrival_charge, masterdata.default_distance, masterdata.guide_cost, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
+             masterdata.property_type, masterdata.special_item, masterdata.arrival_charge, masterdata.default_distance, masterdata.guide_cost, masterdata.technical_visit_place, masterdata.technical_visit_category, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
              masterdata.vehicle_type, masterdata.driver, masterdata.guide, masterdata.misc_cost_type, masterdata.rate,
              masterdata.rate_sync_run, masterdata.site_tour_package, masterdata.image, citytour.city_tour,
              quotation.quotation, quotation.quotation_counter, quotation.package_template,

@@ -337,6 +337,20 @@
       "when": 1795960054863,
       "tag": "0047_hotel_offers_special_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795961775702,
+      "tag": "0048_technical_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796012297961,
+      "tag": "0050_technical_visit_address_phone",
+      "breakpoints": true
     }
   ]
 }
