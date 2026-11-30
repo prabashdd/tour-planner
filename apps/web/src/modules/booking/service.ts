@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type SessionUser } from "@/modules/identity";
 import { namesFor } from "./names";
-import { driversForBooking, fleetForBooking, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
+import { driversForBooking, fleetForBooking, listTechnicalVisitPlaces, roomUnits, vehicleTypeByName } from "@/modules/masterdata/server";
 import { checkGuestDetails, guestDetailsSchema, type GuestDetails } from "@/modules/quotation";
 import { getQuotation, moveQuotation, visibleQuotationIds, type QuotationView } from "@/modules/quotation/server";
 import { DomainError, parseUsd, zodFieldErrors } from "@/modules/shared";
@@ -11,7 +11,10 @@ import { checkAvailability, openClashes, type Availability, type Clash, type Oth
 import { issueDocuments } from "./documents";
 import { powersOf } from "./powers";
 import { issueCreditNote, issueInvoice } from "./invoicing";
-import { clashOverride, creditNote, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom } from "./schema";
+import { clashOverride, creditNote, hotelConfirmation, invoice, reservation, reservationGuest, reservationRoom, reservationTechnicalVisit } from "./schema";
+import { getSetting } from "@/modules/settings/server";
+import { renderTechnicalVisitsPdf } from "./technical-visits-pdf";
+import { catalogueOf, chosenVisits, defaultPicks, visitDays, type VisitChoice, type VisitDay, type VisitOption, type VisitPlace } from "./technical-visits";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Input
@@ -88,9 +91,14 @@ export type BookingView = {
     /** ADR 0034: credit notes against it, newest first. */
     creditNotes: { id: number; number: string; amountCents: number; reason: string; issuedAt: Date }[];
   } | null;
+  /**
+   * ADR 0063, 0065: the technical visits, day by day, with what is ticked (the office only; empty when the trip has no transport). `catalogue` is every place in
+   * use, so Transport sees the whole list before ticking; `others` of a day are the places not on its route.
+   */
+  technicalVisits: { saved: boolean; savedAt: Date | null; catalogue: VisitOption[]; days: (Omit<VisitDay, "options" | "others"> & { options: VisitChoice[]; others: VisitChoice[] })[] };
   convertedAt: Date;
   confirmedAt: Date | null;
-  can: { edit: boolean; hotels: boolean; /** The flights: the Manager and Head Office. */ flights: boolean; /** Generate the hotel Reservation Vouchers: Reservation and Head Office, not the Manager. */ hotelVouchers: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean; creditNote: boolean };
+  can: { /** Transport and the Manager record the technical visits until the trip is over. */ technicalVisits: boolean; edit: boolean; hotels: boolean; /** The flights: the Manager and Head Office. */ flights: boolean; /** Generate the hotel Reservation Vouchers: Reservation and Head Office, not the Manager. */ hotelVouchers: boolean; assign: boolean; override: boolean; confirm: boolean; advance: boolean; cancel: boolean; settle: boolean; reissue: boolean; creditNote: boolean };
 };
 
 /** `office` is true for the Manager and Head Office, who run the booking; an Agent gets a read-only view of the status, vehicle and driver (ADR 0027). */
@@ -151,7 +159,7 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
   const seatsNeeded = q.priced.summary.seats ?? null;
   const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
   const { availability } = await availabilityFor(db, res, seatsNeeded);
-  const [guestRows, invoiceRows, fleet, drivers, confirmationRows, creditRows] = await Promise.all([
+  const [guestRows, invoiceRows, fleet, drivers, confirmationRows, creditRows, visitRows, visitPlaces] = await Promise.all([
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, res.id)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db
       .select({ version: invoice.version, issuedAt: invoice.issuedAt, totalCents: invoice.totalCents, note: invoice.note })
@@ -166,7 +174,12 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       .from(creditNote)
       .where(eq(creditNote.reservationId, res.id))
       .orderBy(desc(creditNote.id)),
+    db.select().from(reservationTechnicalVisit).where(eq(reservationTechnicalVisit.reservationId, res.id)),
+    p.operations || p.reservations || p.transport || p.accounts ? listTechnicalVisitPlaces(db) : Promise.resolve([]),
   ]);
+  const visitDaysOf = needsTransport && planner ? visitDaysFor(q, res.startDate, res.endDate, visitPlaces) : [];
+  const savedVisits = new Set(visitRows.map((v) => `${v.date}|${v.placeId}`));
+  const picked = res.technicalVisitsSavedAt ? savedVisits : new Set(defaultPicks(visitDaysOf).map((v) => `${v.date}|${v.placeId}`));
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
   const type = res.vehicleTypeId ? fleet.find((v) => v.typeId === res.vehicleTypeId)?.typeName ?? null : null;
@@ -210,9 +223,16 @@ export async function getBooking(actor: SessionUser, quotationId: number): Promi
       freeVehicles: p.operations || p.transport ? freeVehicles.map((v) => ({ id: v.id, label: vehicleLabel(v), usualDriverId: v.driverId ?? null, warning: v.problem })) : [],
       freeDrivers: p.operations || p.transport ? availability.freeDrivers.map((d) => ({ id: d.id, name: d.name })) : [],
       invoice: (p.operations || p.accounts) && res.invoiceNumber ? { number: res.invoiceNumber, settled: res.settledAt !== null, settledAt: res.settledAt, versions: invoiceRows, creditNotes: creditRows } : null,
+      technicalVisits: {
+        saved: res.technicalVisitsSavedAt !== null,
+        savedAt: res.technicalVisitsSavedAt,
+        catalogue: catalogueOf(visitDaysOf),
+        days: visitDaysOf.map((d) => ({ ...d, options: d.options.map((o) => ({ ...o, selected: picked.has(`${d.date}|${o.placeId}`) })), others: d.others.map((o) => ({ ...o, selected: picked.has(`${d.date}|${o.placeId}`) })) })),
+      },
       convertedAt: res.convertedAt,
       confirmedAt: res.confirmedAt,
       can: {
+        technicalVisits: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && needsTransport && (p.operations || p.transport),
         edit: status === "CONVERTED" && (p.operations || p.reservations),
         hotels: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && p.reservations,
         flights: ["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(status) && p.operations,
@@ -351,6 +371,66 @@ export async function saveHotelConfirmation(actor: SessionUser, quotationId: num
 }
 
 /** FR-11.2 (ADR 0027): the Manager picks the vehicle and the driver, from those free on the trip's dates. */
+/** The days of a booking on which technical visits fit, from the places Head Office keeps and the hotel stays of the quotation (ADR 0063). */
+function visitDaysFor(q: QuotationView, startDate: string, endDate: string, places: readonly VisitPlace[]): VisitDay[] {
+  const stays = q.priced.stays.map((s) => ({ destination: s.destination, checkIn: s.checkIn, checkOut: s.checkOut }));
+  return visitDays({ startDate, endDate, stays, places });
+}
+
+/**
+ * ADR 0063, 0065: Transport (and the Manager) record which technical visits the trip makes, day by day. Any place in use can be put on any day of the trip,
+ * those on the day's route are only the suggestions. Saving replaces the list, so a place left unticked is not visited. A visit costs nothing and adds no distance.
+ */
+export async function saveTechnicalVisits(actor: SessionUser, quotationId: number, picks: { date: string; placeId: number }[]): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const { q, res } = await loadForChange(actor, quotationId, tx);
+    const p = powersOf(actor);
+    if (!(p.operations || p.transport) || !["CONVERTED", "CONFIRMED", "IN_PROGRESS"].includes(q.status)) throw forbidden();
+    const needsTransport = q.plan.tripType !== "TRANSPORT_ONLY" ? q.plan.tripType === "ROUND_TOUR" : true;
+    if (!needsTransport) throw new DomainError("state", "This trip has no transport, so it has no technical visits.");
+    const days = visitDaysFor(q, res.startDate, res.endDate, await listTechnicalVisitPlaces(tx));
+    const allowed = new Set(days.flatMap((d) => [...d.options, ...d.others].map((o) => `${d.date}|${o.placeId}`)));
+    const unique = [...new Set(picks.map((x) => `${x.date}|${x.placeId}`))];
+    const bad = unique.find((k) => !allowed.has(k));
+    if (bad) throw new DomainError("invalid", "A visit that is not on the list, or a day that is not a day of the trip, was chosen. Reload the page and choose again.");
+    await tx.delete(reservationTechnicalVisit).where(eq(reservationTechnicalVisit.reservationId, res.id));
+    if (unique.length) await tx.insert(reservationTechnicalVisit).values(unique.map((k) => ({ reservationId: res.id, date: k.split("|")[0]!, placeId: Number(k.split("|")[1]) })));
+    await tx.update(reservation).set({ technicalVisitsSavedAt: new Date(), updatedAt: new Date() }).where(eq(reservation.id, res.id));
+    await audit(tx, { actor: actor.id, action: "booking.technical_visits_saved", subjectType: "quotation", subjectId: String(quotationId), detail: { visits: unique.length } });
+  });
+}
+
+/**
+ * ADR 0065: the technical visits Transport ticked, as a list to take along (the grid of the paper shopping list, under the company's letterhead). Made fresh
+ * from the booking as it is now and handed over, never stored: the ticks on the booking are the record. Only once Transport has saved the visits, so the
+ * untouched suggestions are never printed by accident.
+ */
+export async function getTechnicalVisitsPdf(actor: SessionUser, quotationId: number): Promise<{ filename: string; bytes: Buffer }> {
+  const p = powersOf(actor);
+  if (!(p.operations || p.transport)) throw forbidden();
+  const state = await getBooking(actor, quotationId);
+  const b = state.booking;
+  if (!b || !b.needsTransport) throw new DomainError("state", "This trip has no technical visits.");
+  if (!b.technicalVisits.saved) throw new DomainError("state", "Save the technical visits first: the list is made from the places you ticked.");
+  const rows = chosenVisits(b.technicalVisits.days);
+  if (!rows.length) throw new DomainError("state", "No technical visits are ticked, so there is no list to make.");
+  const db = getDb();
+  const [name, footer, drivers] = await Promise.all([getSetting("company.name", db), getSetting("company.document_footer", db), driversForBooking(db)]);
+  const [res] = await db.select({ driverId: reservation.driverId }).from(reservation).where(eq(reservation.id, b.reservationId)).limit(1);
+  const driver = res?.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
+  const bytes = await renderTechnicalVisitsPdf({
+    reference: state.quotation.reference,
+    paxName: b.lead.name,
+    driverName: driver?.name ?? "",
+    startDate: b.startDate,
+    endDate: b.endDate,
+    company: { name: String(name), footer: String(footer) },
+    rows,
+  });
+  const base = `${state.quotation.reference}-Technical-visits`.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return { filename: `${base}.pdf`, bytes };
+}
+
 export async function assignResources(actor: SessionUser, quotationId: number, pick: { vehicleId: number | null; driverId: number | null }): Promise<void> {
   await getDb().transaction(async (tx) => {
     await serialize(tx);

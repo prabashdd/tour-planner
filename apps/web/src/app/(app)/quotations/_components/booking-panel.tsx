@@ -10,6 +10,7 @@ import type { BookingState } from "@/modules/booking/server";
 import { KeyValue } from "../../admin/master-data/ui";
 import { FlightFields } from "./flight-fields";
 import { GuestFields, KIND_LABEL, type Party } from "./guest-fields";
+import { TechnicalVisitsCard } from "./technical-visits-card";
 import { VehicleDriverFields } from "./vehicle-driver-fields";
 import {
   acceptClashAction,
@@ -254,6 +255,8 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
           ) : null}
         </Card>
       ) : null}
+
+      {b.needsTransport ? <TechnicalVisitsCard quotationId={q.id} visits={b.technicalVisits} canEdit={b.can.technicalVisits} /> : null}
 
       {b.can.override || b.clashes.length ? (
       <Card

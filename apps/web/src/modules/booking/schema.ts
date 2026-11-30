@@ -36,9 +36,28 @@ export const reservation = bookingSchema.table(
     invoiceNumber: text("invoice_number"),
     settledAt: stamp("settled_at"),
     settledBy: text("settled_by"),
+    /** ADR 0063: when Transport last saved the technical visits. Null until then: the visits on the route of each drive are taken as made (suggested, not yet confirmed). */
+    technicalVisitsSavedAt: stamp("technical_visits_saved_at"),
     updatedAt: stamp("updated_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("reservation_quotation_idx").on(t.quotationId), index("reservation_dates_idx").on(t.active, t.startDate, t.endDate)],
+);
+
+/**
+ * ADR 0063: the technical visits (Master data > Technical visits) a booking makes, day by day, as Transport recorded them. A visit costs nothing and
+ * adds no distance. `place_id` points at the masterdata place by number, with no foreign key (modules do not read each other's tables).
+ */
+export const reservationTechnicalVisit = bookingSchema.table(
+  "reservation_technical_visit",
+  {
+    id: serial("id").primaryKey(),
+    reservationId: integer("reservation_id")
+      .notNull()
+      .references(() => reservation.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    placeId: integer("place_id").notNull(),
+  },
+  (t) => [uniqueIndex("reservation_technical_visit_idx").on(t.reservationId, t.date, t.placeId)],
 );
 
 export const reservationGuest = bookingSchema.table(

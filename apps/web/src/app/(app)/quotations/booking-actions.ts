@@ -8,6 +8,7 @@ import {
   acceptClash,
   advanceReservation,
   assignResources,
+  saveTechnicalVisits,
   cancelReservation,
   confirmReservation,
   convertToReservation,
@@ -109,6 +110,22 @@ export async function assignAction(_previous: FormState, formData: FormData): Pr
     return failed(error, formData);
   }
   return done(id, "Vehicle and driver saved.");
+}
+
+/** ADR 0063: Transport (or the Manager) records the technical visits, day by day. The boxes ticked are the visits made; saving replaces the list. */
+export async function saveTechnicalVisitsAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requireUser();
+  const id = quotationId(formData);
+  try {
+    const picks = formData
+      .getAll("visit")
+      .filter((v): v is string => typeof v === "string")
+      .map((v) => ({ date: v.split("|")[0] ?? "", placeId: Number(v.split("|")[1]) }));
+    await saveTechnicalVisits(actor, id, picks);
+  } catch (error) {
+    return failed(error, formData);
+  }
+  return done(id, "Technical visits saved.");
 }
 
 export async function acceptClashAction(_previous: FormState, formData: FormData): Promise<FormState> {
