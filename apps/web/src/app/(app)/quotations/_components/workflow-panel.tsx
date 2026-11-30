@@ -16,6 +16,7 @@ import {
   removeMiscCostAction,
   returnAction,
   savePricingAction,
+  setReviewPromotionAction,
   setDefaultDistancesAction,
   setExtraKmAction,
   submitAction,
@@ -204,8 +205,11 @@ export function ReviewPanel({
   quotation,
   destinations,
   defaultDistances,
+  promotions = [],
 }: {
   quotation: QuotationView;
+  /** The special offers the reviewer may apply (ADR 0073). */
+  promotions?: PromotionRef[];
   defaultDistances: DefaultDistanceRow[];
   destinations: { id: number; name: string; nights: number }[];
 }) {
@@ -214,6 +218,26 @@ export function ReviewPanel({
   return (
     <div className="flex flex-col gap-6">
       <TransportExtras quotation={quotation} />
+      {quotation.can.review && quotation.pricingBasis === "PLAN" ? (
+        <Card title="Special offer" description="You apply the special offer. The Agent does not choose one and does not see the discount (ADR 0073).">
+          <ActionForm action={setReviewPromotionAction} className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+            <input type="hidden" name="quotationId" value={quotation.id} />
+            <label className={label}>
+              Offer
+              <select name="promotionId" defaultValue={quotation.plan.promotionId ? String(quotation.plan.promotionId) : ""} className={input}>
+                <option value="">None</option>
+                {promotions.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}: {p.type === "PERCENTAGE" ? `${p.value / 100}% off` : p.type === "FIXED_AMOUNT" ? `${formatUsd(p.value)} off` : p.description}
+                  </option>
+                ))}
+                {quotation.plan.promotionId && !promotions.some((p) => p.id === quotation.plan.promotionId) ? <option value={quotation.plan.promotionId}>Applied offer (no longer running)</option> : null}
+              </select>
+            </label>
+            <SubmitButton>Apply</SubmitButton>
+          </ActionForm>
+        </Card>
+      ) : null}
       {quotation.can.addMisc ? (
         <Card title="Costs you add during review" description="Each is its own line on the quotation, separate from the Agent's own expenses. They are priced with the Agent's markup.">
           {manual.length ? (

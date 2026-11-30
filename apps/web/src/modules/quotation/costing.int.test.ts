@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeUser, resetDatabase, testCompanyId } from "@/test/db";
+import { setMarkup } from "@/test/quotation-world";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
@@ -25,7 +26,6 @@ import {
   returnToAgent,
   saveCostingSheet,
   saveDestinations,
-  savePricing,
   saveTrip,
   setDayExtraKm,
   setManagerExtraKm,
@@ -292,14 +292,14 @@ describe("the review rule and the workflow", () => {
   it("when a sheet-priced quotation goes back to the Agent, the plan prices it again and the Manager's sheet is kept", async () => {
     const id = await agentPlan();
     await submitForReview(agent.user, id);
-    const planTotal = (await getQuotation(agent.user, id)).priced.totalCents;
+    const planTotal = (await getQuotation(admin.user, id)).priced.totalCents;
     await setPricingBasis(manager.user, id, "SHEET");
     await saveCostingSheet(manager.user, id, { ...(await getCostingSheet(manager.user, id)).sheet, othersPp: 50 });
-    expect((await getQuotation(agent.user, id)).priced.totalCents).toBeGreaterThan(planTotal);
+    expect((await getQuotation(admin.user, id)).priced.totalCents).toBeGreaterThan(planTotal);
     await returnToAgent(manager.user, id, "Please check the hotels");
     const back = await getQuotation(agent.user, id);
     expect(back.pricingBasis).toBe("PLAN");
-    expect(back.priced.totalCents).toBe(planTotal);
+    expect((await getQuotation(admin.user, id)).priced.totalCents).toBe(planTotal);
     expect(back.events.map((e) => e.kind)).toContain("SHEET_OFF");
     // the sheet is still there for the next review
     await submitForReview(agent.user, id);
@@ -346,7 +346,7 @@ async function agentPlan(kidAges: number[] = [], owner: { user: Parameters<typeo
   });
   await chooseStay(owner.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
   await chooseStay(owner.user, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
-  await savePricing(owner.user, id, { markupPercent: 10, promotionId: null });
+  await setMarkup(owner.user, id, 10);
   return id;
 }
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { listArrivalCharges, saveArrivalCharge } from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
@@ -39,12 +39,12 @@ beforeEach(async () => {
 });
 
 const day = (date: string) => ({ date, mealPlan: "BB", outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null });
-const arrivalLines = async (user: typeof agent, id: number) => (await getQuotation(user.user, id)).priced.lines.filter((l) => l.section === "ARRIVAL");
+const arrivalLines = async (user: typeof agent, id: number) => (await getQuotation(await adminUser(), id)).priced.lines.filter((l) => l.section === "ARRIVAL");
 
 describe("arrival day charges (ADR 0050)", () => {
   it("the mandatory charges are on every trip with transport, once each, on the first day", async () => {
     const id = await completeDraft(w, agent.user, { markup: 0 });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(await adminUser(), id);
     const lines = q.priced.lines.filter((l) => l.section === "ARRIVAL");
     expect(lines.map((l) => [l.label, l.quantity, l.costCents, l.day])).toEqual([
       ["Arrival day: Airport Parking", 1, 2500, "2027-01-10"],

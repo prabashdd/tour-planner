@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getNationality } from "@/modules/masterdata/server";
 import { requireUser } from "@/modules/identity/server";
-import { GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
+import { AGENT_SHARE_STATUSES, GUIDE_TYPE_LABEL, STATUS_LABEL, TRIP_TYPE_LABEL } from "@/modules/quotation";
 import { getQuotation } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
 import { isDomainError } from "@/modules/shared";
@@ -24,6 +24,9 @@ export default async function PrintQuotationPage({ params }: PageProps<"/print/q
     if (isDomainError(e)) notFound();
     throw e;
   });
+  // ADR 0073: an Agent prints the itinerary only once the Manager has confirmed the tour, and with no price on it (their own markup is not in ours)
+  const forAgent = q.agentView !== null;
+  if (forAgent && !AGENT_SHARE_STATUSES.includes(q.status)) notFound();
   const [name, address, phone, email, website, footer] = await Promise.all(
     ["company.name", "company.address", "company.phone", "company.email", "company.website", "company.document_footer"].map((k) => getSetting(k as "company.name")),
   );
@@ -81,6 +84,7 @@ export default async function PrintQuotationPage({ params }: PageProps<"/print/q
         <ItineraryView days={q.itinerary} details={["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status)} />
       </section>
 
+      {forAgent ? null : (
       <section className="mt-6 print:break-before-page">
         <h2 className="mb-2 text-lg font-extrabold">Price</h2>
         <QuoteTable priced={priced} />
@@ -93,6 +97,7 @@ export default async function PrintQuotationPage({ params }: PageProps<"/print/q
           </p>
         ) : null}
       </section>
+      )}
 
       {priced.stays.length ? (
         <section className="mt-6">

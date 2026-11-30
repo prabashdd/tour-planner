@@ -11,6 +11,7 @@ import { SPECIAL_EVENT_NAME, SPECIAL_REQUEST_MIN_GUESTS, eventVenues, type Speci
 import type { SessionUser } from "@/modules/identity";
 import { DomainError } from "@/modules/shared";
 import type { Tx } from "@/modules/shared/server";
+import { forbidden } from "./access";
 import { eligiblePromotions } from "./facts";
 import { GUIDE_TYPES, TRIP_TYPES, addDaysIso, daysBetween, guestCount, isIsoDate, segmentOnDate, segmentsOf, tripDates, type Plan } from "./plan";
 import { DEFAULT_MEAL_PLAN, MIN_TRIP_NIGHTS } from "./engine/rules";
@@ -467,6 +468,7 @@ export async function setTukTuk(actor: SessionUser, id: number, activityId: stri
 // ---------------------------------------------------------------------------------------------------------------------
 
 export async function savePricing(actor: SessionUser, id: number, input: { markupPercent: number; promotionId: number | null }): Promise<void> {
+  if (actor.role === "AGENT") throw forbidden(); // ADR 0073: the markup is the company's (Master data) and a Manager applies the offer
   if (!Number.isFinite(input.markupPercent) || input.markupPercent < 0 || input.markupPercent > 100) fail("The markup must be between 0 and 100 percent.", "markupPercent");
   await savePlan(
     actor,

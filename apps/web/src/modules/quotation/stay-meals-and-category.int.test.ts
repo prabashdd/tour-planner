@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
@@ -27,7 +27,7 @@ async function fails(promise: Promise<unknown>) {
 }
 
 const plans = async (id: number) => (await getQuotation(agent.user, id)).plan.days.map((d) => `${d.date}:${d.mealPlan}`);
-const hotelCost = async (id: number, position: number) => (await getQuotation(agent.user, id)).priced.lines.filter((l) => l.key.startsWith(`stay-${position}-`)).reduce((s, l) => s + l.costCents, 0);
+const hotelCost = async (id: number, position: number) => (await getQuotation(await adminUser(), id)).priced.lines.filter((l) => l.key.startsWith(`stay-${position}-`)).reduce((s, l) => s + l.costCents, 0);
 
 describe("the meal plan is chosen with each hotel stay (ADR 0045)", () => {
   it("sets the plan for every night at that hotel and no other, and the hotel is priced on it", async () => {

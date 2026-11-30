@@ -7,6 +7,7 @@ import { buttonClass } from "@/components/ui/button";
 import { HotelWebsiteButton } from "@/components/hotel-website-button";
 import { hotelWebsiteLinks } from "@/modules/masterdata/server";
 import { formatUsd } from "@/modules/shared";
+import { hotelBand } from "@/modules/quotation";
 import type { QuotationView, StayOptions } from "@/modules/quotation/server";
 import { chooseStayAction, removeStayAction, setStayMealPlanAction } from "../actions";
 import { HotelFilter } from "./hotel-filter";
@@ -14,6 +15,10 @@ import { HotelPicker } from "./hotel-picker";
 import { shortDate } from "./quote-view";
 
 const words = (v: string) => v.replaceAll("_", " ").toLowerCase();
+
+/** ADR 0073: for an Agent the hotel rates are shown as a price band ($, $$, $$$), from what a room costs per room per night. */
+type Bands = { low: number; mid: number; nights: number } | null;
+const bandFor = (b: NonNullable<Bands>, totalCents: number, rooms: number) => hotelBand(Math.round(totalCents / (Math.max(1, rooms) * Math.max(1, b.nights))), b.low, b.mid);
 
 /** `mealPlan` is the plan code of every night of the stay, or "" when the nights differ. */
 type Segment = { position: number; destinationName: string; checkIn: string; checkOut: string; nights: number; mealPlan: string };
@@ -50,7 +55,10 @@ export function StayStep({
   others,
   mealPlans,
   filter,
+  bandLimits = null,
 }: {
+  /** An Agent's page: the price band limits (US$ per room per night), so hotels show a band instead of a rate (ADR 0073). */
+  bandLimits?: { low: number; mid: number } | null;
   quotation: QuotationView;
   segments: Segment[];
   options: Map<number, StayOptions | null>;
@@ -107,7 +115,7 @@ export function StayStep({
                       {note.rooms.length > 1 ? `, ${note.rooms.length} rooms` : ""}. Tax {note.taxIncluded === null ? "not stated" : note.taxIncluded ? "included" : "not included"}; service charge {note.serviceChargeIncluded === null ? "not stated" : note.serviceChargeIncluded ? "included" : "not included"}.
                     </p>
                   </div>
-                  <p className="text-lg font-extrabold tabular-nums">{formatUsd(total)}</p>
+                  <p className="text-lg font-extrabold tabular-nums">{quotation.agentView ? (quotation.agentView.hotelBands.find((b) => b.position === seg.position)?.band ?? "") : formatUsd(total)}</p>
                 </div>
                 <ul className="mt-3 flex flex-col gap-1">
                   {note.rooms.flatMap((r, ri) =>
@@ -147,7 +155,7 @@ export function StayStep({
               opts === null || opts === undefined ? (
                 <p className="text-sm text-muted">Complete the trip details (nationality, dates, adults) first to see hotels.</p>
               ) : (
-                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} emptyMessage={filter.active ? `No ${filterWords(filter)} with confirmed rates in ${seg.destinationName} can host this party on these dates. Try another category or star category, or All categories.` : undefined}
+                <Suggestions quotation={quotation} position={seg.position} options={opts} dietaryNames={dietaryNames} chosenPropertyId={chosen?.propertyId ?? null} bands={bandLimits ? { ...bandLimits, nights: seg.nights } : null} emptyMessage={filter.active ? `No ${filterWords(filter)} with confirmed rates in ${seg.destinationName} can host this party on these dates. Try another category or star category, or All categories.` : undefined}
                   filtered={filter.active} />
               )
             ) : null}
@@ -187,6 +195,7 @@ export function StayStep({
                     dietaryNames={dietaryNames}
                     chosenPropertyId={chosen?.propertyId ?? null}
                     title="Hotels found"
+                    bands={bandLimits ? { ...bandLimits, nights: seg.nights } : null}
                     emptyMessage={filter.active ? `No ${filterWords(filter)} matches that, or none of them can host this party on these dates. Try All categories, fewer letters or another destination.` : "No hotel with rates matches that, or none of them can host this party on these dates. Try fewer letters or another destination."}
                     outside={seg.destinationName}
                   />
@@ -221,7 +230,9 @@ async function Suggestions({
   emptyMessage = "No hotel with confirmed rates can host this party on these dates. Check the dates, or ask Head Office to add rates.",
   filtered = false,
   outside,
+  bands = null,
 }: {
+  bands?: Bands;
   quotation: QuotationView;
   position: number;
   options: StayOptions;
@@ -246,7 +257,7 @@ async function Suggestions({
         initialId={suggestions.some((s) => s.propertyId === chosenPropertyId) ? chosenPropertyId : null}
         hotels={suggestions.map((s) => {
         const unsuitable = s.dietary.missing.length > 0;
-        const label = [s.name, outside ? s.destination : null, s.type, s.starRating ? `${s.starRating} star` : null, `from ${formatUsd(s.cheapest.totalUsdCents)}`, s.propertyId === chosenPropertyId ? "chosen" : null, unsuitable ? "cannot serve every dietary need" : null].filter(Boolean).join(" · ");
+        const label = [s.name, outside ? s.destination : null, s.type, s.starRating ? `${s.starRating} star` : null, bands ? `price ${bandFor(bands, s.cheapest.totalUsdCents, s.cheapest.rooms.length)}` : `from ${formatUsd(s.cheapest.totalUsdCents)}`, s.propertyId === chosenPropertyId ? "chosen" : null, unsuitable ? "cannot serve every dietary need" : null].filter(Boolean).join(" · ");
         const card = (
           <article key={s.propertyId} className={`rounded-lg border p-4 ${s.propertyId === chosenPropertyId ? "border-brand" : "border-line"} ${unsuitable ? "opacity-80" : ""}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -269,8 +280,8 @@ async function Suggestions({
                 </div>
               </div>
               <p className="text-right text-sm">
-                <span className="block text-xs text-muted">from, hotel cost</span>
-                <span className="text-lg font-extrabold tabular-nums">{formatUsd(s.cheapest.totalUsdCents)}</span>
+                <span className="block text-xs text-muted">{bands ? "price band" : "from, hotel cost"}</span>
+                <span className="text-lg font-extrabold tabular-nums">{bands ? bandFor(bands, s.cheapest.totalUsdCents, s.cheapest.rooms.length) : formatUsd(s.cheapest.totalUsdCents)}</span>
               </p>
             </div>
 
@@ -289,7 +300,7 @@ async function Suggestions({
                           {o.roomName}
                           {o.rooms.length > 1 ? ` × ${o.rooms.length} rooms` : ""}
                         </span>
-                        <span className="font-bold tabular-nums">{formatUsd(o.totalUsdCents)}</span>
+                        <span className="font-bold tabular-nums">{bands ? bandFor(bands, o.totalUsdCents, o.rooms.length) : formatUsd(o.totalUsdCents)}</span>
                       </span>
                       {o.rooms.map((r, ri) => (
                         <span key={ri} className="mt-1 block text-xs text-muted">
@@ -345,7 +356,7 @@ async function Suggestions({
                     <label key={inc.id} className="flex cursor-pointer items-center gap-3 text-sm">
                       <input type="checkbox" name="inclusionId" value={inc.id} className="h-5 w-5 accent-brand" />
                       <span>
-                        {inc.name} <span className="text-muted">{inc.costCents === null ? "(no extra cost)" : `(${formatUsd(inc.costCents)}, its own line on the bill)`}</span>
+                        {inc.name} <span className="text-muted">{inc.costCents === null ? "(no extra cost)" : bands ? "(an extra charge)" : `(${formatUsd(inc.costCents)}, its own line on the bill)`}</span>
                       </span>
                     </label>
                   ))}

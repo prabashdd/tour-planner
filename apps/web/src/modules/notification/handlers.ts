@@ -58,10 +58,10 @@ export function intentsFor(event: EventRow, ctx: Context): Intent[] {
   const manager = str(p.managerName) || "Your Manager";
 
   if (event.type === "quotation.finalized") {
-    const total = num(p.totalCents);
     const until = str(p.validUntil);
     const approvedBy = str(p.by) === "APPROVED" ? `${manager} approved it. ` : "";
-    const facts = [total !== null ? `Total ${formatUsd(total)}.` : "", until ? `Valid until ${shortDate(until)}.` : ""].filter(Boolean).join(" ");
+    // ADR 0073: the Agent is told it is final, not what it costs (they see the rate per person on the quotation)
+    const facts = [until ? `Valid until ${shortDate(until)}.` : ""].filter(Boolean).join(" ");
     const locked = "The itinerary and price are locked as presented to the client.";
     return [
       {

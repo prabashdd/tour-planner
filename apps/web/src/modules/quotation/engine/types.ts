@@ -115,11 +115,16 @@ export type StayNote = {
   inclusions: string[];
 };
 
+/** ADR 0073: the rate per person for a single, a double and a triple room (null where a hotel cannot take that many adults in one room). */
+export type OccupancyRates = { single: Cents | null; double: Cents | null; triple: Cents | null };
+
 export type PricedQuotation = Totals & {
   /** What priced it: the Agent's plan (absent on older snapshots) or the Manager's costing sheet. */
   basis?: "PLAN" | "SHEET";
   /** For a costing-sheet price: the price per person (twin share) the Manager quoted, and the option it is for. */
   perPerson?: { cents: Cents; option: string; childCents?: Cents };
+  /** ADR 0073: the rate per person for a single, a double and a triple room, kept with the price. What an Agent is shown instead of the price. */
+  occupancyRates?: OccupancyRates;
   computedAt: string;
   /** The exchange rate (LKR per USD) the rupee-priced items were converted at; kept so a Finalized quotation shows what it was built on. */
   usdToLkr: number;

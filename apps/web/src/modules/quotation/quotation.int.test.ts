@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeUser, resetDatabase, testCompanyId } from "@/test/db";
+import { setMarkup } from "@/test/quotation-world";
 import type { SessionUser } from "@/modules/identity";
 import { lkrToUsd } from "@/modules/shared";
 import { isDomainError } from "@/modules/shared";
@@ -33,7 +34,7 @@ import {
   saveDayNote,
   saveDestinations,
   saveMeals,
-  savePricing,
+  setReviewPromotion,
   saveTransport,
   saveTrip,
   otherHotelOptions,
@@ -182,7 +183,7 @@ async function completeDraft(actor: SessionUser, opts: { markup?: number } = {})
   await chooseStay(actor, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
   await chooseStay(actor, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
   await addActivity(actor, id, { date: "2027-01-11", attractionId: w.temple.id, packageId: null, tukTuk: null });
-  await savePricing(actor, id, { markupPercent: opts.markup ?? 10, promotionId: null });
+  await setMarkup(actor, id, opts.markup ?? 10);
   return id;
 }
 
@@ -193,7 +194,8 @@ describe("starting and saving (FR-2.1, FR-8.4, FR-8.6)", () => {
     expect(q.status).toBe("DRAFT");
     expect(q.reference).toMatch(/^QT-\d{4}-0001$/);
     expect(q.priced.complete).toBe(false);
-    expect(q.plan.markupPercent).toBe(10); // the company default
+    expect(q.plan.markupPercent).toBeNull(); // an Agent is not shown the markup (ADR 0073)
+    expect((await getQuotation(admin.user, id)).plan.markupPercent).toBe(10); // the company default
     // only the first step filled in: still saved, still a draft, with the missing pieces listed
     await saveTrip(agent.user, id, { clientName: "Half way", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 });
     const half = await getQuotation(agent.user, id);
@@ -245,7 +247,7 @@ async function removeActivityOf(actor: SessionUser, id: number) {
 describe("pricing a whole plan (FR-9)", () => {
   it("prices every part as its own line and totals them", async () => {
     const id = await completeDraft(agent.user);
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     expect(q.priced.issues.filter((i) => i.severity === "error")).toEqual([]);
     expect(q.priced.complete).toBe(true);
 
@@ -271,19 +273,19 @@ describe("pricing a whole plan (FR-9)", () => {
 
   it("FR-8.3: the running cost follows every change", async () => {
     const id = await completeDraft(agent.user);
-    const before = (await getQuotation(agent.user, id)).priced.totalCents;
+    const before = (await getQuotation(admin.user, id)).priced.totalCents;
     await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "WALK" });
-    const after = (await getQuotation(agent.user, id)).priced.totalCents;
+    const after = (await getQuotation(admin.user, id)).priced.totalCents;
     expect(after).toBeGreaterThan(before);
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     await removeActivity(agent.user, id, q.plan.activities.find((a) => a.attractionId === w.rock.id)!.id);
-    expect((await getQuotation(agent.user, id)).priced.totalCents).toBe(before);
+    expect((await getQuotation(admin.user, id)).priced.totalCents).toBe(before);
   });
 
   it("FR-7.3, FR-7.4: guest entry fees carry the tax and the guide's own fee does not", async () => {
     const id = await completeDraft(agent.user, { markup: 0 });
     await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: "NATIONAL", legKm: [] });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     const guest = q.priced.lines.find((l) => l.label.endsWith("entry fee"))!;
     const guide = q.priced.lines.find((l) => l.label.includes("guide entry fee"))!;
     expect(guest).toMatchObject({ section: "ACTIVITIES", taxable: true, costCents: 4000 });
@@ -298,12 +300,12 @@ describe("pricing a whole plan (FR-9)", () => {
     const e = await fails(addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: null }));
     expect(e.fieldErrors?.tukTuk).toBeTruthy();
     await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "WALK" });
-    expect((await getQuotation(agent.user, id)).priced.lines.some((l) => l.section === "TUK_TUK")).toBe(false);
-    const q = await getQuotation(agent.user, id);
+    expect((await getQuotation(admin.user, id)).priced.lines.some((l) => l.section === "TUK_TUK")).toBe(false);
+    const q = await getQuotation(admin.user, id);
     const act = q.plan.activities.find((a) => a.attractionId === w.rock.id)!;
     await removeActivity(agent.user, id, act.id);
     await addActivity(agent.user, id, { date: "2027-01-12", attractionId: w.rock.id, packageId: null, tukTuk: "TUK_TUK" });
-    const tuk = (await getQuotation(agent.user, id)).priced.lines.find((l) => l.section === "TUK_TUK");
+    const tuk = (await getQuotation(admin.user, id)).priced.lines.find((l) => l.section === "TUK_TUK");
     expect(tuk?.costCents).toBe(lkrToUsd(150000, 333));
   });
 
@@ -406,7 +408,7 @@ describe("FR-4: meals", () => {
     const id = await completeDraft(agent.user, { markup: 0 });
     const day = (date: string, mealPlan: string) => ({ date, mealPlan, outsideMeals: false, outsideDinner: false, dietary: [], restaurantId: null });
     await saveMeals(agent.user, id, [day("2027-01-10", "BB"), day("2027-01-11", "HB")]);
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     const hill = q.priced.lines.filter((l) => l.label.startsWith("Hill Hotel"));
     // one BB night at 100.00 and one HB night at 130.00, as separate lines
     expect(hill.map((l) => l.costCents).sort()).toEqual([10000, 13000]);
@@ -429,14 +431,14 @@ describe("FR-4: meals", () => {
     const id = await completeDraft(agent.user, { markup: 0 });
     const day = (mealPlan: string, outsideMeals: boolean, extraMeals: ("DINNER")[] = []) => ({ date: "2027-01-10", mealPlan, outsideMeals, extraMeals, dietary: [], restaurantId: null });
     await saveMeals(agent.user, id, [day("BB", false, ["DINNER"])]); // dinner outside the hotel on a Bed and Breakfast night (ADR 0048)
-    let q = await getQuotation(agent.user, id);
+    let q = await getQuotation(admin.user, id);
     const line = q.priced.lines.find((l) => l.section === "EXTRA_MILEAGE")!;
     expect(line).toMatchObject({ quantity: 12, costCents: lkrToUsd(12 * 120 * 100, 333) });
     expect(q.itinerary[0]!.mealNote).toContain("+12 km");
     expect(q.priced.summary.totalKm).toBe(352);
     // the plain Extra Meals box exists only on HB and BB days: on Room Only it is dropped
     await saveMeals(agent.user, id, [day("RO", true)]);
-    q = await getQuotation(agent.user, id);
+    q = await getQuotation(admin.user, id);
     expect(q.plan.days[0]).toMatchObject({ outsideMeals: false, extraMeals: [] });
     expect(q.priced.lines.some((l) => l.section === "EXTRA_MILEAGE")).toBe(false);
   });
@@ -557,7 +559,7 @@ describe("FR-3: accommodation", () => {
     const id = await completeDraft(agent.user, { markup: 0 });
     await getDb().insert(md.rateSupplement).values({ propertyId: (await getDb().select().from(md.property).where(eq(md.property.name, "Hill Hotel")))[0]!.id, kind: "EXTRA_BED", amount: "25.00", unit: "PER_NIGHT" });
     await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 1, babyCot: false, inclusionIds: [] });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     expect(q.priced.lines.some((l) => l.label.includes("Extra bed") && l.costCents === 5000)).toBe(true);
     await fails(chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 3, babyCot: false, inclusionIds: [] }));
   });
@@ -567,7 +569,7 @@ describe("FR-3: accommodation", () => {
     const [yoga] = await getDb().insert(md.hotelInclusion).values({ name: "Yoga" }).returning();
     await getDb().insert(md.propertyInclusion).values({ propertyId: w.rooms["Hill Hotel"]!.propertyId, inclusionId: yoga!.id, cost: "40.00" });
     await chooseStay(agent.user, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [yoga!.id] });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(admin.user, id);
     expect(q.priced.lines.find((l) => l.section === "INCLUSIONS")).toMatchObject({ label: "Hill Hotel: Yoga", costCents: 4000 });
     expect(q.priced.stays[0]!.inclusions).toEqual(["Yoga"]);
     const e = await fails(chooseStay(agent.user, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [yoga!.id] }));
@@ -619,12 +621,13 @@ describe("FR-19: promotions", () => {
     return p!;
   }
 
-  it("applies a running promotion as its own discount line (FR-19.2, FR-19.3)", async () => {
+  it("the Manager applies a running promotion as its own discount line (FR-19.2, FR-19.3, ADR 0073)", async () => {
     const id = await completeDraft(agent.user);
     const p = await promo();
-    const before = (await getQuotation(agent.user, id)).priced;
-    await savePricing(agent.user, id, { markupPercent: 10, promotionId: p.id });
-    const q = await getQuotation(agent.user, id);
+    await submitForReview(agent.user, id);
+    const before = (await getQuotation(manager.user, id)).priced;
+    await setReviewPromotion(manager.user, id, p.id);
+    const q = await getQuotation(manager.user, id);
     expect(q.priced.discounts).toHaveLength(1);
     expect(q.priced.discounts[0]).toMatchObject({ name: "Early bird", type: "PERCENTAGE" });
     expect(q.priced.discountCents).toBe(Math.round(before.subtotalCents * 0.1));
@@ -633,20 +636,22 @@ describe("FR-19: promotions", () => {
 
   it("FR-19.4: an expired or not-yet-active promotion cannot be applied", async () => {
     const id = await completeDraft(agent.user);
+    await submitForReview(agent.user, id);
     const old = await promo({ name: "Old", validTo: "2026-01-31" });
     const future = await promo({ name: "Future", validFrom: "2098-01-01" });
-    expect((await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: old.id }))).fieldErrors?.promotionId).toBeTruthy();
-    expect((await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: future.id }))).fieldErrors?.promotionId).toBeTruthy();
+    expect((await fails(setReviewPromotion(manager.user, id, old.id))).fieldErrors?.promotionId).toBeTruthy();
+    expect((await fails(setReviewPromotion(manager.user, id, future.id))).fieldErrors?.promotionId).toBeTruthy();
   });
 
   it("honours the group-size rule, and a complimentary extra changes no price", async () => {
     const id = await completeDraft(agent.user);
+    await submitForReview(agent.user, id);
     const big = await promo({ name: "Groups", minGroupSize: 10 });
-    await fails(savePricing(agent.user, id, { markupPercent: 10, promotionId: big.id }));
+    await fails(setReviewPromotion(manager.user, id, big.id));
     const free = await promo({ name: "Welcome", type: "COMPLIMENTARY", description: "Free airport welcome" });
-    const before = (await getQuotation(agent.user, id)).priced.totalCents;
-    await savePricing(agent.user, id, { markupPercent: 10, promotionId: free.id });
-    const q = await getQuotation(agent.user, id);
+    const before = (await getQuotation(manager.user, id)).priced.totalCents;
+    await setReviewPromotion(manager.user, id, free.id);
+    const q = await getQuotation(manager.user, id);
     expect(q.priced.discounts[0]).toMatchObject({ cents: 0, description: "Free airport welcome" });
     expect(q.priced.totalCents).toBe(before);
   });
@@ -654,7 +659,7 @@ describe("FR-19: promotions", () => {
   it("a promotion that lapses after it was applied blocks submission", async () => {
     const id = await completeDraft(agent.user);
     const p = await promo();
-    await savePricing(agent.user, id, { markupPercent: 10, promotionId: p.id });
+    await getDb().execute(sql`update quotation.quotation set plan = jsonb_set(plan, '{promotionId}', to_jsonb(${p.id}::int)) where id = ${id}`); // an offer applied to the plan before it lapsed
     await getDb().update(md.promotion).set({ validTo: "2026-02-01" }).where(eq(md.promotion.id, p.id));
     const e = await fails(submitForReview(agent.user, id));
     expect(e.code).toBe("incomplete");
@@ -682,10 +687,10 @@ describe("FR-10: the review workflow", () => {
     expect(q.can.agentConfirm).toBe(true); // the Agent now confirms once the client accepts
     expect(q.frozen).toBe(true);
     expect(q.validUntil).toBe(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
-    const frozenTotal = q.priced.totalCents;
+    const frozenTotal = (await getQuotation(admin.user, id)).priced.totalCents;
     // master data moves on; the finalized price does not
     await md.setRate(ACTOR, { family: "VEHICLE_PER_KM", subjectId: w.car.id, seasonId: (await getDb().select().from(md.season).where(eq(md.season.code, "STANDARD")))[0]!.id, amount: "999", currency: "LKR", effectiveFrom: "2027-06-01" });
-    expect((await getQuotation(agent.user, id)).priced.totalCents).toBe(frozenTotal);
+    expect((await getQuotation(admin.user, id)).priced.totalCents).toBe(frozenTotal);
     await fails(saveTrip(agent.user, id, { clientName: "x", notes: "", tripType: "ROUND_TOUR", nationality: "GB", startDate: "2027-01-10", endDate: "2027-01-14", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 }));
     const entries = await getDb().select().from(auditLog).where(eq(auditLog.action, "quotation.finalized"));
     expect(entries).toHaveLength(1);
@@ -713,7 +718,7 @@ describe("FR-10: the review workflow", () => {
     expect(q.lastComment).toBe("Raise the markup to 8%.");
     expect(q.can.edit).toBe(true);
 
-    await savePricing(agent.user, id, { markupPercent: 8, promotionId: null });
+    await setMarkup(agent.user, id, 8);
     await submitForReview(agent.user, id);
     await returnToAgent(manager.user, id, "Add the Temple fee for the guide.");
     await submitForReview(agent.user, id);
@@ -967,7 +972,7 @@ describe("the Agent's dashboard figures (ADR 0033)", () => {
 
     const o = await agentOverview(agent.user);
     expect(o).toMatchObject({ drafts: 1, withManager: 1, awaitingClient: 1, active: 0, upcoming: [], nextDeparture: null });
-    expect(o.awaitingClientCents).toBe((await getQuotation(agent.user, waiting)).priced.totalCents);
+    expect(o.awaitingClientCents).toBe((await getQuotation(admin.user, waiting)).priced.totalCents);
     expect(o.needs.map((n) => [n.kind, n.id])).toEqual([["RETURNED", returned], ["CLIENT", waiting]]);
     expect(o.needs[0]!.detail).toContain("Raise the markup");
     expect(o.needs[1]!.detail).toMatch(/H\/O confirmed · \d+ days? left/);

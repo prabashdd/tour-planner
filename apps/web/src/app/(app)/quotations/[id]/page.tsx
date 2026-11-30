@@ -23,6 +23,8 @@ import { ItineraryView, QuoteTable, shortDate, StayNotes } from "../_components/
 import { IssueList, Stepper } from "../_components/wizard-chrome";
 import { TransportExtras } from "../_components/transport-extras";
 import { ViewSwitch } from "../_components/view-switch";
+import { AGENT_SHARE_STATUSES as AGENT_MAY_SHARE } from "@/modules/quotation";
+import { AgentRates } from "../_components/agent-rates";
 import { AgentActions, PricingPanel, ReviewPanel } from "../_components/workflow-panel";
 
 export const metadata: Metadata = { title: "Quotation" };
@@ -38,6 +40,7 @@ const EVENT_LABEL: Record<string, string> = {
   CANCELLED: "Cancelled",
   COPIED: "Started as a copy",
   EXTRA_KM: "Extra distance set by the Manager",
+  PROMOTION: "Special offer set by the Manager",
   DAY_EXTRA_KM: "Extra touring distance on a day set by the Manager",
   DEFAULT_DISTANCES: "Default distances changed by the Manager",
   ARRIVAL_CHARGES: "Arrival day charge amounts set by the Manager",
@@ -70,7 +73,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           activities: Object.fromEntries(plan.activities.flatMap((a) => (a.attractionId && attractionsWithPhotos.has(a.attractionId) ? [[a.id, a.attractionId] as const] : []))),
         }
       : undefined;
-  const promotions = q.can.edit && q.pricingBasis === "PLAN" ? await promotionOptions(actor, id) : [];
+  // ADR 0073: the Manager applies the special offer (while reviewing, or on a plan of their own); an Agent is not shown one
+  const promotions = (q.can.edit || q.can.review) && q.pricingBasis === "PLAN" && !q.agentView ? await promotionOptions(actor, id) : [];
   // the default distances the Manager may take off this quotation (ADR 0051)
   const defaultDistances =
     q.can.addMisc && plan.tripType !== "ACCOMMODATION_ONLY"
@@ -79,7 +83,8 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
   const booking = q.status !== "DRAFT" && q.status !== "SUBMITTED" ? await getBooking(actor, id) : null;
   const documents = booking?.booking && ["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status) ? await listDocuments(actor, id) : [];
   // The Agent who owns the quotation, the Manager and Head Office share its itinerary (ADR 0027)
-  const mayShare = ((hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && q.agentId === actor.id) || hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) && ["FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
+  // ADR 0073: an Agent shares the itinerary only once the Manager has confirmed the tour (not before)
+  const mayShare = ((hasPermission(actor, PERMISSIONS.BOOKING_MANAGE) && q.agentId === actor.id && (actor.role !== "AGENT" || AGENT_MAY_SHARE.includes(q.status))) || hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) && ["FINALIZED", "AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(q.status);
   const links = mayShare ? await listClientLinks(actor, id) : [];
   const errors = priced.issues.filter((i) => i.severity === "error");
   const showIssues = (q.can.edit || q.can.review) && priced.issues.length > 0;
@@ -99,9 +104,11 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
                 Edit the plan
               </Link>
             ) : null}
-            <Link href={`/print/quotations/${id}`} target="_blank" className={buttonClass("secondary")}>
-              Print or save as PDF
-            </Link>
+            {q.agentView && !AGENT_MAY_SHARE.includes(q.status) ? null : (
+              <Link href={`/print/quotations/${id}`} target="_blank" className={buttonClass("secondary")}>
+                Print or save as PDF
+              </Link>
+            )}
           </>
         }
       />
@@ -166,7 +173,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           />
         </Card>
 
-        {q.can.edit && q.pricingBasis === "PLAN" ? <PricingPanel quotation={q} promotions={promotions} /> : null}
+        {q.can.edit && q.pricingBasis === "PLAN" && !q.agentView ? <PricingPanel quotation={q} promotions={promotions} /> : null}
         {q.pricingBasis === "SHEET" && q.can.seeSheet ? (
           <Alert tone="info">
             This quotation is priced on the costing sheet{priced.perPerson ? `: ${formatUsd(priced.perPerson.cents)} per person (${priced.perPerson.option}, twin share)` : ""}.{" "}
@@ -180,7 +187,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           <h2 id="quote-heading" className="text-lg font-extrabold">
             Quotation
           </h2>
-          {q.seePrices ? <QuoteTable priced={priced} showMargin={q.pricingBasis !== "SHEET" || q.can.seeSheet} /> : <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">Prices are not shown to your role.</p>}
+          {q.agentView ? <AgentRates view={q.agentView} currency={priced.currency} frozen={q.frozen} /> : q.seePrices ? <QuoteTable priced={priced} showMargin={q.pricingBasis !== "SHEET" || q.can.seeSheet} /> : <p className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">Prices are not shown to your role.</p>}
           <div className="rounded-lg border border-line bg-surface p-4 text-sm">
             <KeyValue
               items={[
@@ -198,6 +205,7 @@ export default async function QuotationPage({ params, searchParams }: PageProps<
           <ReviewPanel
             quotation={q}
             defaultDistances={defaultDistances}
+            promotions={promotions}
             destinations={plan.destinations.map((d, i) => ({ id: d.destinationId, name: priced.stays.find((s) => s.position === i)?.destination ?? `Destination ${i + 1}`, nights: d.nights }))}
           />
         ) : null}

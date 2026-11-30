@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import { getCityTours, saveCityTour } from "@/modules/citytour/server";
@@ -90,9 +90,9 @@ describe("city tours on a quotation (ADR 0015)", () => {
 
   it("ticking it charges each paid default stop as its own line per guest; free stops cost nothing; VAT-included is not taxed again", async () => {
     const id = await draft();
-    const before = (await getQuotation(agent.user, id)).priced;
+    const before = (await getQuotation(await adminUser(), id)).priced;
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [] });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(await adminUser(), id);
     const l = lines(q);
     expect(l.map((x) => [x.label, x.quantity, x.unitCents, x.taxable])).toEqual([
       ["Kandy City Tour: Gangaramaya", 2, 200, true],
@@ -157,16 +157,16 @@ describe("city tours on a quotation (ADR 0015)", () => {
   it("a SAARC guest pays the SAARC fee where there is one and the Foreign fee where it is blank; with that rule off, the blank stop cannot be priced", async () => {
     await getDb().insert(md.nationality).values({ code: "IN", name: "India", feeClass: "SAARC" });
     const id = await draft();
-    const trip = (await getQuotation(agent.user, id)).plan;
+    const trip = (await getQuotation(await adminUser(), id)).plan;
     await saveTrip(agent.user, id, { clientName: trip.clientName, notes: "", tripType: trip.tripType, nationality: "IN", startDate: trip.startDate!, endDate: trip.endDate!, arrivalFlight: "UL504", arrivalTime: "08:00", departureFlight: "UL505", departureTime: "22:00", adults: 2, kidAges: [], infants: 0 });
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [] });
     // Gangaramaya has a SAARC fee ($1); Lotus Tower is blank, so it is the Foreign fee ($24)
-    let q = await getQuotation(agent.user, id);
+    let q = await getQuotation(await adminUser(), id);
     expect(lines(q).map((x) => x.unitCents)).toEqual([100, 2400]);
     expect(q.priced.issues.some((i) => i.message.includes("Kandy City Tour"))).toBe(false);
     // Head Office turns the rule off: the blank fee is not guessed, and the quotation says which stop
     await saveSettings("admin", [{ key: "citytour.saarc_blank_same_as_foreign", value: "false", version: 0 }]);
-    q = await getQuotation(agent.user, id);
+    q = await getQuotation(await adminUser(), id);
     const issue = q.priced.issues.find((i) => i.message.includes("Kandy City Tour"))!;
     expect(issue.severity).toBe("error");
     expect(issue.message).toContain("No SAARC fee is set for Lotus Tower");
@@ -184,7 +184,7 @@ describe("city tours on a quotation (ADR 0015)", () => {
         { id: tour.stops["Pettah Market"], ...free("Pettah Market", "ON_REQUEST") },
       ],
     });
-    const priced = await getQuotation(agent.user, id);
+    const priced = await getQuotation(await adminUser(), id);
     expect(lines(priced).map((x) => x.unitCents)).toEqual([100, 1200]);
     expect(priced.priced.issues.some((i) => i.message.includes("Kandy City Tour"))).toBe(false);
   });
@@ -207,7 +207,7 @@ describe("what a city tour charges a group (ADR 0015)", () => {
     const id = await draft();
     await party(id, 2, [5, 8]);
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [] });
-    expect(lines(await getQuotation(agent.user, id)).map((x) => [x.label, x.quantity, x.unitCents])).toEqual([
+    expect(lines(await getQuotation(await adminUser(), id)).map((x) => [x.label, x.quantity, x.unitCents])).toEqual([
       ["Kandy City Tour: Temple, adults", 2, 1000],
       ["Kandy City Tour: Temple, children", 2, 400],
       ["Kandy City Tour: Museum", 4, 600], // a blank child fee is the adult fee
@@ -219,7 +219,7 @@ describe("what a city tour charges a group (ADR 0015)", () => {
     const id = await draft();
     await party(id, 7, []);
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [ids["Safari"]!] });
-    const l = lines(await getQuotation(agent.user, id));
+    const l = lines(await getQuotation(await adminUser(), id));
     expect(l.map((x) => [x.label, x.quantity, x.unitCents])).toEqual([
       ["Kandy City Tour: Safari", 7, 3500],
       ["Kandy City Tour: Safari: 2 groups of up to 6", 2, 5500],
@@ -231,7 +231,7 @@ describe("what a city tour charges a group (ADR 0015)", () => {
     const ids = await withStops([{ name: "Hanuman Temple", kind: "ON_REQUEST", foreign: "1", chargeKind: "TUK_TUK", paidOnSite: true, taxIncluded: true }]);
     const id = await draft();
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [ids["Hanuman Temple"]!] });
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(await adminUser(), id);
     expect(lines(q).map((x) => [x.label, x.quantity, x.unitCents])).toEqual([["Kandy City Tour: Hanuman Temple (Tuk Tuk)", 2, 100]]);
     const entry = q.priced.itinerary.find((d) => d.date === "2027-01-11")!.timeline.find((t) => t.text.startsWith("Kandy City Tour"))!;
     expect(entry.text).toContain("Hanuman Temple (entrance paid at the site)");

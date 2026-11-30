@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { formatUsd } from "@/modules/shared";
-import { STEPS, stepApplies, type Issue, type PricedQuotation, type StepNumber } from "@/modules/quotation";
+import { STEPS, stepApplies, type AgentView, type Issue, type PricedQuotation, type StepNumber } from "@/modules/quotation";
 import { Card } from "@/components/ui/layout";
+import { RateRows } from "./agent-rates";
 
 export const stepHref = (id: number, n: StepNumber) => (n === 7 ? `/quotations/${id}` : `/quotations/${id}/plan/${STEPS[n - 1]!.slug}`);
 
@@ -44,8 +45,41 @@ export function Stepper({ id, current, tripType, reached, issues, editable }: { 
 }
 
 /** FR-8.3: the running cost, always in view while the plan is built. */
-export function RunningCost({ priced, id }: { priced: PricedQuotation; id: number }) {
+export function RunningCost({ priced, id, agentView = null }: { priced: PricedQuotation; id: number; agentView?: AgentView | null }) {
   const errors = priced.issues.filter((i) => i.severity === "error").length;
+  // ADR 0073: an Agent is not shown the running cost: only the rate per person once the plan is complete
+  if (agentView) {
+    return (
+      <aside className="rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-4">
+        <div className="text-xs font-bold uppercase tracking-wider text-muted">Rate per person</div>
+        <div className="mt-3">
+          {agentView.rates ? <RateRows rates={agentView.rates} roomBased={agentView.roomBased} /> : <p className="text-sm text-muted">The rates appear once the plan is complete.</p>}
+        </div>
+        <div className="mt-1 text-xs text-muted">
+          US dollars{priced.summary.guests ? ` for ${priced.summary.guests} guest${priced.summary.guests === 1 ? "" : "s"}` : ""}
+          {priced.summary.nights ? `, ${priced.summary.nights} nights` : ""}
+          {priced.summary.season ? `, ${priced.summary.season.toLowerCase()} season` : ""}
+        </div>
+        {priced.summary.totalKm > 0 ? (
+          <div className="mt-3 flex items-baseline justify-between gap-3 border-t border-divider pt-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-muted">Distance</span>
+            <span className="text-xl font-extrabold tabular-nums">{priced.summary.totalKm.toLocaleString("en-US")} km</span>
+          </div>
+        ) : null}
+        {priced.summary.vehicle ? (
+          <dl className="mt-3 flex flex-col gap-1 border-t border-divider pt-3 text-sm">
+            <Row label="Vehicle" value={priced.summary.vehicle} />
+          </dl>
+        ) : null}
+        <p className={`mt-3 text-xs font-semibold ${errors ? "text-brand-ink" : "text-status-confirmed-fg"}`}>
+          {errors ? `${errors} thing${errors === 1 ? "" : "s"} to fix before it can be sent` : "Complete: ready to send to your Manager"}
+        </p>
+        <Link href={`/quotations/${id}`} className="mt-1 inline-block text-xs font-semibold text-link hover:text-link-hover">
+          Open the quotation
+        </Link>
+      </aside>
+    );
+  }
   return (
     <aside className="rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-4">
       <div className="text-xs font-bold uppercase tracking-wider text-muted">Running cost</div>
@@ -108,13 +142,13 @@ export function IssueList({ issues, id, only }: { issues: Issue[]; id: number; o
   );
 }
 
-export function StepFrame({ id, priced, children, stepper }: { id: number; priced: PricedQuotation; children: React.ReactNode; stepper: React.ReactNode }) {
+export function StepFrame({ id, priced, agentView = null, children, stepper }: { id: number; priced: PricedQuotation; agentView?: AgentView | null; children: React.ReactNode; stepper: React.ReactNode }) {
   return (
     <>
       {stepper}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <div className="flex min-w-0 flex-col gap-6">{children}</div>
-        <RunningCost priced={priced} id={id} />
+        <RunningCost priced={priced} id={id} agentView={agentView} />
       </div>
     </>
   );

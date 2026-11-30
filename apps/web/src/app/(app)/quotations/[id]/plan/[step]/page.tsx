@@ -167,6 +167,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
             others={others}
             mealPlans={mealPlans.map((m) => ({ code: m.code, name: m.name }))}
             filter={filter}
+            bandLimits={q.agentView ? { low: Number(await getSetting("pricing.hotel_band_low_usd")), mid: Number(await getSetting("pricing.hotel_band_mid_usd")) } : null}
           />
         );
       }
@@ -273,7 +274,7 @@ export default async function PlanStepPage({ params, searchParams }: PageProps<"
           </>
         }
       />
-      <StepFrame id={id} priced={priced} stepper={<Stepper id={id} current={n} tripType={plan.tripType} reached={q.step} issues={priced.issues} editable />}>
+      <StepFrame id={id} priced={priced} agentView={q.agentView} stepper={<Stepper id={id} current={n} tripType={plan.tripType} reached={q.step} issues={priced.issues} editable />}>
         {one(sp.saved) ? <Alert tone="success">Draft saved. {plan.startDate ? `Dates: ${shortDate(plan.startDate)} onwards.` : ""}</Alert> : null}
         {q.lastComment && q.status === "DRAFT" && n === 1 ? (
           <Alert tone="info">

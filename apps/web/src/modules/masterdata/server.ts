@@ -169,6 +169,7 @@ export {
   saveSeason,
 } from "./manage-other";
 export type { InfoCategory, InfoInput, PackageInput, PromotionInput, RestaurantInput, SeasonInput } from "./manage-other";
+export { agentCompanyMarkupFor, listAgentCompanyMarkups, setAgentCompanyMarkup } from "./agent-markup";
 export { listTechnicalVisitCategories, listTechnicalVisitPlaces, saveTechnicalVisitCategory, saveTechnicalVisitPlace } from "./technical-visits";
 export type { TechnicalVisitCategory, TechnicalVisitCategoryInput, TechnicalVisitPlace, TechnicalVisitPlaceInput } from "./technical-visits";
 export { deleteSpecialRate, getSpecialRate, hotelsWithSpecialRate, listSpecialItems, listSpecialRates, listSpecialRatesOfHotel, saveSpecialItem, saveSpecialRate, specialItemsFor, specialRatesAt, venueNames, venueOptions } from "./special";

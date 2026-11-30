@@ -9,10 +9,9 @@ import { getSetting } from "@/modules/settings/server";
 import { DomainError, lkrToUsd, parseUsd } from "@/modules/shared";
 import { audit, getDb, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canView, forbidden, notFound } from "./access";
-import { loadFacts } from "./facts";
+import { eligiblePromotions, loadFacts } from "./facts";
 import { planSchema, TRANSPORT_COST_KINDS, TRANSPORT_COST_KINDS_OFFERED, tripDates, type Plan } from "./plan";
-import { columnsFor, loadAdditions, priceAndCorrect, recordEvent } from "./service";
-import { pricingSheet } from "./sheet-pricing";
+import { columnsFor, loadAdditions, priceRow, recordEvent } from "./service";
 import { quotation, quotationMiscCost } from "./schema";
 
 type Row = typeof quotation.$inferSelect;
@@ -27,7 +26,7 @@ async function load(tx: Tx, actor: SessionUser, id: number): Promise<Row> {
 /** Keep the stored price in step after a cost is added or removed. */
 async function reprice(tx: Tx, row: Row) {
   // On a quotation priced by the costing sheet, the Manager's extra distance is part of the sheet's kilometres.
-  const { plan, priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), pricingSheet(row));
+  const { plan, priced } = await priceRow(tx, row, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
   await tx
     .update(quotation)
     .set({ priced, totalCents: priced.totalCents, ...(row.pricingBasis === "SHEET" ? columnsFor(plan, priced) : {}), updatedAt: new Date(), version: row.version + 1 })
@@ -36,7 +35,7 @@ async function reprice(tx: Tx, row: Row) {
 
 /** Like `reprice`, for a change to the plan itself (the reviewer's driver costs and extra touring distance): the plan is saved as well as the price. */
 async function repricePlan(tx: Tx, row: Row, plan: Plan) {
-  const { plan: corrected, priced } = await priceAndCorrect(tx, plan, await loadAdditions(tx, row.id), pricingSheet(row));
+  const { plan: corrected, priced } = await priceRow(tx, row, plan, await loadAdditions(tx, row.id));
   await tx
     .update(quotation)
     .set({ plan: corrected, priced, ...columnsFor(corrected, priced), updatedAt: new Date(), version: row.version + 1 })
@@ -328,4 +327,23 @@ export async function quoteExpresswayToll(actor: SessionUser, quotationId: numbe
   const named = asked.map((j) => `${j.entrance} to ${j.exit}${j.back ? " and back" : ""}`).join(" + ");
   const note = `${named}, ${label}, ${rupees(totalLkr)}`.length <= 80 ? `${named}, ${label}, ${rupees(totalLkr)}` : `${asked.length} expressway journeys, ${label}, ${rupees(totalLkr)}`;
   return { category, categoryName: categoryRow?.name ?? label, journeys, totalLkr, amountUsd: (cents / 100).toFixed(2), usdToLkr, note };
+}
+
+/**
+ * ADR 0073: the Manager applies a special offer (an Agent does not choose one, and does not see the discount). It is the reviewer's tool while a quotation is
+ * Submitted, and the owner's on a plan of their own. A blank offer removes it.
+ */
+export async function setReviewPromotion(actor: SessionUser, quotationId: number, promotionId: number | null): Promise<void> {
+  await getDb().transaction(async (tx) => {
+    const row = await load(tx, actor, quotationId);
+    if (row.pricingBasis === "SHEET") throw new DomainError("sheet", "This quotation is priced on the costing sheet, which has no special offers.");
+    const plan = planSchema.parse(row.plan);
+    if (promotionId !== null && plan.promotionId !== promotionId) {
+      const ok = (await eligiblePromotions(plan, tx)).some((p) => p.id === promotionId);
+      if (!ok) throw new DomainError("invalid", "That offer has expired, has not started, or does not apply to this trip.", { promotionId: "Not available for this trip" });
+    }
+    await repricePlan(tx, row, { ...plan, promotionId });
+    await recordEvent(tx, quotationId, actor.id, "PROMOTION", promotionId === null ? "Removed" : null, { promotionId });
+    await audit(tx, { actor: actor.id, action: "quotation.promotion_set", subjectType: "quotation", subjectId: String(quotationId), detail: { promotionId } });
+  });
 }

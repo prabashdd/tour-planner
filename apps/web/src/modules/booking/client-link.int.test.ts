@@ -6,7 +6,7 @@ import { makeUser, resetDatabase } from "@/test/db";
 import * as md from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
-import { approveQuotation, cancelQuotation, createQuotation, submitForReview } from "@/modules/quotation/server";
+import { approveQuotation, cancelQuotation, createQuotation, quotation, submitForReview } from "@/modules/quotation/server";
 import { clientPicture, createClientLink, listClientLinks, revokeClientLink, viewSharedItinerary } from "./server";
 import { clientLink } from "./schema";
 
@@ -35,10 +35,18 @@ beforeEach(async () => {
   admin = await makeUser("ADMIN");
 });
 
-async function finalized() {
+/** Approved by the Manager (Finalized). */
+async function approved() {
   const id = await completeDraft(w, agent.user, { markup: 10 });
   await submitForReview(agent.user, id);
   await approveQuotation(manager.user, id);
+  return id;
+}
+
+/** The tour confirmed by the Manager: an Agent may share the itinerary from here (ADR 0073). */
+async function finalized() {
+  const id = await approved();
+  await getDb().update(quotation).set({ status: "CONFIRMED" }).where(eq(quotation.id, id));
   return id;
 }
 
@@ -58,6 +66,17 @@ describe("the client's itinerary link (FR-14.1)", () => {
     expect(text).not.toMatch(/sellCents|costCents|markup|totalCents|unitCents|\$\d/);
     // nothing meant for the planner: timing warnings and "may not fit" flags
     expect(seen.itinerary.days.every((d) => d.warnings.length === 0 && d.timeline.every((t) => !("flag" in t)))).toBe(true);
+  });
+
+  it("an Agent cannot share the itinerary before the Manager has confirmed the tour (ADR 0073)", async () => {
+    const id = await approved();
+    expect((await fails(createClientLink(agent.user, id))).code).toBe("state");
+    await createClientLink(manager.user, id); // the Manager still can
+    expect(await listClientLinks(agent.user, id)).toEqual([]);
+    expect(await listClientLinks(manager.user, id)).toHaveLength(1);
+    await getDb().update(quotation).set({ status: "CONFIRMED" }).where(eq(quotation.id, id));
+    await createClientLink(agent.user, id);
+    expect(await listClientLinks(agent.user, id)).toHaveLength(2);
   });
 
   it("counts the views for the Agent", async () => {
@@ -94,8 +113,8 @@ describe("the client's itinerary link (FR-14.1)", () => {
   });
 
   it("stops working when the quotation is cancelled", async () => {
-    const id = await finalized();
-    const link = await createClientLink(agent.user, id);
+    const id = await approved();
+    const link = await createClientLink(manager.user, id);
     await cancelQuotation(agent.user, id, "No longer wanted");
     expect(await viewSharedItinerary(link.token, "1.2.3.4")).toEqual({ ok: false, reason: "invalid" });
     await revokeClientLink(agent.user, id, link.id); // and can still be switched off

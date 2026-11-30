@@ -16,6 +16,7 @@ const SECTIONS = [
   { href: "/admin/master-data/special-requests", label: "Special requests" },
   { href: "/admin/master-data/arrival-charges", label: "Arrival charges" },
   { href: "/admin/master-data/technical-visits", label: "Technical visits" },
+  { href: "/admin/master-data/agent-markup", label: "Agent markup" },
   { href: "/admin/master-data/packages", label: "Packages" },
   { href: "/admin/master-data/promotions", label: "Promotions" },
   { href: "/admin/master-data/info", label: "Info articles" },

@@ -3,7 +3,7 @@
  * trip-detail checks) and replaces the price with the sheet's: the lines, the totals, the checks that decide whether it can
  * be sent. Pure: tested with hand-made sheets.
  */
-import { computeSheet, sheetIssues, sheetLines } from "./engine/sheet-engine";
+import { computeSheet, sheetIssues, sheetLines, toCents } from "./engine/sheet-engine";
 import type { ItineraryDay } from "./engine/itinerary";
 import type { Issue, PricedQuotation } from "./engine/types";
 import { addDaysIso, type Plan } from "./plan";
@@ -93,6 +93,8 @@ export function priceFromSheet(built: PricedQuotation, plan: Plan, sheetAsSaved:
     ...built,
     basis: "SHEET",
     perPerson: selected ? { cents: pricing.perPersonCents, option: selected.name, ...(pricing.perChildCents ? { childCents: pricing.perChildCents } : {}) } : undefined,
+    // ADR 0073: what an Agent is shown: the sheet's price per person for a double, with its single supplement and triple reduction
+    occupancyRates: selected && pricing.perPersonCents ? { single: pricing.perPersonCents + toCents(selected.singleSupplement), double: pricing.perPersonCents, triple: pricing.perPersonCents - toCents(selected.tripleReduction) } : undefined,
     lines: pricing.lines,
     costCents: pricing.costCents,
     markupPercent: pricing.effectiveMarkupPercent,

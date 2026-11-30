@@ -7,6 +7,7 @@ import { getItineraryForClient, type ClientItinerary } from "@/modules/quotation
 import { pictureIds, tripPictures, type TripPictures } from "./pictures";
 import type { WrittenItinerary } from "./itinerary-prompt";
 import { issuedWrittenForQuotation } from "./written-store";
+import { AGENT_SHARE_STATUSES } from "@/modules/quotation";
 import { getQuotation } from "@/modules/quotation/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb } from "@/modules/shared/server";
@@ -25,6 +26,8 @@ const maySharePeople = (actor: SessionUser, q: { agentId: string }) => (hasPermi
 async function assertMayShare(actor: SessionUser, quotationId: number) {
   const q = await getQuotation(actor, quotationId); // "not found" for anyone who may not see it
   if (!maySharePeople(actor, q)) throw forbidden();
+  // ADR 0073: an Agent shares the itinerary only once the Manager has confirmed the tour
+  if (actor.role === "AGENT" && !AGENT_SHARE_STATUSES.includes(q.status)) throw new DomainError("state", "You can share the itinerary once your Manager has confirmed the tour.");
   if (!SHARE_STATUSES.includes(q.status)) throw new DomainError("state", "The itinerary can be shared once the quotation is Finalized.");
   return q;
 }
@@ -33,6 +36,7 @@ async function assertMayShare(actor: SessionUser, quotationId: number) {
 export async function listClientLinks(actor: SessionUser, quotationId: number): Promise<ClientLinkView[]> {
   const q = await getQuotation(actor, quotationId);
   if (!maySharePeople(actor, q)) return [];
+  if (actor.role === "AGENT" && !AGENT_SHARE_STATUSES.includes(q.status)) return [];
   const rows = await getDb().select().from(clientLink).where(and(eq(clientLink.quotationId, quotationId), isNull(clientLink.revokedAt))).orderBy(desc(clientLink.createdAt));
   return rows.map((r) => ({ id: r.id, token: r.token, createdAt: r.createdAt, lastViewedAt: r.lastViewedAt, views: r.views }));
 }

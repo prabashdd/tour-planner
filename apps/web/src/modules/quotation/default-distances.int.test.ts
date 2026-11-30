@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { listDefaultDistances, saveDefaultDistance } from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
@@ -38,9 +38,9 @@ async function seedDefaults() {
 describe("default distances (ADR 0051)", () => {
   it("every tour with transport has the two first and the two last drives, costed like any other distance, on the first and the last day", async () => {
     const without = await completeDraft(w, agent.user, { markup: 0 });
-    const base = await getQuotation(agent.user, without);
+    const base = await getQuotation(await adminUser(), without);
     await seedDefaults();
-    const q = await getQuotation(agent.user, without);
+    const q = await getQuotation(await adminUser(), without);
     const lines = q.priced.lines.filter((l) => l.key.startsWith("default-"));
     expect(lines.map((l) => [l.label.replace(/^.*?: /, ""), l.quantity, l.day])).toEqual([
       ["Garage to Colombo", 10, "2027-01-10"],

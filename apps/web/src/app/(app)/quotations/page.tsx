@@ -40,7 +40,8 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
   const page = Math.max(Number(one(sp.page)) || 1, 1);
   const [result, counts] = await Promise.all([listQuotations(actor, { status, q, page, awaitingMyReview: awaiting }), quotationCounts(actor)]);
   const canCreate = hasPermission(actor, PERMISSIONS.QUOTATION_CREATE);
-  const seePrices = hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
+  // ADR 0073: an Agent sees the rate per person on a quotation, not a total in the list
+  const seePrices = actor.role !== "AGENT" && hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
   const showAgent = !canCreate || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_TEAM) || hasPermission(actor, PERMISSIONS.QUOTATION_VIEW_ALL);
   const select = "h-11 rounded-md border border-line-input bg-surface px-3 text-sm";
   const label = "flex flex-col gap-1 text-xs font-bold uppercase tracking-wider text-muted";

@@ -386,6 +386,13 @@
       "when": 1796019917549,
       "tag": "0054_quotation_agent_company",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796037777248,
+      "tag": "0055_agent_company_markup",
+      "breakpoints": true
     }
   ]
 }

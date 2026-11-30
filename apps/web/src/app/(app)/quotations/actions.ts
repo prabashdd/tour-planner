@@ -21,6 +21,7 @@ import {
   quoteExpresswayToll,
   removeActivity,
   removeMiscCost,
+  setReviewPromotion,
   removeStay,
   removeTransportCost,
   returnToAgent,
@@ -570,6 +571,19 @@ export async function addGuideAccommodationAction(_previous: FormState, formData
   }
   revalidatePath(`/quotations/${id}`, "layout");
   return OK("Guide accommodation added.");
+}
+
+/** ADR 0073: the Manager applies (or removes) a special offer while reviewing; an Agent does not choose one and does not see the discount. */
+export async function setReviewPromotionAction(_previous: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requirePermission(PERMISSIONS.QUOTATION_MISC_COSTS);
+  const id = quotationId(formData);
+  try {
+    await setReviewPromotion(actor, id, intOrNull(formData, "promotionId"));
+  } catch (error) {
+    return errorState(error, formData);
+  }
+  revalidatePath(`/quotations/${id}`, "layout");
+  return OK("Saved.");
 }
 
 export async function removeMiscCostAction(_previous: FormState, formData: FormData): Promise<FormState> {

@@ -35,10 +35,10 @@ export async function TransportExtras({ quotation }: { quotation: QuotationView 
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 text-sm">
                 <span>
                   <strong>{TRANSPORT_COST_LABEL[c.kind]}</strong>
-                  {c.label ? `: ${c.label}` : ""}
+                  {c.label && !quotation.agentView ? `: ${c.label}` : ""}
                 </span>
                 <span className="flex items-center gap-3">
-                  <span className="font-semibold tabular-nums">{formatUsd(c.amountCents)}</span>
+                  {quotation.agentView ? null : <span className="font-semibold tabular-nums">{formatUsd(c.amountCents)}</span>}
                   {editable ? (
                     <ActionForm action={removeTransportCostAction} className="inline">
                       <input type="hidden" name="quotationId" value={quotation.id} />

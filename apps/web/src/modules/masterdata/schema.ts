@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  uuid,
 } from "drizzle-orm/pg-core";
 
 export const masterdataSchema = pgSchema("masterdata");
@@ -940,4 +941,22 @@ export const technicalVisitPlace = masterdataSchema.table(
       sql`(${t.routeKind} = 'EN_ROUTE' and ${t.toDestinationId} is not null and ${t.toDestinationId} <> ${t.fromDestinationId}) or (${t.routeKind} = 'IN_CITY' and ${t.toDestinationId} is null)`,
     ),
   ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Markup of an Agent company (ADR 0073)
+// ---------------------------------------------------------------------------------------------------------------------
+/**
+ * The markup the system adds to a quotation for an Agent company, set by a Manager or Head Office. Agents never see costs or set a markup (ADR 0073); a company
+ * with no row here gets the default in Settings. `company_id` is the identity module's company, by number, with no foreign key (modules do not read each other's tables).
+ */
+export const agentCompanyMarkup = masterdataSchema.table(
+  "agent_company_markup",
+  {
+    companyId: uuid("company_id").primaryKey(),
+    markupPercent: numeric("markup_percent", { precision: 5, scale: 2 }).notNull(),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("agent_company_markup_range", sql`${t.markupPercent} >= 0 and ${t.markupPercent} <= 100`)],
 );

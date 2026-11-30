@@ -7,7 +7,6 @@ import { bookingResources } from "@/modules/booking/server";
 import type { SessionUser } from "@/modules/identity";
 import { badgeFor, STATUS_LABEL, STEPS } from "@/modules/quotation";
 import { agentOverview, getQuotation, quotationCounts, type AgentOverview, type NeedsItem, type UpcomingTour } from "@/modules/quotation/server";
-import { formatUsd } from "@/modules/shared";
 
 const TIME_ZONE = "Asia/Colombo";
 
@@ -127,7 +126,7 @@ function Tiles({ overview }: { overview: AgentOverview }) {
     {
       label: "Awaiting the client",
       value: String(overview.awaitingClient),
-      caption: overview.awaitingClient ? `${formatUsd(overview.awaitingClientCents)} quoted` : "Nothing waiting",
+      caption: overview.awaitingClient ? "Quoted, waiting for an answer" : "Nothing waiting",
       href: "/quotations?status=FINALIZED",
     },
     { label: "Active bookings", value: String(overview.active), caption: "Booked or being booked", href: "/quotations?status=BOOKINGS" },

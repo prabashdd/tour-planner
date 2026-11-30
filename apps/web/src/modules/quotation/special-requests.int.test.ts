@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import { hotelsWithSpecialRate, listSpecialRatesOfHotel, saveRestaurant, saveSpecialItem, saveSpecialRate, venueOptions } from "@/modules/masterdata/server";
 import * as md from "@/modules/masterdata/schema";
@@ -87,7 +87,7 @@ describe("special requests for a group of 11 or more (ADR 0049)", () => {
   it("prices a full day conference at the hotel the group sleeps in, per person for the package and once for an add-on", async () => {
     const id = await groupDraft();
     await saveSpecialRequests(agent.user, id, [conference({ addOnIds: [items["LED Panel"]!] })]);
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(await adminUser(), id);
     const lines = q.priced.lines.filter((l) => l.section === "SPECIAL");
     // 11 adults pay, the infant does not; the add-on is charged once
     expect(lines.map((l) => [l.label, l.quantity, l.unitCents, l.costCents])).toEqual([
@@ -103,14 +103,14 @@ describe("special requests for a group of 11 or more (ADR 0049)", () => {
   it("a gala dinner can be at a restaurant of the destination, with its own rates", async () => {
     const id = await groupDraft();
     await saveSpecialRequests(agent.user, id, [{ event: "GALA_DINNER", date: "2027-01-11", venue: "RESTAURANT", restaurantId: galaRestaurant, addOnIds: [items["DJ"]!] }]);
-    const lines = (await getQuotation(agent.user, id)).priced.lines.filter((l) => l.section === "SPECIAL");
+    const lines = (await getQuotation(await adminUser(), id)).priced.lines.filter((l) => l.section === "SPECIAL");
     expect(lines.map((l) => [l.label, l.costCents])).toEqual([
       ["Gala Dinner at Garden Grill", 11 * 4000],
       ["DJ (Gala Dinner)", 18000],
     ]);
     // at the hotel the same dinner costs the hotel's price
     await saveSpecialRequests(agent.user, id, [{ event: "GALA_DINNER", date: "2027-01-11", venue: "HOTEL", restaurantId: null, addOnIds: [items["DJ"]!] }]);
-    expect((await getQuotation(agent.user, id)).priced.lines.filter((l) => l.section === "SPECIAL").map((l) => [l.label, l.costCents])).toEqual([
+    expect((await getQuotation(await adminUser(), id)).priced.lines.filter((l) => l.section === "SPECIAL").map((l) => [l.label, l.costCents])).toEqual([
       ["Gala Dinner at Hill Hotel", 11 * 5500],
       ["DJ (Gala Dinner)", 20000],
     ]);
@@ -123,7 +123,7 @@ describe("special requests for a group of 11 or more (ADR 0049)", () => {
     await saveSpecialRate(ACTOR, null, { eventCode: "FULL_DAY_CONFERENCE", itemId: null, venue: "HOTEL", venueId: rock, per: "PERSON", amount: "60" });
     // 2027-01-11 the group sleeps in Kandy (Hill Hotel); the conference is held at the Rock Hotel
     await saveSpecialRequests(agent.user, id, [conference({ propertyId: rock })]);
-    const q = await getQuotation(agent.user, id);
+    const q = await getQuotation(await adminUser(), id);
     expect(q.plan.specialRequests[0]).toMatchObject({ venue: "HOTEL", propertyId: rock });
     expect(q.priced.lines.filter((l) => l.section === "SPECIAL").map((l) => [l.label, l.costCents])).toEqual([["Full Day Conference at Rock Hotel", 11 * 6000]]);
     expect(q.itinerary[1]!.specials![0]).toContain("at Rock Hotel");

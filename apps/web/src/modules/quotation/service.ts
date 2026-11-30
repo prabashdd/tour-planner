@@ -5,11 +5,14 @@
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { companyDetailsFor, companyIdsOfUsers, companyNamesForQuotations, namesForQuotations } from "@/modules/identity/server";
+import { agentCompanyMarkupFor } from "@/modules/masterdata/server";
 import { getSetting } from "@/modules/settings/server";
 import { DomainError } from "@/modules/shared";
 import { audit, getDb, publishEvent, type DbOrTx, type Tx } from "@/modules/shared/server";
 import { canAddMisc, canCancel, canEdit, canReview, canSeeSheet, canUseSheet, canView, forbidden, isOwner, notFound, visibilityFilter } from "./access";
+import { entranceFeesOf, hotelBandsOf, type AgentView } from "./agent-view";
 import type { ItineraryDay } from "./engine/itinerary";
+import { occupancyRatesFor } from "./occupancy-rates";
 import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
 import { effectiveFlights, type FlightDetails } from "./flights";
@@ -25,6 +28,9 @@ import { effectiveStatus } from "./status";
 type Row = typeof quotation.$inferSelect;
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** History entries whose comment can hold an amount (ADR 0073). */
+const COST_EVENT_KINDS = new Set(["MISC_ADDED", "MISC_REMOVED", "TRANSPORT_COST_ADDED", "TRANSPORT_COST_REMOVED", "SHEET_ON", "SHEET_OFF", "PROMOTION"]);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Views
@@ -59,6 +65,8 @@ export type QuotationView = {
   frozen: boolean;
   /** False for a reader who may not see prices (Transport, ADR 0040): every amount in `priced` is then zero and the page leaves prices out. */
   seePrices: boolean;
+  /** ADR 0073: for an Agent, what is shown in place of the price (the rates per person, the entrance fees, a band for each hotel); null for everyone else. */
+  agentView: AgentView | null;
   /** What prices it: the Agent's plan, or the Manager's costing sheet (ADR 0007). */
   pricingBasis: "PLAN" | "SHEET";
   step: number;
@@ -137,10 +145,32 @@ export async function priceAndCorrect(db: DbOrTx, plan: Plan, additions: Manager
     facts = await loadFacts(current, db);
   }
   const built = buildQuotation(current, facts, additions);
+  // ADR 0073: the rate per person by room occupancy, kept with the price (the costing sheet has its own)
+  if (!sheet) {
+    const rates = await occupancyRatesFor(current, facts, built.priced, db);
+    if (rates) built.priced.occupancyRates = rates;
+  }
   // A costing sheet, where the Manager uses one, replaces the price; the plan still supplies the itinerary and the trip checks.
   // `planned` is always the plan's own price: the costing sheet reads the Agent's Step 6 places from it.
   if (sheet) return { plan: current, ...built, planned: built.priced, priced: priceFromSheet(built.priced, current, sheet, additions.extraKm), facts };
   return { plan: current, ...built, planned: built.priced, facts };
+}
+
+/**
+ * ADR 0073: the markup of an Agent's quotation is the one a Manager or Head Office set for the Agent's company (Master data > Agent markup), else the default in
+ * Settings; the Agent never sets it. Null for any other quotation (a Manager's or Head Office's own keeps the markup it was given).
+ */
+export async function agentMarkupFor(db: DbOrTx, row: Row): Promise<number | null> {
+  if (row.agentCompanyId) return null;
+  const companyId = (await companyIdsOfUsers([row.agentId])).get(row.agentId);
+  if (!companyId) return null;
+  return (await agentCompanyMarkupFor(companyId, db)) ?? Number(await getSetting("pricing.default_markup_percent", db));
+}
+
+/** Price a stored quotation: `priceAndCorrect`, with an Agent's markup taken from their company (ADR 0073). */
+export async function priceRow(db: DbOrTx, row: Row, plan: Plan, additions: ManagerAdditions, sheet: Sheet | null = pricingSheet(row)) {
+  const markup = await agentMarkupFor(db, row);
+  return priceAndCorrect(db, markup === null ? plan : { ...plan, markupPercent: markup }, additions, sheet);
 }
 
 export function columnsFor(plan: Plan, priced: PricedQuotation) {
@@ -197,7 +227,9 @@ export async function createQuotation(actor: SessionUser, initial: Partial<Plan>
   assertAgent(actor);
   const agentCompanyId = await agentCompanyFor(actor, options.companyId, options.copied);
   return getDb().transaction(async (tx) => {
-    const defaultMarkup = Number(await getSetting("pricing.default_markup_percent", tx));
+    // ADR 0073: the markup the Manager set for the company (an Agent's own, or the one a Manager or Head Office chose), else the default
+    const companyId = actor.role === "AGENT" ? (await companyIdsOfUsers([actor.id])).get(actor.id) : agentCompanyId;
+    const defaultMarkup = (await agentCompanyMarkupFor(companyId, tx)) ?? Number(await getSetting("pricing.default_markup_percent", tx));
     const plan = planSchema.parse({ ...emptyPlan(), markupPercent: defaultMarkup, ...initial });
     const reference = await nextReference(tx);
     const { priced } = await priceAndCorrect(tx, plan, NO_ADDITIONS);
@@ -223,7 +255,7 @@ export async function savePlan(actor: SessionUser, id: number, change: (plan: Pl
     const before = planSchema.parse(row.plan);
     const edited = planSchema.parse(await change(structuredClone(before), tx));
     const additions = await loadAdditions(tx, id);
-    const { plan, priced } = await priceAndCorrect(tx, edited, additions, pricingSheet(row));
+    const { plan, priced } = await priceRow(tx, row, edited, additions);
     const review = reviewDecision(actor.role);
     await tx
       .update(quotation)
@@ -254,6 +286,7 @@ function withoutPrices(p: PricedQuotation): PricedQuotation {
     discountCents: 0,
     totalCents: 0,
     perPerson: undefined,
+    occupancyRates: undefined,
   };
 }
 
@@ -268,7 +301,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   const frozen = row.lockedAt !== null || row.status === "CANCELLED";
   let priced: PricedQuotation;
   if (frozen && row.priced) priced = row.priced;
-  else priced = (await priceAndCorrect(db, plan, additions, pricingSheet(row))).priced;
+  else priced = (await priceRow(db, row, plan, additions)).priced;
 
   const events = await db.select().from(quotationEvent).where(eq(quotationEvent.quotationId, id)).orderBy(asc(quotationEvent.at), asc(quotationEvent.id));
   const names = await namesForQuotations(actor, [row.agentId, ...(row.managerId ? [row.managerId] : []), ...events.map((e) => e.actorId)], { authorizedByQuotation: true });
@@ -278,8 +311,17 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   const [validityDays, paymentTerms] = await Promise.all([getSetting("quotation.validity_days", db), getSetting("quotation.payment_terms", db)]);
   const owner = isOwner(actor, row);
   const editable = canEdit(actor, row);
-  const seePrices = hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
+  // ADR 0073: an Agent sees the rate per person, the entrance fees and a band for each hotel, never the cost, the markup or the hotel rates
+  const isAgentReader = actor.role === "AGENT";
+  const seePrices = !isAgentReader && hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
+  let agentView: AgentView | null = null;
+  if (isAgentReader) {
+    const [low, mid] = await Promise.all([getSetting("pricing.hotel_band_low_usd", db), getSetting("pricing.hotel_band_mid_usd", db)]);
+    agentView = { rates: priced.occupancyRates ?? null, roomBased: plan.tripType !== "TRANSPORT_ONLY", entranceFees: entranceFeesOf(priced), hotelBands: hotelBandsOf(priced, Number(low), Number(mid)) };
+  }
   if (!seePrices) priced = withoutPrices(priced);
+  if (isAgentReader) priced = { ...priced, discounts: [] };
+  const shownPlan: Plan = isAgentReader ? { ...plan, markupPercent: null, promotionId: null } : plan;
   return {
     id: row.id,
     reference: row.reference,
@@ -292,7 +334,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     managerId: row.managerId,
     managerName: row.managerId ? names.get(row.managerId) ?? null : null,
     clientName: plan.clientName,
-    plan,
+    plan: shownPlan,
     flights: effectiveFlights(plan, row.flightDetails),
     flightsEntered: row.flightDetails !== null,
     guestDetails: row.guestDetails ?? null,
@@ -300,6 +342,7 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     itinerary: priced.itinerary,
     frozen,
     seePrices,
+    agentView,
     pricingBasis: row.pricingBasis === "SHEET" ? "SHEET" : "PLAN",
     step: row.step,
     reviewRequired: reviewNeeded,
@@ -310,7 +353,8 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
     paymentTerms: String(paymentTerms),
     misc: seePrices ? misc : [], // amounts: not for a reader without the prices permission
     extraKm: { km: additions.extraKm, note: additions.extraKmNote },
-    events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: e.comment })),
+    // ADR 0073: the comment of a cost event (a toll, an added cost, the costing sheet) can carry an amount, so an Agent is not shown it
+    events: events.map((e) => ({ id: e.id, at: e.at, actorName: names.get(e.actorId) ?? "System", kind: e.kind, comment: isAgentReader && COST_EVENT_KINDS.has(e.kind) ? null : e.comment })),
     can: {
       sheet: canUseSheet(actor, row),
       seeSheet: canSeeSheet(actor, row),
@@ -435,7 +479,7 @@ function canReviewAny(actor: SessionUser): boolean {
 // ---------------------------------------------------------------------------------------------------------------------
 
 async function priceFor(tx: Tx, row: Row) {
-  return priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), pricingSheet(row));
+  return priceRow(tx, row, planSchema.parse(row.plan), await loadAdditions(tx, row.id));
 }
 
 function assertComplete(result: { priced: PricedQuotation }) {
@@ -491,7 +535,7 @@ async function revertReviewerSheet(tx: Tx, row: Row, actor: SessionUser): Promis
     .orderBy(desc(quotationEvent.id))
     .limit(1);
   if (!last || last.kind !== "SHEET_ON" || last.actorId === row.agentId) return; // the owner chose the sheet themselves: it stays
-  const { plan, priced } = await priceAndCorrect(tx, planSchema.parse(row.plan), await loadAdditions(tx, row.id), null);
+  const { plan, priced } = await priceRow(tx, row, planSchema.parse(row.plan), await loadAdditions(tx, row.id), null);
   await tx.update(quotation).set({ pricingBasis: "PLAN", plan, priced, ...columnsFor(plan, priced) }).where(eq(quotation.id, row.id));
   await recordEvent(tx, row.id, actor.id, "SHEET_OFF", "Priced on the plan again: it went back to the Agent");
 }

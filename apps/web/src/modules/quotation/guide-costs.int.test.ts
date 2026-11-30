@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeUser, resetDatabase } from "@/test/db";
+import { adminUser, makeUser, resetDatabase } from "@/test/db";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
 import * as md from "@/modules/masterdata/schema";
 import { listGuideCosts, saveGuideCost } from "@/modules/masterdata/server";
@@ -49,7 +49,7 @@ async function tour(guide: "DRIVER" | "CHAUFFEUR" | "NATIONAL") {
   await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: guide, legKm: [] });
   return id;
 }
-const guideLines = async (id: number) => (await getQuotation(agent.user, id)).priced.lines.filter((l) => l.key.startsWith("guide-")).map((l) => [l.label, l.quantity, l.costCents] as const);
+const guideLines = async (id: number) => (await getQuotation(await adminUser(), id)).priced.lines.filter((l) => l.key.startsWith("guide-")).map((l) => [l.label, l.quantity, l.costCents] as const);
 const rs = (rupees: number) => lkrToUsd(rupees * 100, 333);
 const hotelOffers = (name: "Hill Hotel" | "Rock Hotel", offers: boolean) => getDb().update(md.property).set({ guideAccommodation: offers }).where(eq(md.property.id, w.rooms[name]!.propertyId));
 
@@ -67,7 +67,7 @@ describe("the guide cost scheme (ADR 0052)", () => {
     // the Hill Hotel gives the driver a room: only the 2 nights in Sigiriya are charged
     await hotelOffers("Hill Hotel", true);
     expect((await guideLines(id)).map((l) => [l[0], l[1]])).toEqual([["Driver fee", 5], ["Driver accommodation", 2]]);
-    const detail = (await getQuotation(agent.user, id)).priced.lines.find((l) => l.label === "Driver accommodation")!.detail!;
+    const detail = (await getQuotation(await adminUser(), id)).priced.lines.find((l) => l.label === "Driver accommodation")!.detail!;
     expect(detail).toContain("2 nights at Rs 2,000 a night");
     expect(detail).toContain("Rock Hotel");
     expect(detail).not.toContain("Hill Hotel");

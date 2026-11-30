@@ -1,8 +1,23 @@
 import * as md from "@/modules/masterdata/server";
 import type { SessionUser } from "@/modules/identity";
 import { getDb } from "@/modules/shared/server";
+import { companyIdsOfUsers } from "@/modules/identity/server";
 import { testCompanyId } from "@/test/db";
 import { addActivity, chooseStay, createQuotation, savePricing, saveDestinations, saveTrip } from "@/modules/quotation/server";
+
+/**
+ * Give a quotation a markup the way the system does (ADR 0073): an Agent's is the markup set for their company in Master data, a Manager's or Head Office's own is
+ * set on the quotation.
+ */
+export async function setMarkup(actor: SessionUser, id: number, percent: number) {
+  if (actor.role === "AGENT") {
+    const companyId = (await companyIdsOfUsers([actor.id])).get(actor.id);
+    if (!companyId) throw new Error("the Agent has no company");
+    await md.setAgentCompanyMarkup(actor.id, companyId, percent);
+  } else {
+    await savePricing(actor, id, { markupPercent: percent, promotionId: null });
+  }
+}
 
 /** A small quotation world shared by the integration tests that need a priced, finalizable quotation. */
 export const ACTOR = "11111111-1111-1111-1111-111111111111";
@@ -115,7 +130,7 @@ export async function completeDraft(w: World, actor: SessionUser, opts: { markup
   await chooseStay(actor, id, 0, { ...w.rooms["Hill Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
   await chooseStay(actor, id, 1, { ...w.rooms["Rock Hotel"]!, extraBeds: 0, babyCot: false, inclusionIds: [] });
   await addActivity(actor, id, { date: "2027-01-11", attractionId: w.temple.id, packageId: null, tukTuk: null });
-  await savePricing(actor, id, { markupPercent: opts.markup ?? 10, promotionId: null });
+  await setMarkup(actor, id, opts.markup ?? 10);
   return id;
 }
 

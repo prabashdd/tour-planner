@@ -48,3 +48,5 @@ export type { SheetColumn, SheetIssue, SheetOptions, SheetParty, SheetPricing, S
 export { BIG_VEHICLE_SEATS, OVERRIDABLE, OVERRIDE_LABEL, SHEET_LIMITS, dayRowSchema, emptyDay, emptySheet, entranceLineSchema, newVehicleId, sheetSchema, sheetVehicleSchema, usesFor } from "./sheet";
 export type { DayRow, EntranceLine, HotelChoice, Overridable, Sheet, SheetDefaults, SheetVehicle } from "./sheet";
 export { payingGuests } from "./sheet-pricing";
+export { AGENT_SHARE_STATUSES, hotelBand } from "./agent-view";
+export type { AgentView, Band, EntranceFee, OccupancyRates } from "./agent-view";
