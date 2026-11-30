@@ -91,7 +91,7 @@ export default async function RatesPage({ searchParams }: PageProps<"/admin/mast
               today={today}
               subjects={subjects}
               seasons={seasons.map((s) => ({ id: s.id, label: s.name }))}
-              subjectLabel={info.subject === "none" ? "" : info.subject.replace("_", " ")}
+              subjectLabel={family === "VEHICLE_PER_KM" ? "Vehicle Rate" : info.subject === "none" ? "" : info.subject.replace("_", " ")}
               seasonal={info.seasonal}
               byFeeClass={info.byFeeClass}
               kinds={info.kinds}
