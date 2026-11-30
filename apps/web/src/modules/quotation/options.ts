@@ -204,9 +204,10 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
     const all = (await Promise.all([...ids].map(attractionsAt))).flat();
     const window = windowForDate(plan, facts, date) ?? dayWindow({ isFirst: false, isLast: false, arrivalTime: null, arrivalTransferMin: 0, departureTime: null, departureTransferMin: 0, move: null });
     const today = plan.activities.filter((a) => a.date === date);
-    // A city tour belongs to where the group spends the day: the destination they sleep in. On a move day that is where they arrive, not
-    // the place they leave (whose attractions may still be seen on the way out, but whose city tour would be a day of its own).
-    const offered = await cityToursAt(seg ? [seg.destinationId] : [...ids], date, db);
+    // ADR 0074: a city tour is offered in every place the group is that day: where it sleeps and, on a move day, the place it leaves (a morning tour there before the
+    // drive) as well as the place it arrives at. The tours of where it sleeps come first.
+    const sleepsAt = (tour: { destinationId: number }) => Number(tour.destinationId === seg?.destinationId);
+    const offered = (await cityToursAt([...ids], date, db)).sort((a, b) => sleepsAt(b) - sleepsAt(a));
     const usedMinutes = today.reduce((s, a) => s + (facts.activities.find((f) => f.entry.id === a.id)?.minutes ?? 0), 0);
     days.push({
       date,

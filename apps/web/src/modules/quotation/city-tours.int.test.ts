@@ -73,16 +73,19 @@ describe("city tours on a quotation (ADR 0015)", () => {
     expect(choices.days.find((d) => d.date === "2027-01-13")!.cityTours).toEqual([]);
   });
 
-  it("the suggestion follows where the group is that day: on a move day, the place they arrive, not the one they leave", async () => {
+  it("the suggestion follows where the group is that day: on a move day, the tour of the place they arrive and the one of the place they leave (ADR 0074)", async () => {
     const { id: rock } = await saveCityTour(ACTOR, null, { destinationId: w.sigiriya.id, name: "Sigiriya City Tour", durationMinutes: 120, active: true, stops: [free("Village")] });
     const id = await draft(); // Kandy 10-12 Jan, Sigiriya 12-14 Jan
     const names = async (date: string) => (await activityChoices(agent.user, id)).days.find((d) => d.date === date)!.cityTours.map((t) => t.name);
     expect(await names("2027-01-10")).toEqual(["Kandy City Tour"]); // arrival day
     expect(await names("2027-01-11")).toEqual(["Kandy City Tour"]);
-    expect(await names("2027-01-12")).toEqual(["Sigiriya City Tour"]); // the move day: not Kandy, which they leave
+    expect(await names("2027-01-12")).toEqual(["Sigiriya City Tour", "Kandy City Tour"]); // the move day: where they sleep first, then a morning tour of Kandy, which they leave
     expect(await names("2027-01-13")).toEqual(["Sigiriya City Tour"]);
     expect(await names("2027-01-14")).toEqual(["Sigiriya City Tour"]); // departure day
     expect(rock).toBeGreaterThan(0);
+    // the attractions of both ends of a move day are offered as well (ADR 0055)
+    const move = (await activityChoices(agent.user, id)).days.find((d) => d.date === "2027-01-12")!;
+    expect(move.attractions.map((a) => a.id)).toEqual(expect.arrayContaining([w.temple.id, w.rock.id]));
   });
 
   it("ticking it charges each paid default stop as its own line per guest; free stops cost nothing; VAT-included is not taxed again", async () => {
