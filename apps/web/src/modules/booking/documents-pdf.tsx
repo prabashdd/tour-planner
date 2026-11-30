@@ -113,13 +113,12 @@ export function ItineraryDocument({ ctx }: { ctx: DocumentContext }) {
                 {story?.summary ? <Text style={{ marginBottom: 5 }}>{story.summary}</Text> : null}
                 {d.timeline.map((t, i) => (
                   <View key={i} style={{ marginBottom: 3 }}>
+                    {/* ADR 0076: the client's itinerary has no times on its lines */}
                     <View style={kit.row}>
-                      <Text style={[kit.strong, { width: 38 }]}>{t.time ?? ""}</Text>
                       <Text style={{ flex: 1 }}>{t.details?.length ? (t.title ?? t.text) : t.text}</Text>
                     </View>
                     {t.details?.map((x, j) => (
-                      <View key={j} style={[kit.row, { marginTop: 2, marginLeft: 38, paddingLeft: 8, borderLeftWidth: 1, borderLeftColor: BRAND }]}>
-                        <Text style={[kit.small, { width: 32 }]}>{x.time ?? ""}</Text>
+                      <View key={j} style={[kit.row, { marginTop: 2, marginLeft: 10, paddingLeft: 8, borderLeftWidth: 1, borderLeftColor: BRAND }]}>
                         <Text style={[kit.small, { flex: 1 }]}>{x.text}</Text>
                       </View>
                     ))}

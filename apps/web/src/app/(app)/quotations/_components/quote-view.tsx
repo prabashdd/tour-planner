@@ -99,7 +99,7 @@ function Total({ label, value }: { label: string; value: ReactNode }) {
 }
 
 /** `details`: show each city tour's mini itinerary (ADR 0016) in place of its list of stops. Only for a confirmed quotation. */
-export function ItineraryView({ days, details = false, written, photoLinks, pictures }: { days: ItineraryDay[]; details?: boolean; /** The Agent's page only (ADR 0023): which destination (by name) and which planned activity (by id) can show Google photos, by their ids in master data. */ photoLinks?: { destinations: Record<string, number>; activities: Record<string, number> };
+export function ItineraryView({ days, details = false, showTimes = true, written, photoLinks, pictures }: { days: ItineraryDay[]; /** False for the client's copy (ADR 0076): the time of each line is not shown. */ showTimes?: boolean; details?: boolean; /** The Agent's page only (ADR 0023): which destination (by name) and which planned activity (by id) can show Google photos, by their ids in master data. */ photoLinks?: { destinations: Record<string, number>; activities: Record<string, number> };
   /** Pictures Head Office uploaded for a day's place and attractions, by day number (ADR 0025), for the client's page: each with the address to load it from. */
   pictures?: Record<number, { src: string; label: string }[]>; /** The written itinerary (ADR 0017): a heading and a story for each day, shown above its timed lines. */ written?: { days: { dayNumber: number; heading: string; summary: string }[] } | null }) {
   if (!days.length) return <p className="text-sm text-muted">The itinerary appears once the dates and destinations are set.</p>;
@@ -131,7 +131,7 @@ export function ItineraryView({ days, details = false, written, photoLinks, pict
           <ul className="mt-3 flex flex-col gap-1.5 text-sm">
             {d.timeline.map((t, i) => (
               <li key={i} className="flex gap-3">
-                <span className="w-12 shrink-0 font-semibold tabular-nums text-ink-2">{t.time ?? ""}</span>
+                {showTimes ? <span className="w-12 shrink-0 font-semibold tabular-nums text-ink-2">{t.time ?? ""}</span> : null}
                 <span>
                   {details && t.details?.length ? (t.title ?? t.text) : t.text}
                   {t.flag === "late" ? <span className="ml-2 text-xs font-bold text-brand-ink">may not fit</span> : null}
@@ -144,7 +144,7 @@ export function ItineraryView({ days, details = false, written, photoLinks, pict
                     <ul className="mt-1.5 flex flex-col gap-1 border-l-2 border-line pl-3 text-ink-2">
                       {t.details.map((x, j) => (
                         <li key={j} className="flex gap-3">
-                          <span className="w-10 shrink-0 tabular-nums text-muted">{x.time ?? ""}</span>
+                          {showTimes ? <span className="w-10 shrink-0 tabular-nums text-muted">{x.time ?? ""}</span> : null}
                           <span>{x.text}</span>
                         </li>
                       ))}

@@ -9,7 +9,6 @@ import {
   PageNumber,
   Paragraph,
   ShadingType,
-  Tab,
   TabStopType,
   Table,
   TableCell,
@@ -160,8 +159,9 @@ export async function renderItineraryDocx(ctx: DocumentContext): Promise<Buffer>
     body.push(h2(story?.heading || d.title, { before: 0, borderLeft: true }));
     if (story?.summary) body.push(para(story.summary, { after: 100 }));
     for (const e of d.timeline) {
-      body.push(para([new TextRun({ children: [e.time ?? "", new Tab(), e.details?.length ? (e.title ?? e.text) : e.text], size: 21, color: INK })], { after: 30, indentLeft: 850, hanging: 850, tab: 850 }));
-      for (const x of e.details ?? []) body.push(para([new TextRun({ children: [x.time ?? "", new Tab(), x.text], size: 18, color: MUTED })], { after: 20, indentLeft: 1500, hanging: 650, tab: 1500 }));
+      // ADR 0076: the client's itinerary has no times on its lines
+      body.push(para([new TextRun({ children: [e.details?.length ? (e.title ?? e.text) : e.text], size: 21, color: INK })], { after: 30 }));
+      for (const x of e.details ?? []) body.push(para([new TextRun({ children: [x.text], size: 18, color: MUTED })], { after: 20, indentLeft: 400 }));
     }
     const pics = ctx.pictures.days[d.dayNumber];
     const row = pics?.length ? await pictureRow(pics) : null;

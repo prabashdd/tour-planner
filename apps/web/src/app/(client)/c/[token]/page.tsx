@@ -59,7 +59,7 @@ export default async function ClientItineraryPage({ params }: PageProps<"/c/[tok
         <h2 id="days" className="text-lg font-extrabold">
           Day by day
         </h2>
-        <ItineraryView days={it.days} details written={result.written} pictures={dayPictures} />
+        <ItineraryView days={it.days} details showTimes={false} written={result.written} pictures={dayPictures} />
       </section>
 
       {result.pictures.vehicle ? (
