@@ -6,6 +6,7 @@ import { requireUser } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { getEnv } from "@/modules/shared/server";
 import { NotificationBell } from "@/components/notification-bell";
+import { openBellAction } from "./notifications/actions";
 import { signOutAction } from "./actions";
 
 // Everything signed-in reads the session, so it streams in behind this boundary.
@@ -33,7 +34,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       idleMinutes={idleMinutes}
       bell={
         <Suspense fallback={null}>
-          <NotificationBell user={user} />
+          <NotificationBell user={user} onOpen={openBellAction} />
         </Suspense>
       }
     >

@@ -14,6 +14,14 @@ export async function openNotificationAction(formData: FormData): Promise<void> 
   redirect(link && link.startsWith("/") && !link.startsWith("//") ? link : "/notifications");
 }
 
+/** The bell in the top bar: opening it takes the person to their notifications and clears the number on the bell, as they are now seen. */
+export async function openBellAction(): Promise<void> {
+  const actor = await requireUser();
+  await markAllRead(actor);
+  revalidatePath("/", "layout");
+  redirect("/notifications");
+}
+
 export async function markAllReadAction(): Promise<void> {
   const actor = await requireUser();
   await markAllRead(actor);
