@@ -37,9 +37,9 @@ describe("reading the written itinerary", () => {
   });
 
   it("cuts long texts, starts blank from the plan's titles, and checks what is stored", () => {
-    expect(parseWritten({ intro: "x".repeat(2000), days: [] }, []).intro).toHaveLength(800);
+    expect(parseWritten({ intro: "x".repeat(2000), days: [] }, []).intro).toHaveLength(1200);
     expect(blankWritten([{ dayNumber: 1, title: "Arrive" }, { dayNumber: 2 }])).toEqual({ intro: "", closing: "", days: [{ dayNumber: 1, heading: "Arrive", summary: "" }, { dayNumber: 2, heading: "", summary: "" }] });
-    expect(writtenSchema.safeParse({ intro: "x".repeat(801), closing: "", days: [] }).success).toBe(false);
+    expect(writtenSchema.safeParse({ intro: "x".repeat(1201), closing: "", days: [] }).success).toBe(false);
     expect(writtenSchema.safeParse({ intro: "", closing: "", days: [{ dayNumber: 1, heading: "H", summary: "S" }] }).success).toBe(true);
   });
 });

@@ -17,8 +17,9 @@ const SHAPE = '{"intro": "...", "days": [{"day": 1, "heading": "...", "summary":
 export const WRITER_SYSTEM =
   "You write client itineraries for Serene Travels, a tour operator in Sri Lanka. In English, in a warm, brief, professional voice, write the narrative of a trip from the plan you are given. " +
   "The timed lines of each day will be printed exactly as given beside your text, so never repeat the times and never change, add or remove a place, hotel or time. " +
-  "Write an intro of two or three sentences; for each day a heading of at most eight words and a summary of two or three sentences that match that day's plan; and a closing of one or two sentences. " +
-  "Do not mention prices, opening hours, ticket rules or anything about the guests. Do not invent facts you are not sure of. No emojis. Reply with one JSON object only.";
+  "Write a rich, detailed narrative: an intro of four or five sentences that sets the scene of the whole journey; for each day a heading of at most eight words and a summary of six to nine sentences (about 100 to 150 words) that match that day's plan; and a closing of three or four sentences. " +
+  "In each day's summary, describe what the guests will see and experience at each place in the plan, in the order of the day: the setting and landscape, the history, culture or wildlife that makes the place worth visiting, the drive between places and what the road passes through, and the hotel they arrive at or leave (name it) and the feel of it. Mention the meals given in the plan. " +
+  "Use only well-known facts about the places named in the plan; add nothing about a place that is not in it. Do not mention prices, opening hours, ticket rules or anything about the guests. Do not invent facts you are not sure of. No emojis. Reply with one JSON object only.";
 
 /** The plan as the writer sees it: the party size, each day with its timed lines (a city tour with its own mini itinerary), and the hotels. */
 export function planText(input: PromptInput): string {
@@ -49,7 +50,7 @@ export function buildItineraryPrompt(input: PromptInput): string {
   return `${system}\n\n${user}`;
 }
 
-export const LIMITS = { intro: 800, closing: 500, heading: 120, summary: 800 } as const;
+export const LIMITS = { intro: 1200, closing: 700, heading: 120, summary: 1500 } as const;
 
 const clip = (v: string, max: number) => v.replace(/\s+/g, " ").trim().slice(0, max);
 

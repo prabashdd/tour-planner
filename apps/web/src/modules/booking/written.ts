@@ -109,7 +109,7 @@ export async function createWrittenDraft(actor: SessionUser, quotationId: number
 export async function saveWrittenDraft(actor: SessionUser, quotationId: number, input: unknown): Promise<void> {
   const { q, reservationId } = await load(actor, quotationId);
   const parsed = writtenSchema.safeParse(input);
-  if (!parsed.success) throw new DomainError("invalid", "Please check the texts: a heading is at most 120 characters, a day's story 800.");
+  if (!parsed.success) throw new DomainError("invalid", "Please check the texts: a heading is at most 120 characters, a day's story 1,500.");
   const numbers = q.priced.itinerary.map((d) => d.dayNumber);
   const byDay = new Map(parsed.data.days.map((d) => [d.dayNumber, d]));
   const clean: WrittenItinerary = {

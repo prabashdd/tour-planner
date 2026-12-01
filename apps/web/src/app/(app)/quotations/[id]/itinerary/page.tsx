@@ -102,7 +102,7 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
               <input type="hidden" name="dayCount" value={state.days.length} />
               <label className={label}>
                 Intro
-                <textarea name="intro" rows={3} maxLength={800} defaultValue={state.draft.intro} className={`${box} font-normal`} />
+                <textarea name="intro" rows={4} maxLength={1200} defaultValue={state.draft.intro} className={`${box} font-normal`} />
               </label>
               {state.days.map((d, i) => {
                 const story = state.draft!.days.find((x) => x.dayNumber === d.dayNumber);
@@ -119,7 +119,7 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
                       </label>
                       <label className={label}>
                         Story
-                        <textarea name={`d${i}summary`} rows={3} maxLength={800} defaultValue={story?.summary ?? ""} className={`${box} font-normal`} />
+                        <textarea name={`d${i}summary`} rows={7} maxLength={1500} defaultValue={story?.summary ?? ""} className={`${box} font-normal`} />
                       </label>
                       <ul className="flex flex-col gap-1 border-l-2 border-line pl-3 text-xs text-muted" aria-label="The planned lines of this day, printed as they are">
                         {d.timeline.map((t, j) => (
@@ -135,7 +135,7 @@ export default async function WrittenItineraryPage({ params }: PageProps<"/quota
               })}
               <label className={label}>
                 Closing
-                <textarea name="closing" rows={2} maxLength={500} defaultValue={state.draft.closing} className={`${box} font-normal`} />
+                <textarea name="closing" rows={3} maxLength={700} defaultValue={state.draft.closing} className={`${box} font-normal`} />
               </label>
               <div className="flex flex-wrap gap-3">
                 <button type="submit" className={buttonClass("primary", "")}>

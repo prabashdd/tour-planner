@@ -23,7 +23,7 @@ export async function aiIsConfigured(env: Env = process.env): Promise<boolean> {
   return (await activeAiConfig(env)) !== null;
 }
 
-const TIMEOUT_MS = 45_000;
+const TIMEOUT_MS = 90_000; // a fuller itinerary for a long trip takes the model longer than a city-tour draft
 
 /** Ask the model for one JSON object. Throws a DomainError with a message the person can act on. */
 export async function draftJson(input: { system: string; user: string }, env: Env = process.env, fetchImpl: Fetch = fetch): Promise<unknown> {
