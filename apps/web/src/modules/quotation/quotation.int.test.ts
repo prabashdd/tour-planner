@@ -215,7 +215,8 @@ describe("starting and saving (FR-2.1, FR-8.4, FR-8.6)", () => {
     const base = { clientName: "", notes: "", tripType: "ROUND_TOUR" as const, nationality: "GB", arrivalFlight: "", arrivalTime: "", departureFlight: "", departureTime: "", adults: 2, kidAges: [], infants: 0 };
     const e = await fails(saveTrip(agent.user, id, { ...base, startDate: "2027-01-10", endDate: "2027-01-11" }));
     expect(e.fieldErrors?.endDate).toContain("at least 2 nights");
-    await fails(saveTrip(agent.user, id, { ...base, startDate: "2027-01-10", endDate: "2027-01-09" }));
+    const before = await fails(saveTrip(agent.user, id, { ...base, startDate: "2027-01-10", endDate: "2027-01-09" }));
+    expect(before.fieldErrors?.endDate).toBe("The end date cannot be before the start date.");
   });
 
   it("FR-2.2: the nationality must be a real one", async () => {

@@ -52,6 +52,7 @@ export async function saveTrip(actor: SessionUser, id: number, input: TripInput)
   }
   const v = parsed.data;
   const nights = daysBetween(v.startDate, v.endDate);
+  if (nights < 0) fail("The end date cannot be before the start date.", "endDate");
   if (nights < MIN_TRIP_NIGHTS) fail(`A plan must span at least ${MIN_TRIP_NIGHTS} nights (FR-2.3). These dates give ${Math.max(nights, 0)}.`, "endDate");
   if (nights > 120) fail("A plan can span at most 120 nights.", "endDate");
   if (!(await getNationality(v.nationality))) fail("Choose a nationality from the list.", "nationality");

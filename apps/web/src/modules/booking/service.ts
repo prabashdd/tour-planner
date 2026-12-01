@@ -37,6 +37,9 @@ function parseDetails(input: GuestDetails, q: QuotationView) {
  * already checked by loading the quotation.
  */
 const canOperate = (actor: SessionUser) => powersOf(actor).operations;
+
+/** Today's date in Sri Lanka (YYYY-MM-DD): the trip dates are local dates, so "the first day has come" is counted there, not in UTC. */
+const colomboDay = (now: Date = new Date()): string => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 /** ADR 0040: the guest details and the flights are the hotel side's too; the vehicle and driver the transport side's; the invoices the money side's. */
 const canHotels = (actor: SessionUser) => powersOf(actor).reservations;
 const canGuests = (actor: SessionUser) => { const p = powersOf(actor); return p.operations || p.reservations; };
@@ -513,10 +516,12 @@ export async function confirmReservation(actor: SessionUser, quotationId: number
 }
 
 /** FR-11.5: In Progress, then Completed (Managers and Head Office; the daily job does the same on the trip dates). */
-export async function advanceReservation(actor: SessionUser, quotationId: number, to: "IN_PROGRESS" | "COMPLETED"): Promise<void> {
+export async function advanceReservation(actor: SessionUser, quotationId: number, to: "IN_PROGRESS" | "COMPLETED", today: string = colomboDay()): Promise<void> {
   if (!canOperate(actor)) throw forbidden();
   await getDb().transaction(async (tx) => {
     const { res } = await loadForChange(actor, quotationId, tx);
+    // A trip is started by hand on its first day or later, never before (the daily job follows the same rule)
+    if (to === "IN_PROGRESS" && today < res.startDate) throw new DomainError("state", `This trip starts on ${res.startDate}. It cannot be started before its start date.`);
     await moveQuotation(tx, actor.id, quotationId, to);
     if (to === "COMPLETED") await tx.update(reservation).set({ active: false, updatedAt: new Date() }).where(eq(reservation.id, res.id));
   });
@@ -627,7 +632,7 @@ export async function getInvoicePdf(actor: SessionUser, quotationId: number, ver
  * The daily job: Confirmed trips whose first day has come become In Progress, and those whose last day has passed become Completed.
  * Each is its own transaction; one that is not in a state to move (a Converted booking, say) is skipped.
  */
-export async function runDailyProgress(today: string = new Date().toISOString().slice(0, 10)): Promise<{ started: number; completed: number }> {
+export async function runDailyProgress(today: string = colomboDay()): Promise<{ started: number; completed: number }> {
   const db = getDb();
   const active = await db.select().from(reservation).where(eq(reservation.active, true));
   const out = { started: 0, completed: 0 };

@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { EMPTY_FORM, type FormState } from "@/lib/form-state";
 import { FormMessage } from "@/components/ui/form-message";
 import { SelectField, TextAreaField, TextField } from "@/components/ui/field";
+import { addDaysIso, isIsoDate, MIN_TRIP_NIGHTS } from "@/modules/quotation";
 import { StepButtons } from "./step-buttons";
 
 type Values = {
@@ -59,6 +60,9 @@ export function TripForm({
     String(v("infants", String(values.infants))),
   );
   const total = (Number(adults) || 0) + ages.length + (Number(infants) || 0);
+  // The end date cannot be picked before the start date (and a plan spans at least MIN_TRIP_NIGHTS nights): the picker greys out the earlier days.
+  const [startDate, setStartDate] = useState<string>(v("startDate", values.startDate));
+  const earliestEnd = isIsoDate(startDate) ? addDaysIso(startDate, MIN_TRIP_NIGHTS) : undefined;
 
   const setKidCount = (n: number) =>
     setAges((a) =>
@@ -126,6 +130,7 @@ export function TripForm({
             name="startDate"
             type="date"
             defaultValue={v("startDate", values.startDate)}
+            onChange={(e) => setStartDate(e.target.value)}
             error={errors.startDate}
             required
           />
@@ -134,6 +139,7 @@ export function TripForm({
             name="endDate"
             type="date"
             defaultValue={v("endDate", values.endDate)}
+            min={earliestEnd}
             error={errors.endDate}
             required
             hint="At least 2 nights after the start"

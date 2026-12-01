@@ -4,6 +4,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Alert, Card } from "@/components/ui/layout";
 import { TextAreaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { colomboToday } from "@/lib/holidays";
 import { formatUsd } from "@/modules/shared";
 import { badgeFor, STATUS_LABEL } from "@/modules/quotation";
 import type { BookingState } from "@/modules/booking/server";
@@ -44,6 +45,8 @@ function reasonExample(c: { kind: "ROOM" | "VEHICLE" | "DRIVER"; message: string
 /** Reservation actions on the quotation page: convert, guests, vehicle and driver, availability, confirm, invoice, trip status (FR-11, FR-12). */
 export function BookingPanel({ state, nationalityName }: { state: BookingState; nationalityName: string }) {
   const { quotation: q, booking: b } = state;
+  /** A confirmed trip cannot be marked as started before its first day (the server refuses it too). */
+  const tooEarly = b !== null && b.status === "CONFIRMED" && colomboToday() < b.startDate;
   const party: Party = {
     adults: q.plan.adults,
     kidAges: q.plan.kidAges,
@@ -482,12 +485,17 @@ export function BookingPanel({ state, nationalityName }: { state: BookingState; 
                   The daily job does this on its own on the trip dates; use it
                   to move a trip along by hand.
                 </p>
-                <div>
-                  <SubmitButton variant="secondary">
+                <div className="flex flex-wrap items-center gap-3">
+                  <SubmitButton variant="secondary" disabled={tooEarly}>
                     {b.status === "CONFIRMED"
                       ? "The trip has started"
                       : "The trip is completed"}
                   </SubmitButton>
+                  {tooEarly ? (
+                    <span className="text-sm text-muted">
+                      The trip starts on {shortDate(b.startDate)}. It cannot be marked as started before then.
+                    </span>
+                  ) : null}
                 </div>
               </ActionForm>
             ) : null}
