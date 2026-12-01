@@ -6,7 +6,7 @@ import type { SessionUser } from "@/modules/identity";
 import { isDomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
 import * as md from "@/modules/masterdata/server";
-import { agentConfirm, approveQuotation, getQuotation, submitForReview } from "@/modules/quotation/server";
+import { agentConfirm, approveQuotation, getQuotation, listQuotations, submitForReview } from "@/modules/quotation/server";
 import {
   acceptClash,
   advanceReservation,
@@ -320,11 +320,16 @@ describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
   it("a Manager moves a confirmed trip to In Progress and Completed; Completed frees the vehicle", async () => {
     const id = await converted();
     await confirmReservation(manager.user, id);
-    expect((await fails(advanceReservation(agent.user, id, "IN_PROGRESS"))).code).toBe("forbidden");
-    await advanceReservation(manager.user, id, "IN_PROGRESS");
+    expect((await fails(advanceReservation(agent.user, id, "IN_PROGRESS", "2027-01-10"))).code).toBe("forbidden");
+    // the Manager cannot start the trip before its start date (2027-01-10), only from that day
+    const early = await fails(advanceReservation(manager.user, id, "IN_PROGRESS", "2027-01-09"));
+    expect(early.code).toBe("state");
+    expect(early.message).toContain("cannot be started before its start date");
+    expect((await getQuotation(agent.user, id)).status).toBe("CONFIRMED");
+    await advanceReservation(manager.user, id, "IN_PROGRESS", "2027-01-10");
     expect((await getQuotation(agent.user, id)).status).toBe("IN_PROGRESS");
-    expect((await fails(advanceReservation(manager.user, id, "IN_PROGRESS"))).code).toBe("state");
-    await advanceReservation(manager.user, id, "COMPLETED");
+    expect((await fails(advanceReservation(manager.user, id, "IN_PROGRESS", "2027-01-11"))).code).toBe("state");
+    await advanceReservation(manager.user, id, "COMPLETED", "2027-01-11");
     expect((await getQuotation(agent.user, id)).status).toBe("COMPLETED");
     expect((await getQuotation(agent.user, id)).events.map((e) => e.kind)).toEqual(expect.arrayContaining(["CONVERTED", "CONFIRMED", "TRIP_STARTED", "TRIP_COMPLETED"]));
     const other = await finalized(otherAgent.user);
@@ -343,6 +348,19 @@ describe("In Progress, Completed and cancelling (FR-11.5, FR-11.6)", () => {
     expect((await fails(cancelReservation(manager.user, id, "Again"))).code).toBe("state");
     const b = await getBooking(manager.user, id);
     expect(b.booking!.invoice).not.toBeNull(); // the record stays
+  });
+
+  it("the Leaving soon filter lists the trips the dashboard tile counts: booked, not started, starting within 7 days", async () => {
+    const id = await converted(); // the trip starts on 2027-01-10
+    const leaving = async (today: string) => (await listQuotations(manager.user, { status: "LEAVING_SOON", today })).items.map((i) => i.id);
+    expect(await leaving("2027-01-02")).toEqual([]); // 8 days away
+    expect(await leaving("2027-01-03")).toEqual([id]); // 7 days away
+    expect(await leaving("2027-01-10")).toEqual([id]); // starts today
+    expect(await leaving("2027-01-11")).toEqual([]); // already started
+    await confirmReservation(manager.user, id);
+    expect(await leaving("2027-01-05")).toEqual([id]); // Confirmed counts too
+    await advanceReservation(manager.user, id, "IN_PROGRESS", "2027-01-10");
+    expect(await leaving("2027-01-10")).toEqual([]); // under way is "on tour", not "leaving soon"
   });
 
   it("the daily job starts trips on their first day and completes them after their last", async () => {

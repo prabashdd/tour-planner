@@ -4,12 +4,15 @@ import { Button, LinkButton } from "@/components/ui/button";
 import { EmptyState, PageHeader, TableWrap, TD, TH } from "@/components/ui/layout";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/status-badge";
+import { colomboToday } from "@/lib/holidays";
+import { BOOKING_NEED_LABEL, BOOKING_NEEDS, bookingsNeeding } from "@/modules/booking/server";
 import { hasPermission, PERMISSIONS } from "@/modules/identity";
 import { requireAnyPagePermission } from "@/modules/identity/server";
-import { badgeFor, STATUS_LABEL, TRIP_TYPE_LABEL, type QuotationStatus, type TripType } from "@/modules/quotation";
+import { badgeFor, LEAVING_SOON_DAYS, STATUS_LABEL, TRIP_TYPE_LABEL, type QuotationStatus, type TripType } from "@/modules/quotation";
 import { listQuotations, quotationCounts } from "@/modules/quotation/server";
 import { formatUsd } from "@/modules/shared";
 import { one } from "./_lib/load";
+import { QuickView } from "./_components/quick-view";
 import { shortDate } from "./_components/quote-view";
 
 export const metadata: Metadata = { title: "Quotations" };
@@ -23,6 +26,7 @@ const FILTERS: { value: string; label: string }[] = [
   { value: "AGENT_CONFIRMED", label: "Agent confirmed" },
   { value: "EXPIRED", label: "Expired" },
   { value: "BOOKINGS", label: "Bookings (agent confirmed, converted, confirmed, in progress)" },
+  { value: "LEAVING_SOON", label: `Leaving soon (starting within ${LEAVING_SOON_DAYS} days)` },
   { value: "CONVERTED", label: "Converted, to confirm" },
   { value: "CONFIRMED", label: "Confirmed" },
   { value: "IN_PROGRESS", label: "In progress" },
@@ -34,11 +38,15 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
   const actor = await requireAnyPagePermission([PERMISSIONS.QUOTATION_CREATE, PERMISSIONS.QUOTATION_VIEW_TEAM, PERMISSIONS.QUOTATION_VIEW_ALL, PERMISSIONS.QUOTATION_REVIEW]);
   const sp = await searchParams;
   const statusParam = one(sp.status);
-  const status = statusParam && FILTERS.some((f) => f.value === statusParam) ? (statusParam as QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS") : undefined;
+  const status = statusParam && FILTERS.some((f) => f.value === statusParam) ? (statusParam as QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS" | "LEAVING_SOON") : undefined;
   const awaiting = one(sp.review) === "1";
   const q = one(sp.q);
   const page = Math.max(Number(one(sp.page)) || 1, 1);
-  const [result, counts] = await Promise.all([listQuotations(actor, { status, q, page, awaitingMyReview: awaiting }), quotationCounts(actor)]);
+  // a dashboard tile's own list (hotels to confirm, no vehicle, ...): the booking module says which quotations the tile counts
+  const needParam = one(sp.need);
+  const need = BOOKING_NEEDS.find((n) => n === needParam);
+  const needIds = need ? await bookingsNeeding(actor, need, colomboToday()) : null;
+  const [result, counts] = await Promise.all([listQuotations(actor, { status: needIds ? undefined : status, ids: needIds ?? undefined, q, page, awaitingMyReview: awaiting }), quotationCounts(actor)]);
   const canCreate = hasPermission(actor, PERMISSIONS.QUOTATION_CREATE);
   // ADR 0073: an Agent sees the rate per person on a quotation, not a total in the list
   const seePrices = actor.role !== "AGENT" && hasPermission(actor, PERMISSIONS.QUOTATION_PRICES_VIEW);
@@ -89,6 +97,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
         </Link>
       </form>
       {awaiting ? <p className="mb-3 text-sm font-semibold">Showing only what is waiting for your review.</p> : null}
+      {need && needIds ? <p className="mb-3 text-sm font-semibold">Showing only the bookings with {BOOKING_NEED_LABEL[need]}.</p> : null}
       {result.items.length === 0 ? (
         <EmptyState title="No quotations here">{canCreate ? "Plan a tour to start one." : "Nothing matches these filters."}</EmptyState>
       ) : (
@@ -102,6 +111,7 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
               {seePrices ? <th className={`${TH} text-right`}>Total</th> : null}
               <th className={TH}>Status</th>
               <th className={TH}>Updated</th>
+              <th className={`${TH} text-right`}>Itinerary</th>
             </tr>
           </thead>
           <tbody>
@@ -127,12 +137,13 @@ export default async function QuotationsPage({ searchParams }: PageProps<"/quota
                   {i.returned ? <span className="ml-2 text-xs font-bold text-brand-ink">returned with comments</span> : null}
                 </td>
                 <td className={TD}>{i.updatedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</td>
+                <td className={`${TD} text-right`}>{i.startDate ? <QuickView id={i.id} reference={i.reference} /> : <span className="text-xs text-muted">No itinerary yet</span>}</td>
               </tr>
             ))}
           </tbody>
         </TableWrap>
       )}
-      <Pagination basePath="/quotations" params={{ q, status, review: awaiting ? "1" : undefined }} page={result.page} pageSize={result.pageSize} total={result.total} />
+      <Pagination basePath="/quotations" params={{ q, status, review: awaiting ? "1" : undefined, need: needIds ? need : undefined }} page={result.page} pageSize={result.pageSize} total={result.total} />
     </>
   );
 }

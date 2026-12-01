@@ -150,7 +150,7 @@ function Tiles({ tiles }: { tiles: Dashboard["tiles"] }) {
         { label: "To review", value: String(tiles.toReview), caption: "Waiting for a Manager", href: "/quotations?review=1" },
         { label: "To convert", value: String(tiles.toConvert), caption: "Agent confirmed", href: "/quotations?status=AGENT_CONFIRMED" },
         { label: "To confirm", value: String(tiles.toConfirm), caption: "Being booked", href: "/quotations?status=CONVERTED" },
-        { label: "Leaving soon", value: String(tiles.leavingSoon), caption: `Within ${ALERT_DAYS} days`, href: "/quotations?status=BOOKINGS" },
+        { label: "Leaving soon", value: String(tiles.leavingSoon), caption: `Within ${ALERT_DAYS} days`, href: "/quotations?status=LEAVING_SOON" },
         { label: "On tour now", value: String(tiles.onTour), caption: "In progress", href: "/quotations?status=IN_PROGRESS" },
       ]}
     />

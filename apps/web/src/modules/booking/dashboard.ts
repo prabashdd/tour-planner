@@ -1,6 +1,7 @@
 import { and, count, eq, gte, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
 import { hasPermission, PERMISSIONS, type SessionUser } from "@/modules/identity";
 import { driversForBooking, fleetForBooking } from "@/modules/masterdata/server";
+import { LEAVING_SOON_DAYS } from "@/modules/quotation";
 import { managerOverview, type BookingItem, type ConvertItem, type OwnDraft, type ReviewItem } from "@/modules/quotation/server";
 import { DomainError } from "@/modules/shared";
 import { getDb } from "@/modules/shared/server";
@@ -61,7 +62,7 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Trips starting within this many days with something missing are flagged; the departures list looks twice as far. */
-export const ALERT_DAYS = 7;
+export const ALERT_DAYS = LEAVING_SOON_DAYS;
 export const LOOKAHEAD_DAYS = 14;
 
 const whenWaiting = (days: number) => (days <= 0 ? "today" : `waiting ${plural(days, "day")}`);
@@ -201,6 +202,36 @@ async function loadFacts(actor: SessionUser, today: string) {
   return { overview, rows, gaps, fleet: fleetLoad, timeline, invoices: { count: open.length, cents }, unsettled };
 }
 
+/**
+ * What the office tiles count, in one place: a tile's number and the list it opens (`/quotations?need=...`) both use these, so they always agree.
+ * Only bookings that are not yet under way are looked at.
+ */
+const NEEDS = {
+  /** A hotel of the booking has no confirmation yet. */
+  hotels: (r: DepartureRow) => r.hotelsTotal > 0 && r.hotelsConfirmed < r.hotelsTotal,
+  /** The hotel vouchers are not made yet, or are out of date. */
+  vouchers: (r: DepartureRow) => r.vouchers === "none" || r.vouchers === "stale",
+  vehicle: (r: DepartureRow) => r.vehicle === false,
+  driver: (r: DepartureRow) => r.driver === false,
+} satisfies Record<string, (r: DepartureRow) => boolean>;
+
+export type BookingNeed = keyof typeof NEEDS;
+export const BOOKING_NEEDS = Object.keys(NEEDS) as BookingNeed[];
+export const BOOKING_NEED_LABEL: Record<BookingNeed, string> = {
+  hotels: "a hotel not yet confirmed",
+  vouchers: "hotel vouchers to issue",
+  vehicle: "no vehicle chosen",
+  driver: "no driver chosen",
+};
+
+/** The quotations a tile counts (see NEEDS), or null when the reader is not an office role that has those tiles. */
+export async function bookingsNeeding(actor: SessionUser, need: BookingNeed, today: string = new Date().toISOString().slice(0, 10)): Promise<number[] | null> {
+  const p = powersOf(actor);
+  if (!(p.operations || p.reservations || p.transport)) return null;
+  const { rows } = await loadFacts(actor, today);
+  return rows.filter((r) => r.status !== "IN_PROGRESS" && NEEDS[need](r)).map((r) => r.id);
+}
+
 export async function managerDashboard(actor: SessionUser, today: string = new Date().toISOString().slice(0, 10)): Promise<ManagerDashboard> {
   if (!hasPermission(actor, PERMISSIONS.BOOKING_OPERATIONS)) throw new DomainError("forbidden", "You do not have permission to do that.");
   const { overview, rows, gaps, fleet, timeline, invoices } = await loadFacts(actor, today);
@@ -286,9 +317,9 @@ export async function workDashboard(actor: SessionUser, today: string = new Date
       role,
       needs: byUrgency(needs),
       tiles: [
-        tile("Hotels to confirm", running.filter((r) => r.hotelsTotal > 0 && r.hotelsConfirmed < r.hotelsTotal).length, "Bookings with a hotel not yet confirmed", "/quotations?status=BOOKINGS"),
-        tile("Vouchers to issue", running.filter((r) => r.vouchers === "none" || r.vouchers === "stale").length, "Not made yet, or out of date", "/quotations?status=CONFIRMED"),
-        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=BOOKINGS"),
+        tile("Hotels to confirm", running.filter(NEEDS.hotels).length, "Bookings with a hotel not yet confirmed", "/quotations?need=hotels"),
+        tile("Vouchers to issue", running.filter(NEEDS.vouchers).length, "Not made yet, or out of date", "/quotations?need=vouchers"),
+        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=LEAVING_SOON"),
         tile("On tour now", onTour, "In progress", "/quotations?status=IN_PROGRESS"),
       ],
       departures: rows.filter((r) => r.daysAway <= LOOKAHEAD_DAYS).slice(0, 8),
@@ -303,9 +334,9 @@ export async function workDashboard(actor: SessionUser, today: string = new Date
       role,
       needs: byUrgency(needs),
       tiles: [
-        tile("Without a vehicle", running.filter((r) => r.vehicle === false).length, "Bookings to allocate", "/quotations?status=BOOKINGS"),
-        tile("Without a driver", running.filter((r) => r.driver === false).length, "Bookings to allocate", "/quotations?status=BOOKINGS"),
-        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=BOOKINGS"),
+        tile("Without a vehicle", running.filter(NEEDS.vehicle).length, "Bookings to allocate", "/quotations?need=vehicle"),
+        tile("Without a driver", running.filter(NEEDS.driver).length, "Bookings to allocate", "/quotations?need=driver"),
+        tile("Leaving soon", leaving, `Within ${ALERT_DAYS} days`, "/quotations?status=LEAVING_SOON"),
         tile("On tour now", onTour, "In progress", "/quotations?status=IN_PROGRESS"),
       ],
       departures: rows.filter((r) => r.daysAway <= LOOKAHEAD_DAYS && r.needsTransport).slice(0, 8),

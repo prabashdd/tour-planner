@@ -20,6 +20,7 @@ import {
   saveGuestDetails,
   saveHotelConfirmation,
   setSettled,
+  bookingsNeeding,
   workDashboard,
   type GuestDetails,
 } from "./server";
@@ -233,6 +234,10 @@ describe("the dashboards of the office roles (ADR 0040)", () => {
     expect(d.tiles.map((t) => [t.label, t.value])).toEqual([["Hotels to confirm", "1"], ["Vouchers to issue", "1"], ["Leaving soon", "1"], ["On tour now", "0"]]);
     expect(d.needs).toEqual([expect.objectContaining({ kind: "SOON", id, urgent: true, detail: "hotel confirmation missing (0 of 2); hotel vouchers not issued" })]);
     expect(d.timeline).toBeNull();
+    // the list a tile opens has exactly the bookings the tile counts
+    expect(d.tiles.slice(0, 2).map((t) => t.href)).toEqual(["/quotations?need=hotels", "/quotations?need=vouchers"]);
+    expect(await bookingsNeeding(reservation.user, "hotels", TODAY)).toEqual([id]);
+    expect(await bookingsNeeding(reservation.user, "vouchers", TODAY)).toEqual([id]);
 
     await saveHotelConfirmation(reservation.user, id, 0, { hotelContact: "Kamal", confirmedOn: "2027-01-02" });
     await saveHotelConfirmation(reservation.user, id, 1, { hotelContact: "Sunil", confirmedOn: "2027-01-02" });
@@ -240,6 +245,9 @@ describe("the dashboards of the office roles (ADR 0040)", () => {
     d = await workDashboard(reservation.user, TODAY);
     expect(d.needs).toEqual([]);
     expect(d.tiles.map((t) => t.value)).toEqual(["0", "0", "1", "0"]);
+    expect(await bookingsNeeding(reservation.user, "hotels", TODAY)).toEqual([]);
+    expect(await bookingsNeeding(reservation.user, "vouchers", TODAY)).toEqual([]);
+    expect(await bookingsNeeding(accounts.user, "hotels", TODAY)).toBeNull(); // Accounts has no such tiles
   });
 
   it("Transport: lists the bookings without a vehicle or a driver, with the vehicles timeline", async () => {
@@ -248,6 +256,9 @@ describe("the dashboards of the office roles (ADR 0040)", () => {
     expect(d.role).toBe("TRANSPORT");
     expect(d.needs).toEqual([expect.objectContaining({ id, detail: "no vehicle chosen; no driver chosen" })]);
     expect(d.tiles.slice(0, 2).map((t) => t.value)).toEqual(["1", "1"]);
+    expect(d.tiles.slice(0, 2).map((t) => t.href)).toEqual(["/quotations?need=vehicle", "/quotations?need=driver"]);
+    expect(await bookingsNeeding(transport.user, "vehicle", TODAY)).toEqual([id]);
+    expect(await bookingsNeeding(transport.user, "driver", TODAY)).toEqual([id]);
     expect(d.timeline).not.toBeNull();
     expect(d.fleet).not.toBeNull();
 

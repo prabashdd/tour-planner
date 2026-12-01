@@ -14,6 +14,9 @@ export const STATUS_LABEL: Record<QuotationStatus | "EXPIRED", string> = {
   EXPIRED: "Expired",
 };
 
+/** A trip that starts within this many days (and is not yet under way) is "leaving soon": the dashboards' tile and the list's filter use the same number. */
+export const LEAVING_SOON_DAYS = 7;
+
 /** A Finalized quotation past its validity date reads as Expired (FRS section 2.4); nothing else changes with time. */
 export function effectiveStatus(status: QuotationStatus, validUntil: string | null, today: string): QuotationStatus {
   return status === "FINALIZED" && validUntil !== null && validUntil < today ? "EXPIRED" : status;

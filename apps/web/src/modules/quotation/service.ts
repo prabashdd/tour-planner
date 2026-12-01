@@ -17,13 +17,13 @@ import type { PricedQuotation } from "./engine/types";
 import { loadFacts } from "./facts";
 import { effectiveFlights, type FlightDetails } from "./flights";
 import type { GuestDetails } from "./guests";
-import { emptyPlan, planSchema, tripNights, type Plan } from "./plan";
+import { addDaysIso, emptyPlan, planSchema, tripNights, type Plan } from "./plan";
 import { reviewDecision } from "./engine/rules";
 import { buildQuotation, NO_ADDITIONS, type ManagerAdditions, type MiscRow } from "./pricing";
 import { priceFromSheet, pricingSheet } from "./sheet-pricing";
 import type { Sheet } from "./sheet";
 import { quotation, quotationCounter, quotationEvent, quotationMiscCost, type QuotationStatus } from "./schema";
-import { effectiveStatus } from "./status";
+import { effectiveStatus, LEAVING_SOON_DAYS } from "./status";
 
 type Row = typeof quotation.$inferSelect;
 
@@ -378,15 +378,16 @@ export async function getQuotation(actor: SessionUser, id: number): Promise<Quot
   };
 }
 
-export type QuotationFilters = { status?: QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS"; q?: string; page?: number; pageSize?: number; awaitingMyReview?: boolean };
+export type QuotationFilters = { status?: QuotationStatus | "EXPIRED" | "OPEN" | "BOOKINGS" | "LEAVING_SOON"; q?: string; page?: number; pageSize?: number; awaitingMyReview?: boolean; /** The date "today" counts from (tests); defaults to today. */ today?: string; /** Only these quotations (a dashboard tile's own list; the booking module says which). */ ids?: number[] };
 
 export async function listQuotations(actor: SessionUser, filters: QuotationFilters = {}): Promise<{ items: QuotationListItem[]; total: number; page: number; pageSize: number }> {
   const db = getDb();
   const pageSize = filters.pageSize ?? 20;
   const page = Math.max(filters.page ?? 1, 1);
-  const today = todayIso();
+  const today = filters.today ?? todayIso();
   const where = and(
     visibilityFilter(actor),
+    filters.ids ? (filters.ids.length ? inArray(quotation.id, filters.ids) : sql`false`) : undefined,
     filters.status === "EXPIRED"
       ? and(eq(quotation.status, "FINALIZED"), sql`${quotation.validUntil} < ${today}`)
       : filters.status === "FINALIZED"
@@ -395,7 +396,10 @@ export async function listQuotations(actor: SessionUser, filters: QuotationFilte
           ? inArray(quotation.status, ["DRAFT", "SUBMITTED"])
           : filters.status === "BOOKINGS"
             ? inArray(quotation.status, ["AGENT_CONFIRMED", "CONVERTED", "CONFIRMED", "IN_PROGRESS"])
-            : filters.status
+            : filters.status === "LEAVING_SOON"
+              ? // the dashboards' "Leaving soon" tile: booked trips that have not started and start within LEAVING_SOON_DAYS
+                and(inArray(quotation.status, ["CONVERTED", "CONFIRMED"]), sql`${quotation.startDate} between ${today} and ${addDaysIso(today, LEAVING_SOON_DAYS)}`)
+              : filters.status
             ? eq(quotation.status, filters.status)
             : undefined,
     filters.q ? or(ilike(quotation.reference, `%${filters.q}%`), ilike(quotation.clientName, `%${filters.q}%`)) : undefined,

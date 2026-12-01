@@ -34,7 +34,7 @@ export {
 export type { ExtraMeal, GuideType, Plan, Segment, TransportCostKind, TripType } from "./plan";
 export { effectiveFlights, flightProblems } from "./flights";
 export type { FlightDetails, FlightInput } from "./flights";
-export { STATUS_LABEL, STEPS, badgeFor, effectiveStatus, stepApplies, stepFromSlug } from "./status";
+export { LEAVING_SOON_DAYS, STATUS_LABEL, STEPS, badgeFor, effectiveStatus, stepApplies, stepFromSlug } from "./status";
 export type { StepNumber } from "./status";
 export { STATUSES } from "./schema";
 export type { QuotationStatus } from "./schema";
