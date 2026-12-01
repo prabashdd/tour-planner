@@ -56,6 +56,20 @@ npm test            # unit + integration tests; creates and migrates the databas
 The integration tests empty their own database (`serene_travels_test`, in the `d_data` tablespace on D when it exists), never `serene_travels`.
 Password reset emails are not sent anywhere yet: in local development read them at **Administration > Dev mailbox**.
 
+## Running against Neon UAT
+
+The `uat` branch adds two commands that point the app at the UAT database on Neon, without touching `.env.local` (the local development database):
+
+```bash
+cd apps/web
+npm run dev:uat          # the app on http://localhost:3000, against Neon UAT, with APP_ENV=uat
+npm run db:migrate:uat   # apply new migrations to Neon UAT (as the owner role)
+```
+
+They read `apps/web/.env.uat` (git-ignored like every `.env` file; there is no example, so make it by hand): `APP_ENV=uat`, `APP_URL`, `DATABASE_URL` (the **pooled** string of the limited role `serene_app`, which can read and write rows but cannot change the schema), `DATABASE_URL_UNPOOLED` (the owner's direct string, used only by migrations and the one-off scripts such as `admin:create`) and `SETTINGS_ENCRYPTION_KEY` (UAT's own master key: keep it, the deployed UAT environment must use the same one). Never print or commit these values.
+
+What differs from local development, because `APP_ENV=uat`: everyone signs in with the authenticator app (set it up at the first sign-in), cookies are Secure, mail is not sent (it waits, see the Notification log), and there is no Blob token, so uploaded pictures cannot be saved or read.
+
 ## Checks
 
 ```bash

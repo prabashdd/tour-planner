@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:uat": "node scripts/with-env.mjs .env.uat next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -12,6 +13,7 @@
     "check:modules": "depcruise src --config .dependency-cruiser.cjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:uat": "node scripts/with-env.mjs .env.uat drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "ci": "npm run lint && npm run typecheck && npm run check:modules && npm test",
     "seed:dev": "tsx --tsconfig tsconfig.scripts.json scripts/seed-dev.ts",
