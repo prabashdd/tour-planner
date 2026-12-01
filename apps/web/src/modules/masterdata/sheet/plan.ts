@@ -52,7 +52,7 @@ export type CancellationData = { period: string | null; withinDays: number; pena
 export type StayData = { from: string; to: string; minNights: number; note: string | null };
 
 /** "hotel" is the Hotels tab; older stored runs may carry "contract" for the same thing. */
-export type DiffKind = "hotel" | "period" | "room" | "rate" | "supplement" | "child_policy" | "cancellation" | "stay_rule";
+export type DiffKind = "hotel" | "period" | "room" | "rate" | "supplement" | "child_policy" | "cancellation" | "stay_rule" | "other_rate" | "special_rate" | "arrival_charge" | "guide_cost" | "expressway_toll";
 export type DiffEntry = {
   kind: DiffKind;
   action: "new" | "changed" | "flagged" | "restored";

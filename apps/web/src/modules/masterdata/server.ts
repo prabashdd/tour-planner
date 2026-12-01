@@ -68,6 +68,7 @@ export type { RunDiff, SyncOutcome, SyncRunRow, SyncTrigger } from "./sheet/run"
 export { googleCredentials, googleSheetSource, memorySource } from "./sheet/google";
 export type { SheetSource } from "./sheet/google";
 export { parseSheet, TAB as SHEET_TABS } from "./sheet/parse";
+export { parseRateSheet } from "./sheet/wide";
 export type { RawTabs, SyncError } from "./sheet/parse";
 export type { DiffEntry, DiffKind } from "./sheet/plan";
 export {

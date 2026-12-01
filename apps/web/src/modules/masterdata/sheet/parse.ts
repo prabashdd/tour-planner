@@ -65,16 +65,16 @@ export type ParsedSheet = {
   errors: SyncError[];
 };
 
-type Col<T> = { key: string; names: string[]; required?: boolean; read: (text: string) => T };
-type Spec = readonly Col<unknown>[];
+export type Col<T> = { key: string; names: string[]; required?: boolean; read: (text: string) => T };
+export type Spec = readonly Col<unknown>[];
 
-const text = (s: string) => s.trim();
-const oneOf = <T extends string>(...allowed: T[]) => (s: string): T => {
+export const text = (s: string) => s.trim();
+export const oneOf = <T extends string>(...allowed: T[]) => (s: string): T => {
   const v = s.trim().toUpperCase().replace(/[\s-]+/g, "_");
   if (!(allowed as string[]).includes(v)) throw new CellError(`"${s.trim()}" must be one of ${allowed.join(", ")}`);
   return v as T;
 };
-const col = <T>(key: string, names: string[], read: (s: string) => T, required = false): Col<T> => ({ key, names, read, required });
+export const col = <T>(key: string, names: string[], read: (s: string) => T, required = false): Col<T> => ({ key, names, read, required });
 
 /** The other names hotels use for the same plan: European, Continental, Modified American and American Plan. */
 const MEAL_PLAN_ALIASES: Record<string, string> = { EP: "RO", CP: "BB", MAP: "HB", AP: "FB" };
@@ -159,11 +159,16 @@ const SPECS = {
 } as const satisfies Record<string, Spec>;
 
 const label = (c: Col<unknown>) => c.names[0]!.charAt(0).toUpperCase() + c.names[0]!.slice(1);
-const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 /** Read one tab into records of {key: value} (undefined = blank cell), collecting cell errors by sheet row. */
-function readTab(tab: string, cells: string[][], errors: SyncError[], broken: { row: number; v: Record<string, unknown> }[]): { row: number; v: Record<string, unknown> }[] {
-  const spec: Spec = SPECS[tab as keyof typeof SPECS];
+export function readTab(
+  tab: string,
+  cells: string[][],
+  errors: SyncError[],
+  broken: { row: number; v: Record<string, unknown> }[],
+  spec: Spec = SPECS[tab as keyof typeof SPECS],
+): { row: number; v: Record<string, unknown> }[] {
   const headerAt = cells.findIndex((r) => r.some((c) => c.trim() !== ""));
   if (headerAt < 0) return [];
   const header = (cells[headerAt] ?? []).map(norm);

@@ -30,7 +30,7 @@ export default async function RateSyncPage() {
 
   return (
     <>
-      <PageHeader title="Rate sync" description="Hotel rates come from the Google Sheet that Head Office fills from the rates the hotels send. New and changed rows that pass the checks are applied; rows that disappear are only flagged." />
+      <PageHeader title="Rate sync" description="Rates come from the Google Sheet that Head Office fills: the hotels, attractions, vehicles, guides, arrival charges, group special requests and expressway tolls. New and changed rows that pass the checks are applied; a hotel rate that disappears is only flagged, and nothing is ever deleted." />
       <SubNav current="/admin/master-data/rate-sync" />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -56,10 +56,17 @@ export default async function RateSyncPage() {
             </div>
           ) : null}
           <p className="mt-4 text-sm">
-            <a href="/Rate-Sheet-Template.xlsx" className="font-semibold text-link hover:text-link-hover" download>
+            <a href="/Rate-Sheet-v2.xlsx" className="font-semibold text-link hover:text-link-hover" download>
               Download the sheet template (.xlsx)
             </a>{" "}
-            and open it in Google Sheets to start.
+            and open it in Google Sheets to start. It has a rate grid for the hotels with a column for each meal plan and occupancy, blue tabs for every other rate, checks that fill in by themselves, and a Start here tab.
+          </p>
+          <p className="mt-2 text-xs text-muted">
+            A sheet in the earlier one-row-per-rate layout still works;{" "}
+            <a href="/Rate-Sheet-Template.xlsx" className="font-semibold text-link hover:text-link-hover" download>
+              its template
+            </a>{" "}
+            is here.
           </p>
         </Card>
 

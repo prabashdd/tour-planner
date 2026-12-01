@@ -16,7 +16,7 @@ const ACTION: Record<DiffEntry["action"], { status: StatusKey; label: string }> 
   flagged: { status: "review", label: "Gone from sheet" },
 };
 /** Runs stored before ADR 0021 may carry the old kind "contract" (the same thing as "hotel"), so a missing name falls back to the kind itself. */
-const KIND: Record<DiffEntry["kind"], string> = { hotel: "Hotel terms", period: "Period", room: "Room", rate: "Rate", supplement: "Supplement", child_policy: "Child policy", cancellation: "Cancellation", stay_rule: "Minimum stay" };
+const KIND: Record<DiffEntry["kind"], string> = { hotel: "Hotel terms", period: "Period", room: "Room", rate: "Rate", supplement: "Supplement", child_policy: "Child policy", cancellation: "Cancellation", stay_rule: "Minimum stay", other_rate: "Rate", special_rate: "Special request", arrival_charge: "Arrival charge", guide_cost: "Guide cost", expressway_toll: "Toll" };
 
 export default async function RateSyncRunPage({ params, searchParams }: PageProps<"/admin/master-data/rate-sync/[id]">) {
   await requirePagePermission(PERMISSIONS.MASTERDATA_READ);
@@ -96,7 +96,7 @@ export default async function RateSyncRunPage({ params, searchParams }: PageProp
               <thead>
                 <tr>
                   <th className={TH}>What</th>
-                  <th className={TH}>Hotel</th>
+                  <th className={TH}>Hotel or group</th>
                   <th className={TH}>Item</th>
                   <th className={TH}>Before</th>
                   <th className={TH}>After</th>
