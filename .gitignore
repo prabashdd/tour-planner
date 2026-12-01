@@ -56,3 +56,6 @@ next-env.d.ts
 
 # Documents supplied by the business (not part of the code)
 docs/sample_documents/
+
+# The trust boundary diagram is a local review aid, kept out of git (published as a private artifact)
+docs/trust-boundary-diagram.html
