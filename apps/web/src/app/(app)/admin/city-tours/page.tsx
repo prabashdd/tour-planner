@@ -19,8 +19,8 @@ import { StopsEditor } from "./stops-editor";
 
 export const metadata: Metadata = { title: "City tours" };
 const BASE = "/admin/city-tours";
-/** A new tour starts with a few empty stops; "Add a stop" in the form adds as many more as it needs. */
-const NEW_TOUR_STOPS = 3;
+/** A new tour starts with one empty stop; "Add a stop" in the form adds as many more as it needs. */
+const NEW_TOUR_STOPS = 1;
 
 const rowOf = (s: CityTourStop): Row => ({
   id: s.id,
