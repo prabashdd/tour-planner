@@ -7,7 +7,7 @@ import { createUserInputSchema, profileInputSchema } from "./inputs";
 import { checkPasswordPolicy, hashPassword } from "./password";
 import { PERMISSIONS, type Permission } from "./permissions";
 import { isRole, type Role } from "./roles";
-import { company, users } from "./schema";
+import { company, rolePermissions, users } from "./schema";
 import { revokeUserSessions } from "./sessions";
 import { clearTwoFactor } from "./twofactor";
 import { hasPermission, type Page, type SessionUser, type UserView } from "./types";
@@ -397,4 +397,44 @@ export async function contactsFor(ids: readonly string[]): Promise<Map<string, {
     .leftJoin(company, eq(users.companyId, company.id))
     .where(inArray(users.id, unique));
   return new Map(rows.map((r) => [r.id, r]));
+}
+
+/** A colleague as the staff chat shows them (ADR 0081): a name and a role, never contact details. `eligible` is false for someone who no longer holds the permission or whose account is off. */
+export type Colleague = { id: string; name: string; role: Role; eligible: boolean };
+
+/**
+ * People by id, with whether each can still use a permission now: the account is verified and active, and the role holds it (Head Office holds all).
+ * For the staff chat only, which checks the actor's own permission first; it needs names for people who have lost access too, to show an old chat read-only.
+ */
+export async function colleaguesByIds(permission: Permission, ids: readonly string[]): Promise<Map<string, Colleague>> {
+  const unique = [...new Set(ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  if (unique.length === 0) return new Map();
+  const db = getDb();
+  const rows = await db
+    .select({ id: users.id, first: users.firstName, last: users.lastName, role: users.role, verified: users.verified, active: users.active })
+    .from(users)
+    .where(inArray(users.id, unique));
+  const holders = await rolesHolding(permission);
+  return new Map(
+    rows.flatMap((r) => (isRole(r.role) ? [[r.id, { id: r.id, name: `${r.first} ${r.last}`.trim(), role: r.role, eligible: r.verified && r.active && holders.has(r.role) }] as const] : [])),
+  );
+}
+
+/** Everyone who can use a permission now (office staff have no company, so no company check), by name. */
+export async function colleaguesWith(permission: Permission): Promise<Colleague[]> {
+  const holders = await rolesHolding(permission);
+  if (holders.size === 0) return [];
+  const rows = await getDb()
+    .select({ id: users.id, first: users.firstName, last: users.lastName, role: users.role })
+    .from(users)
+    .where(and(inArray(users.role, [...holders]), eq(users.verified, true), eq(users.active, true), sql`${users.companyId} is null`))
+    .orderBy(asc(users.firstName), asc(users.lastName));
+  return rows.flatMap((r) => (isRole(r.role) ? [{ id: r.id, name: `${r.first} ${r.last}`.trim(), role: r.role, eligible: true }] : []));
+}
+
+async function rolesHolding(permission: Permission): Promise<Set<Role>> {
+  const rows = await getDb().select({ role: rolePermissions.role }).from(rolePermissions).where(eq(rolePermissions.permission, permission));
+  const roles = new Set<Role>(["ADMIN"]);
+  for (const r of rows) if (isRole(r.role)) roles.add(r.role);
+  return roles;
 }

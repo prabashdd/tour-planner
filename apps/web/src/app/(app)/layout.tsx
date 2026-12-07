@@ -1,17 +1,19 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/app-shell";
 import { ADMIN_NAV, MAIN_NAV, visibleNav } from "@/lib/navigation";
-import { displayName, ROLE_LABELS } from "@/modules/identity";
+import { displayName, hasPermission, PERMISSIONS, ROLE_LABELS } from "@/modules/identity";
 import { requireUser } from "@/modules/identity/server";
 import { getSetting } from "@/modules/settings/server";
 import { getEnv } from "@/modules/shared/server";
 import { ColomboClock } from "@/components/colombo-clock";
 import { ExchangeRateChip } from "@/components/exchange-rate-chip";
+import { ChatBubble } from "@/components/chat-bubble";
 import { NotificationBell } from "@/components/notification-bell";
 import { PoyaPill, WeatherPill } from "@/components/top-bar-pills";
 import { HolidayStrip } from "@/components/holiday-strip";
 import { colomboToday, HOLIDAYS, HOLIDAYS_THROUGH } from "@/lib/holidays";
 import { openBellAction } from "./notifications/actions";
+import { sendMessageAction } from "./messaging/actions";
 import { signOutAction } from "./actions";
 
 // Everything signed-in reads the session, so it streams in behind this boundary.
@@ -29,6 +31,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const idleMinutes = Number(await getSetting("auth.session_idle_minutes"));
   const isLocal = env === "local";
   return (
+    <>
     <AppShell
       mainNav={visibleNav(MAIN_NAV, user.permissions, isLocal).map(({ label, href, icon }) => ({ label, href, icon }))}
       adminNav={visibleNav(ADMIN_NAV, user.permissions, isLocal).map(({ label, href, icon }) => ({ label, href, icon }))}
@@ -61,6 +64,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
     >
       {children}
     </AppShell>
+    {/* The staff chat bubble (ADR 0081): only for roles that hold the permission; the server checks it again on every poll and send */}
+    {hasPermission(user, PERMISSIONS.MESSAGING_USE) ? <ChatBubble send={sendMessageAction} /> : null}
+    </>
   );
 }
 
