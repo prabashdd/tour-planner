@@ -24,7 +24,7 @@ export async function resetDatabase(): Promise<void> {
   if (process.env.UPLOADS_DIR) await rm(process.env.UPLOADS_DIR, { recursive: true, force: true }); // the uploaded pictures of the last test
   await getDb().execute(sql`
     truncate identity.users, identity.company, identity.sessions, identity.password_resets, identity.rate_limits,
-             settings.setting, shared.audit_log, shared.email_outbox, shared.domain_event, notification.inbox, notification.log,
+             settings.setting, shared.audit_log, shared.email_outbox, shared.domain_event, notification.inbox, notification.log, messaging.message,
              masterdata.destination, masterdata.season, masterdata.nationality, masterdata.meal_plan, masterdata.dietary_category,
              masterdata.property_type, masterdata.special_item, masterdata.arrival_charge, masterdata.default_distance, masterdata.guide_cost, masterdata.agent_company_markup, masterdata.technical_visit_place, masterdata.technical_visit_category, masterdata.room_category, masterdata.hotel_inclusion, masterdata.language,
              masterdata.vehicle_type, masterdata.driver, masterdata.guide, masterdata.misc_cost_type, masterdata.rate,

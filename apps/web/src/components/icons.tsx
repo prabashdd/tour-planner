@@ -1,6 +1,6 @@
 import type { NavIcon } from "@/lib/navigation";
 
-const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close" | "sun" | "moon" | "cloud" | "rain" | "bolt" | "poya" | "chevronLeft" | "chevronRight", React.ReactNode> = {
+const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close" | "chat" | "send" | "sun" | "moon" | "cloud" | "rain" | "bolt" | "poya" | "chevronLeft" | "chevronRight", React.ReactNode> = {
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="9" rx="1" />
@@ -66,6 +66,8 @@ const PATHS: Record<NavIcon | "logout" | "menu" | "user" | "close" | "sun" | "mo
       <path d="M10 20a2 2 0 0 0 4 0" />
     </>
   ),
+  chat: <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.5-4.6A8 8 0 1 1 21 12z" />,
+  send: <path d="M21 3L10 14M21 3l-7 18-4-7-7-4 18-7z" />,
   logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
   sun: (
     <>

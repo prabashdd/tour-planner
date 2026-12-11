@@ -17,6 +17,7 @@ const ALLOWED = {
   masterdata: ["shared", "settings"],
   notification: ["shared", "settings", "identity"],
   ai: ["shared", "settings"],
+  messaging: ["shared", "identity"],
   citytour: ["shared", "settings", "masterdata", "ai"],
   quotation: ["shared", "settings", "identity", "masterdata", "citytour"],
   booking: ["shared", "settings", "identity", "masterdata", "quotation", "notification", "ai"],

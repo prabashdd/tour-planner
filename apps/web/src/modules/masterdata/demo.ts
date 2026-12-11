@@ -39,6 +39,7 @@ const HOTELS: DemoHotel[] = [
   { name: "Demo Bentota River Resort", destination: "Bentota", stars: 4, baseDbl: 115, type: "Resort" },
   { name: "Demo Yala Safari Camp", destination: "Yala", stars: 3, baseDbl: 100, type: "Eco Lodge" },
   { name: "Demo Trincomalee Bay Hotel", destination: "Trincomalee", stars: 4, baseDbl: 105, type: "Hotel" },
+  { name: "Demo Dambulla Cave View Hotel", destination: "Dambulla", stars: 4, baseDbl: 115, type: "Hotel", code: "DEMO-DAM" },
   // More in Kandy and Bentota, one or more of every category and star category, to try the filters on the Accommodation step (ADR 0045).
   // A villa, apartment or bungalow has no star rating; "stars: null" is Non-Classified.
   { name: "Demo Kandy Lake View Hotel", destination: "Kandy", stars: 5, baseDbl: 160, type: "Hotel", code: "DEMO-KAN-2" },

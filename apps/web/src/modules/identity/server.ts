@@ -22,6 +22,8 @@ export {
   activeUserIdsWithRole,
   assignCompany,
   changeUserRole,
+  colleaguesByIds,
+  colleaguesWith,
   contactsFor,
   countPendingVerifications,
   createUser,
@@ -39,7 +41,7 @@ export {
   userDisplayNames,
   verifyUser,
 } from "./users";
-export type { UserFilters } from "./users";
+export type { Colleague, UserFilters } from "./users";
 export { bootstrapAdmin } from "./bootstrap";
 export { loadSessionUser } from "./session-user";
 export { companyDetailsFor, createCompany, getCompany, listCompanies, listCompanyChoices, listCompanyLookup, updateCompany, verifyCompany } from "./companies";

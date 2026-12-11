@@ -11,7 +11,7 @@ const button = "inline-flex h-10 items-center rounded-md border border-line-inpu
  * The wording helpers of the city tour form (ADR 0016): "Draft with AI" asks OpenAI for the opening, the closing and a sentence or two per stop;
  * "Copy prompt" and "Paste a reply" do the same by hand in ChatGPT. Either way the words only fill the form: nothing is saved until Head Office reads them and saves.
  */
-export function DraftTools({ stopCount, aiAvailable }: { stopCount: number; aiAvailable: boolean }) {
+export function DraftTools({ aiAvailable }: { aiAvailable: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -22,12 +22,19 @@ export function DraftTools({ stopCount, aiAvailable }: { stopCount: number; aiAv
   const form = () => root.current!.closest("form")!;
   const field = (name: string) => form().elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
 
+  // The stops are added and removed in the form, so the stop numbers are read from the fields as they are now (s0name, s1name...).
+  const stopNumbers = () =>
+    Array.from(form().elements)
+      .map((el) => /^s(\d+)name$/.exec((el as HTMLInputElement).name)?.[1])
+      .filter((n): n is string => n !== undefined)
+      .map(Number);
+
   function request(): DraftRequest | null {
     const tourName = field("name")?.value.trim() ?? "";
     const main = field("destinationId") as HTMLSelectElement | null;
     const also = field("alsoDestinationIds") as HTMLSelectElement | null;
     const destinations = [...(main?.selectedOptions ?? []), ...(also?.selectedOptions ?? [])].map((o) => o.text).filter(Boolean);
-    const stops = Array.from({ length: stopCount }, (_, i) => field(`s${i}name`)?.value.trim() ?? "").filter(Boolean);
+    const stops = stopNumbers().map((i) => field(`s${i}name`)?.value.trim() ?? "").filter(Boolean);
     if (!tourName || !stops.length) {
       setMessage({ tone: "error", text: "Give the tour a name and at least one stop first." });
       return null;
@@ -47,7 +54,7 @@ export function DraftTools({ stopCount, aiAvailable }: { stopCount: number; aiAv
     put("intro", draft.intro);
     put("closing", draft.closing);
     const byName = new Map(draft.stops.map((s) => [s.name.toLowerCase(), s.text]));
-    for (let i = 0; i < stopCount; i++) put(`s${i}text`, byName.get((field(`s${i}name`)?.value.trim() ?? "").toLowerCase()) ?? "");
+    for (const i of stopNumbers()) put(`s${i}text`, byName.get((field(`s${i}name`)?.value.trim() ?? "").toLowerCase()) ?? "");
     setMessage({ tone: "ok", text: filled ? `Filled ${filled} text${filled === 1 ? "" : "s"}. Read them, change what you like, then save the tour.` : "Nothing was filled: those boxes already have wording. Tick the box to replace it." });
   }
 
