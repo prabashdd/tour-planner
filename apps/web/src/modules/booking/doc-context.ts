@@ -62,7 +62,23 @@ export type ActivityInfo = {
 /** The pictures Head Office uploaded for the trip (ADR 0025), as JPEG bytes: by day number, and the vehicle's. They go on the Itinerary only. */
 export type DocumentPictures = { days: Record<number, { data: Buffer; label: string }[]>; vehicle: { data: Buffer; label: string } | null };
 
-export type DocumentSettings = { orderReferenceFormat: string; confirmDays: number; emergencyContacts: string[]; notes: string[]; tips: string[] };
+export type DocumentSettings = {
+  orderReferenceFormat: string;
+  confirmDays: number;
+  emergencyContacts: string[];
+  notes: string[];
+  tips: string[];
+  /** The fixed pages of the Itinerary (ADR 0082), one entry per line of the Settings text: "Heading | text" rows for About Sri Lanka, plain lines for the rest. */
+  about: string[];
+  cancellation: string[];
+  payment: string[];
+  paymentModes: string[];
+  dos: string[];
+  donts: string[];
+};
+
+/** A stop of the route drawn on the Itinerary: where, and how many nights. Airports have none. */
+export type RouteStop = { name: string; nights: number | null; lat: number; lng: number; kind: "AIRPORT" | "STAY" };
 
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
 
@@ -98,6 +114,8 @@ export type DocumentContext = {
   confirmedOn: string;
   /** The issued written itinerary (ADR 0017): intro, a heading and story per day, closing. Null until a Manager issues one. */
   written: WrittenItinerary | null;
+  /** The route for the map: the airport, each stay in order, the airport again. Only places with a known position. */
+  route: RouteStop[];
 };
 
 export type RawInputs = {
@@ -120,6 +138,8 @@ export type RawInputs = {
   hotelConfirmations?: ReadonlyMap<number, StayInfo["confirmation"] & object>;
   confirmedOn: string;
   confirmedIso?: string;
+  /** Positions of destinations by name, for the route map (ADR 0082). */
+  coordinates?: ReadonlyMap<string, { lat: number; lng: number }>;
   docs?: DocumentSettings;
   printedBy?: { name: string; phone: string } | null;
   printedAt?: string;
@@ -196,6 +216,25 @@ function mealPlanOver(days: readonly ItineraryDay[], stay: StayNote): string {
   return [...names].join(" and ");
 }
 
+const AIRPORT_STOP = { name: "Airport (BIA)", lat: 7.18, lng: 79.88 } as const;
+
+/**
+ * The route for the Itinerary's map: the airport, each stay in order (a destination in a row is one stop with its nights added), the airport again.
+ * A stay whose destination has no position is left out; with no stay on the map there is no route at all.
+ */
+export function routeOf(stays: readonly { destination: string; nights: number }[], coordinates: ReadonlyMap<string, { lat: number; lng: number }> | undefined): RouteStop[] {
+  const stops: RouteStop[] = [];
+  for (const s of stays) {
+    const at = coordinates?.get(s.destination);
+    if (!at) continue;
+    const last = stops[stops.length - 1];
+    if (last && last.kind === "STAY" && last.name === s.destination) last.nights = (last.nights ?? 0) + s.nights;
+    else stops.push({ name: s.destination, nights: s.nights, lat: at.lat, lng: at.lng, kind: "STAY" });
+  }
+  if (stops.length === 0) return [];
+  return [{ ...AIRPORT_STOP, nights: null, kind: "AIRPORT" }, ...stops, { ...AIRPORT_STOP, nights: null, kind: "AIRPORT" }];
+}
+
 export function buildContext(raw: RawInputs): DocumentContext {
   const { plan, priced } = raw;
   const flights: FlightDetails = raw.flights ?? { arrivalFlight: plan.arrival.flight, arrivalTime: plan.arrival.time, departureFlight: plan.departure.flight, departureTime: plan.departure.time };
@@ -270,7 +309,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
   ].filter(Boolean);
   return {
     company: raw.company,
-    docs: raw.docs ?? { orderReferenceFormat: "{ref}/H{n}", confirmDays: 1, emergencyContacts: [], notes: [], tips: [] },
+    docs: raw.docs ?? { orderReferenceFormat: "{ref}/H{n}", confirmDays: 1, emergencyContacts: [], notes: [], tips: [], about: [], cancellation: [], payment: [], paymentModes: [], dos: [], donts: [] },
     printedBy: raw.printedBy ?? null,
     printedAt: raw.printedAt ?? raw.confirmedOn,
     confirmedIso: raw.confirmedIso ?? "",
@@ -304,6 +343,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
       : null,
     confirmedOn: raw.confirmedOn,
     written: raw.written,
+    route: routeOf(stays, raw.coordinates),
   };
 }
 
