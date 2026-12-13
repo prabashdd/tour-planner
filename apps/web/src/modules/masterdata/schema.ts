@@ -39,6 +39,9 @@ export const destination = masterdataSchema.table("destination", {
   cityTourAvailable: boolean("city_tour_available").notNull().default(false),
   /** Google's id for the place, found once and kept (ADR 0019, 0023). */
   googlePlaceId: text("google_place_id"),
+  /** Where it is on the map, in degrees (WGS 84): used to draw the route on the client Itinerary (ADR 0082). Empty for a place that is not a town (a depot, a restaurant). */
+  latitude: numeric("latitude", { precision: 8, scale: 5 }),
+  longitude: numeric("longitude", { precision: 8, scale: 5 }),
   legacyId: integer("legacy_id").unique(),
 });
 
