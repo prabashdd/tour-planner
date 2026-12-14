@@ -2,6 +2,7 @@ import { Document, Image, Link, Page, StyleSheet, Text, View } from "@react-pdf/
 import type { ActivityInfo, DocumentContext, StayInfo } from "./doc-context";
 import { COVER_HERO } from "./assets/cover-hero";
 import { SAMPLE_LOGO } from "./assets/sample-logo";
+import { Icon, type IconName } from "./icons";
 import { RouteMap } from "./route-map";
 import { longDate, weekdayDate } from "./pdf-kit";
 
@@ -74,11 +75,34 @@ function Foot({ ctx }: { ctx: DocumentContext }) {
   );
 }
 
-function Heading({ n, children }: { n: number; children: string }) {
+function Heading({ n, icon, children }: { n: number; icon?: IconName; children: string }) {
   return (
-    <Text style={s.h1}>
-      {n}. {children}
-    </Text>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, borderBottomWidth: 0.8, borderBottomColor: ROSE, paddingBottom: 4, marginBottom: 10 }}>
+      {icon ? <Icon name={icon} size={13} color={ROSE_DARK} /> : null}
+      <Text style={[s.h1, { marginBottom: 0 }]}>
+        {n}. {children}
+      </Text>
+    </View>
+  );
+}
+
+/** A sub-heading with its small icon. */
+function Sub({ icon, children }: { icon: IconName; children: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 10, marginBottom: 4 }}>
+      <Icon name={icon} size={11} color={TEAL} />
+      <Text style={[s.h3, { marginTop: 0, marginBottom: 0 }]}>{children}</Text>
+    </View>
+  );
+}
+
+/** A shaded bar across the page with its icon (the template's "Travel details" bars). */
+function Bar({ icon, children }: { icon: IconName; children: string }) {
+  return (
+    <View style={[s.bar, { flexDirection: "row", alignItems: "center", gap: 6 }]}>
+      <Icon name={icon} size={11} color={ROSE_DARK} />
+      <Text style={s.barText}>{children}</Text>
+    </View>
   );
 }
 
@@ -90,10 +114,13 @@ const bullets = (items: readonly string[]) =>
     </Text>
   ));
 
-function Cell({ label, children }: { label: string; children: React.ReactNode }) {
+function Cell({ label, icon, children }: { label: string; icon?: IconName; children: React.ReactNode }) {
   return (
     <View style={s.cell}>
-      <Text style={s.cellLabel}>{label}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2 }}>
+        {icon ? <Icon name={icon} size={9} color={MUTED} /> : null}
+        <Text style={[s.cellLabel, { marginBottom: 0 }]}>{label}</Text>
+      </View>
       <Text style={s.cellValue}>{children}</Text>
     </View>
   );
@@ -173,30 +200,29 @@ function TravelDetails({ ctx, n }: { ctx: DocumentContext; n: number }) {
           <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: ROSE_DARK }}>{ctx.reference}</Text>
         </View>
       </View>
-      <View style={s.bar}>
-        <Text style={s.barText}>Travel details</Text>
-      </View>
+      <Bar icon="plane">Travel details</Bar>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        <Cell label="Package title">{TITLE.toUpperCase()}</Cell>
-        <Cell label="Duration and travel dates">
+        <Cell label="Package title" icon="mapPin">{TITLE.toUpperCase()}</Cell>
+        <Cell label="Duration and travel dates" icon="calendar">
           {nightsAndDays(ctx)} | {tripDates(ctx.startDate, ctx.endDate)}
         </Cell>
-        <Cell label="Tour reference">{ctx.reference}</Cell>
-        <Cell label="Number of guests">{ctx.party}</Cell>
+        <Cell label="Tour reference" icon="file">{ctx.reference}</Cell>
+        <Cell label="Number of guests" icon="user">{ctx.party}</Cell>
       </View>
-      <View style={s.bar}>
-        <Text style={s.barText}>Group information, accommodation and transport</Text>
-      </View>
+      <Bar icon="users">Group information, accommodation and transport</Bar>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        <Cell label="Room occupancy">{rooms.length ? rooms.join("; ") : "As arranged"}</Cell>
-        <Cell label="Meal plan">{meal || "As mentioned below"}</Cell>
-        <Cell label="Transport">{transport}</Cell>
-        <Cell label="Arrival and departure">
+        <Cell label="Room occupancy" icon="bed">{rooms.length ? rooms.join("; ") : "As arranged"}</Cell>
+        <Cell label="Meal plan" icon="coffee">{meal || "As mentioned below"}</Cell>
+        <Cell label="Transport" icon="car">{transport}</Cell>
+        <Cell label="Arrival and departure" icon="plane">
           {[ctx.arrival.flight ? `${ctx.arrival.flight}${ctx.arrival.time ? ` ${ctx.arrival.time}` : ""}` : "", ctx.departure.flight ? `${ctx.departure.flight}${ctx.departure.time ? ` ${ctx.departure.time}` : ""}` : ""].filter(Boolean).join(" / ") || "To be confirmed"}
         </Cell>
       </View>
       <View style={{ borderWidth: 0.9, borderColor: ROSE, backgroundColor: TINT, padding: 8, marginTop: 10 }}>
-        <Text style={[s.barText, { marginBottom: 3 }]}>Tour route</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 3 }}>
+          <Icon name="route" size={11} color={ROSE_DARK} />
+          <Text style={s.barText}>Tour route</Text>
+        </View>
         <Text>{route}</Text>
       </View>
       {ctx.route.length >= 3 ? (
@@ -234,7 +260,7 @@ function FeeTable({ day, acts }: { day: number; acts: ActivityInfo[] }) {
 function Days({ ctx, n }: { ctx: DocumentContext; n: number }) {
   return (
     <Page size="A4" style={s.page} wrap>
-      <Heading n={n}>Detailed day-by-day itinerary</Heading>
+      <Heading n={n} icon="map">Detailed day-by-day itinerary</Heading>
       {ctx.written?.intro ? <Text style={{ marginBottom: 10 }}>{ctx.written.intro}</Text> : null}
       {ctx.days.map((d) => {
         const stay = stayOn(ctx, d.date);
@@ -243,11 +269,17 @@ function Days({ ctx, n }: { ctx: DocumentContext; n: number }) {
         return (
           <View key={d.date} style={{ marginBottom: 16 }}>
             <View wrap={false} style={{ borderWidth: 0.9, borderColor: ROSE, backgroundColor: TINT, padding: 8, marginBottom: 6 }}>
-              <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8.5, letterSpacing: 1.1, color: ROSE_DARK }}>
-                DAY {two(d.dayNumber)}  |  {longDate(d.date).toUpperCase()}
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <Icon name="calendar" size={10} color={ROSE_DARK} />
+                <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8.5, letterSpacing: 1.1, color: ROSE_DARK }}>
+                  DAY {two(d.dayNumber)}  |  {longDate(d.date).toUpperCase()}
+                </Text>
+              </View>
               <Text style={{ fontFamily: "Times-Bold", fontSize: 14, color: NAVY, marginTop: 2, textTransform: "uppercase" }}>{story?.heading || d.title}</Text>
-              <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8.5, color: TEAL, marginTop: 3 }}>{stay ? `Overnight stay: ${stay.destination}` : "End of services"}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
+                <Icon name={stay ? "moon" : "plane"} size={10} color={TEAL} />
+                <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8.5, color: TEAL }}>{stay ? `Overnight stay: ${stay.destination}` : "End of services"}</Text>
+              </View>
             </View>
             {story?.summary ? <Text style={{ marginBottom: 6 }}>{story.summary}</Text> : null}
             <Text style={s.h3}>Your day</Text>
@@ -312,7 +344,7 @@ function Days({ ctx, n }: { ctx: DocumentContext; n: number }) {
 function GoodToKnow({ ctx, n }: { ctx: DocumentContext; n: number }) {
   return (
     <Page size="A4" style={s.page}>
-      <Heading n={n}>Where you stay</Heading>
+      <Heading n={n} icon="bed">Where you stay</Heading>
       {ctx.stays.map((x) => (
         <View key={x.position} style={{ borderWidth: 0.5, borderColor: RULE, padding: 8, marginBottom: 6 }} wrap={false}>
           <Text style={{ fontFamily: "Helvetica-Bold", color: NAVY }}>
@@ -340,7 +372,7 @@ function GoodToKnow({ ctx, n }: { ctx: DocumentContext; n: number }) {
       ))}
       {ctx.transport ? (
         <View style={{ marginTop: 8 }} wrap={false}>
-          <Text style={s.h3}>Your transport</Text>
+          <Sub icon="car">Your transport</Sub>
           <Text>{[ctx.transport.vehicleType, ctx.transport.registration, ctx.transport.driverName ? `driver ${ctx.transport.driverName}` : "", ctx.transport.guide].filter(Boolean).join(" | ")}</Text>
           {ctx.pictures.vehicle ? (
             // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute
@@ -350,7 +382,7 @@ function GoodToKnow({ ctx, n }: { ctx: DocumentContext; n: number }) {
       ) : null}
       {ctx.includes.length ? (
         <View style={{ marginTop: 8 }} wrap={false}>
-          <Text style={s.h3}>Your price includes</Text>
+          <Sub icon="check">Your price includes</Sub>
           {bullets(ctx.includes)}
         </View>
       ) : null}
@@ -372,7 +404,7 @@ function GoodToKnow({ ctx, n }: { ctx: DocumentContext; n: number }) {
 function Notes({ ctx, n }: { ctx: DocumentContext; n: number }) {
   return (
     <Page size="A4" style={s.page}>
-      <Heading n={n}>Important notes</Heading>
+      <Heading n={n} icon="info">Important notes</Heading>
       {ctx.docs.notes.map((x, i) => (
         <Text key={i} style={{ marginBottom: 4 }}>
           {i + 1}. {x}
@@ -393,22 +425,22 @@ function Notes({ ctx, n }: { ctx: DocumentContext; n: number }) {
 function Policies({ ctx, n }: { ctx: DocumentContext; n: number }) {
   return (
     <Page size="A4" style={s.page}>
-      <Heading n={n}>Cancellation and payment policies</Heading>
-      {ctx.docs.payment.length ? (
-        <View wrap={false}>
-          <Text style={s.h3}>Payment policy</Text>
-          {bullets(ctx.docs.payment)}
-        </View>
-      ) : null}
+      <Heading n={n} icon="shield">Cancellation and payment policies</Heading>
       {ctx.docs.cancellation.length ? (
         <View wrap={false}>
-          <Text style={s.h3}>Cancellation policy</Text>
+          <Sub icon="circleX">Cancellation policy</Sub>
           {bullets(ctx.docs.cancellation)}
+        </View>
+      ) : null}
+      {ctx.docs.payment.length ? (
+        <View wrap={false}>
+          <Sub icon="creditCard">Payment policy</Sub>
+          {bullets(ctx.docs.payment)}
         </View>
       ) : null}
       {ctx.docs.paymentModes.length ? (
         <View wrap={false}>
-          <Text style={s.h3}>Payment modes</Text>
+          <Sub icon="check">Payment modes</Sub>
           {bullets(ctx.docs.paymentModes)}
         </View>
       ) : null}
@@ -418,10 +450,11 @@ function Policies({ ctx, n }: { ctx: DocumentContext; n: number }) {
 }
 
 function Etiquette({ ctx, n }: { ctx: DocumentContext; n: number }) {
-  const column = (title: string, items: string[]) => (
+  const column = (title: string, icon: IconName, color: string, items: string[]) => (
     <View style={{ flex: 1 }}>
-      <View style={s.th}>
+      <View style={[s.th, { backgroundColor: color, alignItems: "center", gap: 5 }]}>
         <Text style={s.thText}>{title}</Text>
+        <Icon name={icon} size={9} color="#ffffff" width={2.4} />
       </View>
       {items.map((x, i) => (
         <Text key={i} style={{ marginTop: 5, paddingHorizontal: 4 }}>
@@ -432,10 +465,10 @@ function Etiquette({ ctx, n }: { ctx: DocumentContext; n: number }) {
   );
   return (
     <Page size="A4" style={s.page}>
-      <Heading n={n}>Travel etiquette in Sri Lanka - do&apos;s and don&apos;ts</Heading>
+      <Heading n={n} icon="bookOpen">Travel etiquette in Sri Lanka - do&apos;s and don&apos;ts</Heading>
       <View style={{ flexDirection: "row", gap: 14 }}>
-        {ctx.docs.dos.length ? column("Do's", ctx.docs.dos) : null}
-        {ctx.docs.donts.length ? column("Don'ts", ctx.docs.donts) : null}
+        {ctx.docs.dos.length ? column("Do's", "check", TEAL, ctx.docs.dos) : null}
+        {ctx.docs.donts.length ? column("Don'ts", "x", ROSE_DARK, ctx.docs.donts) : null}
       </View>
       <View style={{ marginTop: 18, borderTopWidth: 0.5, borderTopColor: RULE, paddingTop: 8 }}>
         <Text style={s.small}>
