@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { FormMessage } from "@/components/ui/form-message";
-import { CheckboxField, SelectField, TextAreaField, TextField } from "@/components/ui/field";
+import { CheckboxField, TextAreaField, TextField } from "@/components/ui/field";
+import { SearchSelect } from "@/components/ui/search-select";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { EMPTY_FORM } from "@/lib/form-state";
 import { registerAction } from "./actions";
+
+const NOT_LISTED = [{ value: "__new__", label: "My company is not listed" }];
 
 export function RegisterForm({ companies, minPasswordLength }: { companies: { id: string; name: string }[]; minPasswordLength: number }) {
   const [state, action] = useActionState(registerAction, EMPTY_FORM);
@@ -14,6 +17,7 @@ export function RegisterForm({ companies, minPasswordLength }: { companies: { id
   const e = state.fieldErrors ?? {};
   const [choice, setChoice] = useState(v.companyChoice ?? "");
   const isNew = choice === "__new__";
+  const options = useMemo(() => companies.map((c) => ({ value: c.id, label: c.name })), [companies]);
 
   return (
     <form action={action} className="flex flex-col gap-5">
@@ -27,23 +31,19 @@ export function RegisterForm({ companies, minPasswordLength }: { companies: { id
       <TextField label="Email" name="email" type="email" autoComplete="email" required defaultValue={v.email} error={e.email} />
       <TextField label="Phone (optional)" name="phone" type="tel" autoComplete="tel" defaultValue={v.phone} error={e.phone} />
 
-      <SelectField
+      <SearchSelect
         label="Your company"
         name="companyChoice"
         required
+        options={options}
+        pinned={NOT_LISTED}
         value={choice}
-        onChange={(event) => setChoice(event.target.value)}
+        onChange={setChoice}
         error={e.company}
-        hint="Pick your agency if it is listed, otherwise add it. Head Office verifies new companies."
-      >
-        <option value="">Choose…</option>
-        {companies.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-        <option value="__new__">My company is not listed</option>
-      </SelectField>
+        placeholder="Type your agency's name…"
+        emptyText="No agency matches. Choose “My company is not listed” above to add it."
+        hint="Search for your agency; if it is not listed, add it. Head Office verifies new companies."
+      />
 
       {isNew ? (
         <fieldset className="flex flex-col gap-5 rounded-md border border-line p-4">
