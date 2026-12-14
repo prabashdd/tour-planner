@@ -196,9 +196,13 @@ export async function getItineraryWord(actor: SessionUser, quotationId: number):
   return { filename: `${base}.docx`, bytes };
 }
 
-/** FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay. */
-export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string): Promise<{ issued: number }> {
-  const kinds = issuableKinds(powersOf(actor)); // ADR 0040: a Manager issues the Itinerary and the service vouchers; the hotel vouchers are Reservation's (and Head Office's)
+/**
+ * FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay.
+ * `which` "itinerary" issues the Itinerary alone (the client's document changed, the vouchers did not).
+ */
+export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string, which: "all" | "itinerary" = "all"): Promise<{ issued: number }> {
+  const allowed = issuableKinds(powersOf(actor)); // ADR 0040: a Manager issues the Itinerary and the service vouchers; the hotel vouchers are Reservation's (and Head Office's)
+  const kinds = which === "itinerary" ? allowed.filter((k) => k === "ITINERARY") : allowed;
   if (!kinds.length) throw new DomainError("forbidden", "You do not have permission to do that.");
   const why = note.trim();
   if (why.length < 3) throw new DomainError("invalid", "Say why the documents are issued again.", { note: "Write a short note" });
@@ -211,7 +215,7 @@ export async function reissueDocuments(actor: SessionUser, quotationId: number, 
     if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
     const hadVouchers = (await tx.select({ id: document.id }).from(document).where(and(eq(document.reservationId, res.id), eq(document.kind, "RESERVATION_VOUCHER"))).limit(1)).length > 0;
     const out = await issueDocuments(tx, { reservationId: res.id, source, actorId: actor.id, note: why, only: (spec) => kinds.includes(spec.kind) });
-    await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued } });
+    await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued, ...(which === "itinerary" ? { only: "itinerary" } : {}) } });
     if (kinds.includes("RESERVATION_VOUCHER") && out.issued > 0) {
       // ADR 0041: the Managers are told that the hotel vouchers were made (or issued again)
       await publishEvent(tx, {

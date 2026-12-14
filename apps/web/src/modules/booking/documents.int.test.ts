@@ -416,6 +416,16 @@ describe("issuing the documents again (FR-12.6)", () => {
     expect(old!.bytes.length).toBeGreaterThan(2500); // the old one is still there, intact
   });
 
+  it("can issue the Itinerary alone: the vouchers stay as they were", async () => {
+    const id = await confirmed();
+    expect(await reissueDocuments(manager.user, id, "New itinerary layout", "itinerary")).toEqual({ issued: 1 });
+    const docs = await listDocuments(manager.user, id);
+    const by = (kind: string) => docs.filter((d) => d.kind === kind);
+    expect(by("ITINERARY")[0]!.latest).toMatchObject({ version: 2, note: "New itinerary layout" });
+    expect(by("SERVICE_VOUCHER").every((d) => d.latest.version === 1)).toBe(true);
+    expect((await fails(reissueDocuments(hotelDesk.user, id, "Only the itinerary", "itinerary"))).code).toBe("forbidden"); // the hotel desk does not issue the Itinerary
+  });
+
   it("only for a confirmed booking", async () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
     await submitForReview(agent.user, id);
