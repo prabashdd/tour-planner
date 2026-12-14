@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildWorld, completeDraft, type World } from "@/test/quotation-world";
@@ -164,7 +164,8 @@ describe("the documents of a confirmed booking (FR-12.1, FR-12.3)", () => {
     const q = await getQuotation(agent.user, id);
     const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
     const ctx = await gatherContext(getDb(), res!.id, { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" }, new Date());
-    const text = JSON.stringify(ctx);
+    const { docs: _wording, ...built } = ctx; // the fixed wording from Settings (policies) may say "cost" or "USD"; it is not a price
+    const text = JSON.stringify(built);
     expect(text).not.toMatch(/cents|Cents|price|Price|markup|margin|subtotal|total(?!Km)|sell|cost|\$\s?\d|USD/);
     // and no personal identifiers beyond what the Agent entered: names, not passport numbers
     expect(Object.keys(ctx.guests[0]!).sort()).toEqual(["kind", "name", "nationality"]);
@@ -415,6 +416,16 @@ describe("issuing the documents again (FR-12.6)", () => {
     expect(old!.bytes.length).toBeGreaterThan(2500); // the old one is still there, intact
   });
 
+  it("can issue the Itinerary alone: the vouchers stay as they were", async () => {
+    const id = await confirmed();
+    expect(await reissueDocuments(manager.user, id, "New itinerary layout", "itinerary")).toEqual({ issued: 1 });
+    const docs = await listDocuments(manager.user, id);
+    const by = (kind: string) => docs.filter((d) => d.kind === kind);
+    expect(by("ITINERARY")[0]!.latest).toMatchObject({ version: 2, note: "New itinerary layout" });
+    expect(by("SERVICE_VOUCHER").every((d) => d.latest.version === 1)).toBe(true);
+    expect((await fails(reissueDocuments(hotelDesk.user, id, "Only the itinerary", "itinerary"))).code).toBe("forbidden"); // the hotel desk does not issue the Itinerary
+  });
+
   it("only for a confirmed booking", async () => {
     const id = await completeDraft(w, agent.user, { markup: 10 });
     await submitForReview(agent.user, id);
@@ -423,5 +434,27 @@ describe("issuing the documents again (FR-12.6)", () => {
     await convertToReservation(manager.user, id, guests);
     expect((await fails(reissueDocuments(manager.user, id, "Too early"))).code).toBe("state");
     expect(await listDocuments(manager.user, id)).toEqual([]); // nothing is issued before confirmation
+  });
+
+  it("the Itinerary follows the owner's template: the route is on the map, the fixed pages come from Settings (ADR 0082)", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
+    const bare = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(bare.route).toEqual([]); // no destination has a position yet: no map, never a wrong one
+    await getDb().execute(sql`update masterdata.destination set latitude = 7.29, longitude = 80.63 where name = 'Kandy'`);
+    await getDb().execute(sql`update masterdata.destination set latitude = 6.93, longitude = 79.86 where name <> 'Kandy'`);
+    const ctx = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(ctx.route[0]).toMatchObject({ kind: "AIRPORT" });
+    expect(ctx.route.at(-1)).toMatchObject({ kind: "AIRPORT" });
+    expect(ctx.route.filter((r) => r.kind === "STAY").map((r) => r.name)).toContain("Kandy");
+    const settings = { ...ctx.docs, about: ["Capital | Colombo"], notes: ["Keep your passport safe."], cancellation: ["Cancellations beyond 30 days - waived off."], payment: ["25% on confirmation."], paymentModes: ["TT"], dos: ["Dress modestly."], donts: ["Do not litter."] };
+    const spec = documentSpecs(ctx).find((x) => x.kind === "ITINERARY")!;
+    const plain = await renderDocument(spec, { ...ctx, docs: { ...ctx.docs, about: [], notes: [], cancellation: [], payment: [], paymentModes: [], dos: [], donts: [] } });
+    const full = await renderDocument(spec, { ...ctx, docs: settings });
+    expect(full.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(full.length).toBeGreaterThan(plain.length); // the fixed pages add pages
+    if (process.env.ITINERARY_SAMPLE) await (await import("node:fs/promises")).writeFile(process.env.ITINERARY_SAMPLE, await renderDocument(spec, ctx)); // as issued with the default wording
   });
 });

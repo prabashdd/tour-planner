@@ -19,7 +19,16 @@ const optText = (max: number) =>
 // Destinations
 // ---------------------------------------------------------------------------------------------------------------------
 
-const destinationSchema = z.object({ name: text(120), region: optText(80), active: z.boolean(), cityTourAvailable: z.boolean().default(false) });
+/** A position in degrees, typed in a form: empty means none. Sri Lanka lies within 5.5 to 10 north and 79 to 82.5 east, so anything else is a slip. */
+const coordinate = (label: string, min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : Number(v)))
+    .refine((v) => v === null || (Number.isFinite(v) && v >= min && v <= max), `${label} must be a number from ${min} to ${max}`)
+    .optional();
+
+const destinationSchema = z.object({ name: text(120), region: optText(80), active: z.boolean(), cityTourAvailable: z.boolean().default(false), latitude: coordinate("Latitude", 5.5, 10), longitude: coordinate("Longitude", 79, 82.5) });
 export type DestinationInput = z.input<typeof destinationSchema>;
 
 async function assertDestinationNameFree(tx: DbOrTx, name: string, exceptId?: number) {
@@ -31,11 +40,18 @@ async function assertDestinationNameFree(tx: DbOrTx, name: string, exceptId?: nu
   if (same) throw new DomainError("duplicate", "A destination with this name already exists.", { name: "A destination with this name already exists." });
 }
 
+/** The map position to store: both or neither (half a position is no position), and left alone when the caller does not mention it. */
+function position(v: { latitude?: number | null; longitude?: number | null }): { latitude?: string | null; longitude?: string | null } {
+  if (v.latitude === undefined && v.longitude === undefined) return {};
+  if (v.latitude === null || v.latitude === undefined || v.longitude === null || v.longitude === undefined) return { latitude: null, longitude: null };
+  return { latitude: v.latitude.toFixed(5), longitude: v.longitude.toFixed(5) };
+}
+
 export async function createDestination(actor: string, input: DestinationInput): Promise<{ id: number }> {
   const v = check(destinationSchema, input);
   return getDb().transaction(async (tx) => {
     await assertDestinationNameFree(tx, v.name);
-    const [row] = await tx.insert(t.destination).values({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable }).returning({ id: t.destination.id });
+    const [row] = await tx.insert(t.destination).values({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable, ...position(v) }).returning({ id: t.destination.id });
     await logChange(tx, actor, "destination", "created", row!.id, { name: v.name });
     return { id: row!.id };
   });
@@ -47,7 +63,7 @@ export async function updateDestination(actor: string, id: number, input: Destin
     const [old] = await tx.select().from(t.destination).where(eq(t.destination.id, id)).limit(1);
     if (!old) throw notFound("destination");
     await assertDestinationNameFree(tx, v.name, id);
-    await tx.update(t.destination).set({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable }).where(eq(t.destination.id, id));
+    await tx.update(t.destination).set({ name: v.name, region: v.region, active: v.active, cityTourAvailable: v.cityTourAvailable, ...position(v) }).where(eq(t.destination.id, id));
     await logChange(tx, actor, "destination", "updated", id, { from: { name: old.name, region: old.region, active: old.active, cityTourAvailable: old.cityTourAvailable }, to: v });
   });
 }

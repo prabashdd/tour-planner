@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetDatabase } from "@/test/db";
+import * as md from "@/modules/masterdata/server";
 import { isDomainError } from "@/modules/shared";
 import { auditLog, getDb } from "@/modules/shared/server";
 import {
@@ -67,6 +68,19 @@ beforeEach(async () => {
 });
 
 describe("destinations", () => {
+  it("keeps a map position for the Itinerary: both or neither, within Sri Lanka, and left alone when a caller does not mention it (ADR 0082)", async () => {
+    const { id } = await createDestination(ACTOR, { name: "Ravana Town", region: "", active: true, latitude: " 6.8667 ", longitude: "81.0466" });
+    const row = async () => (await db().select().from(t.destination).where(eq(t.destination.id, id)))[0]!;
+    expect(await row()).toMatchObject({ latitude: "6.86670", longitude: "81.04660" });
+    expect((await md.destinationCoordinates(["Ravana Town", "Nowhere"])).get("Ravana Town")).toEqual({ lat: 6.8667, lng: 81.0466 });
+    await updateDestination(ACTOR, id, { name: "Ravana Town", region: "Uva", active: true }); // not mentioned: kept
+    expect(await row()).toMatchObject({ latitude: "6.86670" });
+    expect((await fails(updateDestination(ACTOR, id, { name: "Ravana Town", region: "", active: true, latitude: "48.8", longitude: "2.3" }))).fieldErrors).toHaveProperty("latitude");
+    await updateDestination(ACTOR, id, { name: "Ravana Town", region: "", active: true, latitude: "6.9", longitude: "" }); // half a position is none
+    expect(await row()).toMatchObject({ latitude: null, longitude: null });
+    expect((await md.destinationCoordinates(["Ravana Town"])).size).toBe(0);
+  });
+
   it("creates, renames, deactivates and refuses duplicates (ignoring case)", async () => {
     const { id } = await createDestination(ACTOR, { name: "  Galle ", region: "", active: true });
     expect((await db().select().from(t.destination).where(eq(t.destination.id, id)))[0]).toMatchObject({ name: "Galle", region: null, active: true });

@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { type SessionUser } from "@/modules/identity";
 import { contactsFor } from "@/modules/identity/server";
-import { attractionPlaces, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
+import { attractionPlaces, destinationCoordinates, destinationNames, driversForBooking, fleetForBooking, hotelContacts, imageBytes } from "@/modules/masterdata/server";
 import type { FlightDetails, PricedQuotation, Plan } from "@/modules/quotation";
 import { getQuotation, pictureSubjects } from "@/modules/quotation/server";
 import { getSetting } from "@/modules/settings/server";
@@ -44,7 +44,7 @@ async function documentPictures(db: DbOrTx, source: DocumentSource, vehicleId: n
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date, printedById?: string): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo, fax, orderFormat, confirmDays, emergency, notes, tips, printer] = await Promise.all([
+  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo, fax, orderFormat, confirmDays, emergency, notes, tips, about, cancellation, payment, paymentModes, dos, donts, printer] = await Promise.all([
     issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, reservationId)),
@@ -65,6 +65,12 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     getSetting("documents.emergency_contacts", db),
     getSetting("documents.itinerary_notes", db),
     getSetting("documents.itinerary_tips", db),
+    getSetting("documents.itinerary_about", db),
+    getSetting("documents.itinerary_cancellation", db),
+    getSetting("documents.itinerary_payment", db),
+    getSetting("documents.itinerary_payment_modes", db),
+    getSetting("documents.itinerary_dos", db),
+    getSetting("documents.itinerary_donts", db),
     printedById ? contactsFor([printedById]) : Promise.resolve(new Map<string, { firstName: string; lastName: string; phone: string | null }>()),
   ]);
   const printer1 = printedById ? printer.get(printedById) : undefined;
@@ -72,7 +78,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
   return buildContext({
     company: { name: String(name), address: String(address), phone: String(phone), fax: String(fax), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim() },
-    docs: { orderReferenceFormat: String(orderFormat), confirmDays: Number(confirmDays), emergencyContacts: lines(String(emergency)), notes: lines(String(notes)), tips: lines(String(tips)) },
+    docs: { orderReferenceFormat: String(orderFormat), confirmDays: Number(confirmDays), emergencyContacts: lines(String(emergency)), notes: lines(String(notes)), tips: lines(String(tips)), about: lines(String(about)), cancellation: lines(String(cancellation)), payment: lines(String(payment)), paymentModes: lines(String(paymentModes)), dos: lines(String(dos)), donts: lines(String(donts)) },
     printedBy: printer1 ? { name: `${printer1.firstName} ${printer1.lastName}`.trim(), phone: printer1.phone ?? "" } : null,
     printedAt: now.toLocaleString("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", ""),
     confirmedIso: (res.confirmedAt ?? now).toISOString().slice(0, 10),
@@ -89,6 +95,7 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     hotels,
     attractions,
     pictures: await documentPictures(db, source, res.vehicleId ?? null),
+    coordinates: await destinationCoordinates(source.priced.stays.map((s) => s.destination), db),
     hotelConfirmations: new Map(confirmations.map((c) => [c.position, { hotelContact: c.hotelContact, reference: c.reference, managerName: c.managerName, confirmedOn: c.confirmedOn, agreedRate: c.agreedRate, rateApprovedBy: c.rateApprovedBy, remarks: c.remarks }])),
     confirmedOn: longDate((res.confirmedAt ?? now).toISOString().slice(0, 10)),
     written,
@@ -189,9 +196,13 @@ export async function getItineraryWord(actor: SessionUser, quotationId: number):
   return { filename: `${base}.docx`, bytes };
 }
 
-/** FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay. */
-export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string): Promise<{ issued: number }> {
-  const kinds = issuableKinds(powersOf(actor)); // ADR 0040: a Manager issues the Itinerary and the service vouchers; the hotel vouchers are Reservation's (and Head Office's)
+/**
+ * FR-12.6: a Manager or Head Office issues a new version of every document (a hotel's details or a driver changed, say). The earlier versions stay.
+ * `which` "itinerary" issues the Itinerary alone (the client's document changed, the vouchers did not).
+ */
+export async function reissueDocuments(actor: SessionUser, quotationId: number, note: string, which: "all" | "itinerary" = "all"): Promise<{ issued: number }> {
+  const allowed = issuableKinds(powersOf(actor)); // ADR 0040: a Manager issues the Itinerary and the service vouchers; the hotel vouchers are Reservation's (and Head Office's)
+  const kinds = which === "itinerary" ? allowed.filter((k) => k === "ITINERARY") : allowed;
   if (!kinds.length) throw new DomainError("forbidden", "You do not have permission to do that.");
   const why = note.trim();
   if (why.length < 3) throw new DomainError("invalid", "Say why the documents are issued again.", { note: "Write a short note" });
@@ -204,7 +215,7 @@ export async function reissueDocuments(actor: SessionUser, quotationId: number, 
     if (!res) throw new DomainError("not_found", "This quotation has not been converted to a reservation.");
     const hadVouchers = (await tx.select({ id: document.id }).from(document).where(and(eq(document.reservationId, res.id), eq(document.kind, "RESERVATION_VOUCHER"))).limit(1)).length > 0;
     const out = await issueDocuments(tx, { reservationId: res.id, source, actorId: actor.id, note: why, only: (spec) => kinds.includes(spec.kind) });
-    await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued } });
+    await audit(tx, { actor: actor.id, action: "documents.reissued", subjectType: "quotation", subjectId: String(quotationId), detail: { note: why, count: out.issued, ...(which === "itinerary" ? { only: "itinerary" } : {}) } });
     if (kinds.includes("RESERVATION_VOUCHER") && out.issued > 0) {
       // ADR 0041: the Managers are told that the hotel vouchers were made (or issued again)
       await publishEvent(tx, {

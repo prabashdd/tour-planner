@@ -236,7 +236,7 @@ export async function reissueDocumentsAction(_previous: FormState, formData: For
   const actor = await requireUser();
   const id = quotationId(formData);
   try {
-    await reissueDocuments(actor, id, text(formData, "note"));
+    await reissueDocuments(actor, id, text(formData, "note"), text(formData, "which") === "itinerary" ? "itinerary" : "all");
   } catch (error) {
     return failed(error, formData);
   }

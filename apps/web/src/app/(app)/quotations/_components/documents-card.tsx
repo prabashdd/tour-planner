@@ -1,6 +1,6 @@
 import { ActionForm } from "@/components/action-form";
 import { Card } from "@/components/ui/layout";
-import { TextField } from "@/components/ui/field";
+import { SelectField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { DocumentGroup } from "@/modules/booking/server";
 import { reissueDocumentsAction } from "../booking-actions";
@@ -89,7 +89,11 @@ export function DocumentsCard({ quotationId, groups, canReissue, canWrite, canHo
           <summary className="cursor-pointer text-sm font-semibold text-link hover:text-link-hover">Issue the documents again</summary>
           <ActionForm action={reissueDocumentsAction} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="quotationId" value={quotationId} />
-            <p className="text-sm text-muted">Makes a new version of every document from the booking as it is now (a hotel&apos;s phone, the driver or the vehicle). The earlier versions stay on file.</p>
+            <p className="text-sm text-muted">Makes a new version from the booking as it is now (a hotel&apos;s phone, the driver or the vehicle). The earlier versions stay on file.</p>
+            <SelectField label="Which documents" name="which" defaultValue="all" id="documents-which">
+              <option value="all">Every document</option>
+              <option value="itinerary">The Itinerary only</option>
+            </SelectField>
             <TextField label="Why" name="note" required id="documents-note" />
             <div>
               <SubmitButton variant="secondary">Issue new versions</SubmitButton>

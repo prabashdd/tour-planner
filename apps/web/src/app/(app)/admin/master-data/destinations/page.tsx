@@ -48,13 +48,15 @@ export default async function DestinationsPage({ searchParams }: PageProps<"/adm
             <ManagedForm
               action={saveDestinationAction}
               hidden={editing ? { id: editing.id } : {}}
-              values={editing ? { name: editing.name, region: editing.region, active: editing.active, cityTourAvailable: editing.cityTourAvailable } : { active: true }}
+              values={editing ? { name: editing.name, region: editing.region, active: editing.active, cityTourAvailable: editing.cityTourAvailable, latitude: editing.latitude ?? "", longitude: editing.longitude ?? "" } : { active: true }}
               cancelHref={BASE}
               fields={[
                 { kind: "text", name: "name", label: "Name", required: true },
                 { kind: "text", name: "region", label: "Province or region", hint: "Optional" },
                 { kind: "checkbox", name: "active", label: "Available when planning a tour" },
                 { kind: "checkbox", name: "cityTourAvailable", label: "A city tour is available here (the planner suggests it; set the tour up on the City tours screen)" },
+                { kind: "number", name: "latitude", label: "Latitude", hint: "Optional. Degrees north, for example 7.29. Places the destination on the Itinerary map." },
+                { kind: "number", name: "longitude", label: "Longitude", hint: "Optional. Degrees east, for example 80.63." },
               ]}
             />
           </Card>

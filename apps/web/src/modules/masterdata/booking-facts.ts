@@ -108,6 +108,14 @@ export async function destinationNames(ids: readonly number[], db: DbOrTx = getD
   return db.select({ id: t.destination.id, name: t.destination.name }).from(t.destination).where(inArray(t.destination.id, wanted));
 }
 
+/** Where destinations are on the map (degrees), by name, for the route drawn on the client Itinerary (ADR 0082). A destination without a position is left out. */
+export async function destinationCoordinates(names: readonly string[], db: DbOrTx = getDb()): Promise<Map<string, { lat: number; lng: number }>> {
+  const wanted = [...new Set(names)];
+  if (wanted.length === 0) return new Map();
+  const rows = await db.select({ name: t.destination.name, lat: t.destination.latitude, lng: t.destination.longitude }).from(t.destination).where(inArray(t.destination.name, wanted));
+  return new Map(rows.flatMap((r) => (r.lat !== null && r.lng !== null ? [[r.name, { lat: Number(r.lat), lng: Number(r.lng) }] as const] : [])));
+}
+
 export type PlaceName = { id: number; name: string; destination: string };
 
 /** An attraction's name and where it is, for the "photos and map" link in the Itinerary. */

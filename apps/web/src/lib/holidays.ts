@@ -2,14 +2,15 @@
  * Sri Lanka's public holidays (ADR 0070, 0071), for the date strip and the Poya pill in the top bar. The office supplied the list: the gazetted public holidays,
  * Poya days included, by name and date. Each is one day. A Poya day is a public holiday on which licensed bars are closed and many places shut.
  *
- * 2026 is complete. **2027 has not been supplied yet**: until it is added the strip says so for any date in 2027 instead of showing it as a day with no holiday,
- * and the Poya pill does not show. Add the next year's list here when it is gazetted, and move `HOLIDAYS_THROUGH` on.
+ * 2026 is the office's own list. 2027 was added from publicholidays.lk (2026-12-14), with the names written the way the 2026 list writes them; check it
+ * against the gazette when that is published. Until a year is added the strip says so for any date in it instead of showing it as a day with no holiday,
+ * and the Poya pill does not show. Add the next year's list here and move `HOLIDAYS_THROUGH` on.
  */
 export type HolidayKind = "poya" | "public";
 export type Holiday = { date: string; name: string; kind: HolidayKind };
 
 /** The last day the list is complete for. A date after it is "not added yet", not "no holiday". */
-export const HOLIDAYS_THROUGH = "2026-12-31";
+export const HOLIDAYS_THROUGH = "2027-12-31";
 
 const RAW: readonly (readonly [string, string])[] = [
   ["2026-01-03", "Duruthu Full Moon Poya Day"],
@@ -37,6 +38,31 @@ const RAW: readonly (readonly [string, string])[] = [
   ["2026-11-24", "Il Full Moon Poya Day"],
   ["2026-12-23", "Unduvap Full Moon Poya Day"],
   ["2026-12-25", "Christmas Day"],
+  ["2027-01-15", "Tamil Thai Pongal Day"],
+  ["2027-01-22", "Duruthu Full Moon Poya Day"],
+  ["2027-02-04", "Independence Day"],
+  ["2027-02-20", "Nawam Full Moon Poya Day"],
+  ["2027-03-06", "Maha Sivarathri Day"],
+  ["2027-03-10", "Id-Ul-Fitr (Ramazan Festival Day)"],
+  ["2027-03-21", "Madin Full Moon Poya Day"],
+  ["2027-03-26", "Good Friday"],
+  ["2027-04-13", "Day prior to Sinhala & Tamil New Year Day"],
+  ["2027-04-14", "Sinhala & Tamil New Year Day"],
+  ["2027-04-20", "Bak Full Moon Poya Day"],
+  ["2027-05-01", "May Day (International Workers’ Day)"],
+  ["2027-05-17", "Id-Ul-Alha (Hadji Festival Day)"],
+  ["2027-05-20", "Vesak Full Moon Poya Day"],
+  ["2027-05-21", "Day following Vesak Full Moon Poya Day"],
+  ["2027-06-18", "Poson Full Moon Poya Day"],
+  ["2027-07-18", "Esala Full Moon Poya Day"],
+  ["2027-08-15", "Milad-Un-Nabi (Holy Prophet’s Birthday)"],
+  ["2027-08-16", "Nikini Full Moon Poya Day"],
+  ["2027-09-15", "Binara Full Moon Poya Day"],
+  ["2027-10-15", "Vap Full Moon Poya Day"],
+  ["2027-10-28", "Deepavali Festival Day"],
+  ["2027-11-13", "Il Full Moon Poya Day"],
+  ["2027-12-13", "Unduvap Full Moon Poya Day"],
+  ["2027-12-25", "Christmas Day"],
 ];
 
 /** A Full Moon Poya day itself; "Day following Vesak Full Moon Poya Day" is a holiday of its own and is not one. */
