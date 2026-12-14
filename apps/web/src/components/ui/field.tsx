@@ -7,7 +7,7 @@ function controlClass(error?: string, extra = "") {
   return `${CONTROL} ${error ? "border-brand" : "border-line-input"} ${extra}`.trim();
 }
 
-function FieldShell({
+export function FieldShell({
   id,
   label,
   error,
