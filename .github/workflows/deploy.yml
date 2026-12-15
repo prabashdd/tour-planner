@@ -66,6 +66,24 @@ jobs:
         working-directory: .
         run: npx --yes vercel pull --yes --environment="$TARGET" --token="$VERCEL_TOKEN"
 
+      # Variables marked Sensitive in Vercel cannot be pulled: the pull writes "[SENSITIVE]" in their place, and the build
+      # (which reads the settings, and prerenders pages that open the database) then fails the app's own checks.
+      # The deployed app still gets the real values from Vercel at run time. These three are filled in for the build only.
+      - name: Fill in build-time settings that Vercel cannot hand over
+        working-directory: .
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          f=".vercel/.env.${TARGET}.local"
+          for need in APP_URL DATABASE_URL; do
+            if [ -z "${!need}" ]; then echo "::error::$need is not set in the GitHub '$TARGET' environment"; exit 1; fi
+          done
+          set_var() { sed -i "/^$1=/d" "$f"; printf '%s="%s"\n' "$1" "$2" >> "$f"; }
+          set_var APP_ENV "$TARGET"
+          set_var APP_URL "$APP_URL"
+          set_var DATABASE_URL "$DATABASE_URL"
+
       - name: Build
         working-directory: .
         run: npx --yes vercel build --target="$TARGET" --token="$VERCEL_TOKEN"

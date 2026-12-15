@@ -150,7 +150,7 @@ A restore must be practised before go-live (as in the Oud plan).
 ## 9. UAT and PROD set-up outline (the guided walk-through comes later)
 
 1. Create the GitHub repository (private) and the Vercel Pro team; connect them. UAT and PROD share one Vercel project, whose **Root Directory is `apps/web`** (the app lives there; the workflows run the Vercel CLI from the repository root).
-2. Create the `uat` custom environment tracking the `uat` branch; attach `uat.<domain>`; production tracks `main`.
+2. Create the `uat` custom environment tracking the `uat` branch; attach `tourplanner-uat.serenetravels.lk` (decided: UAT stays on Vercel Pro, as the included custom environment, not a Hobby project: Hobby is non-commercial, allows only daily crons and has no custom environments); production tracks `main`. Vercel issues the SSL certificate once the DNS record (CNAME to the value Vercel shows) is in place; set `APP_URL` to the same address in Vercel and as the GitHub `uat` variable. To confirm on the first deploy: Vercel Cron normally runs only on the Production deployment, so UAT may need a scheduled GitHub Actions job that calls `/api/cron/*` with the `CRON_SECRET` bearer token.
 3. Add the Neon integration from the Vercel Marketplace; create `serene-uat` and `serene-prod` projects in Singapore; keep each environment's connection string separate.
 4. Create the Google Cloud project, a service account and the Sheets API; make one sheet per environment and share it with the service account (read-only).
 5. Verify the sending domain in Resend (SPF, DKIM, DMARC); one API key per environment.

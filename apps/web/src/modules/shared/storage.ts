@@ -23,7 +23,7 @@ export function fileKey(key: string): string {
 }
 
 const blobToken = () => process.env.BLOB_READ_WRITE_TOKEN?.trim() || undefined;
-const root = () => path.resolve(process.env.UPLOADS_DIR?.trim() || path.join(process.cwd(), ".data", "uploads"));
+const root = () => path.resolve(/*turbopackIgnore: true*/ process.env.UPLOADS_DIR?.trim() || path.join(process.cwd(), ".data", "uploads"));
 
 function unavailable(): never {
   throw new DomainError("storage_not_configured", "File storage is not set up for this environment: add the Vercel Blob token (BLOB_READ_WRITE_TOKEN).");
@@ -42,7 +42,7 @@ export async function putFile(key: string, bytes: Uint8Array, contentType: strin
     return;
   }
   if (getEnv().APP_ENV !== "local") unavailable();
-  const file = path.join(root(), key);
+  const file = path.join(/*turbopackIgnore: true*/ root(), key);
   await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, bytes);
 }
@@ -58,7 +58,7 @@ export async function getFile(key: string): Promise<Buffer | null> {
   }
   if (getEnv().APP_ENV !== "local") unavailable();
   try {
-    return await readFile(path.join(root(), key));
+    return await readFile(path.join(/*turbopackIgnore: true*/ root(), key));
   } catch {
     return null;
   }
@@ -74,5 +74,5 @@ export async function deleteFiles(keys: readonly string[]): Promise<void> {
     return;
   }
   if (getEnv().APP_ENV !== "local") unavailable();
-  await Promise.all(valid.map((key) => rm(path.join(root(), key), { force: true })));
+  await Promise.all(valid.map((key) => rm(path.join(/*turbopackIgnore: true*/ root(), key), { force: true })));
 }
