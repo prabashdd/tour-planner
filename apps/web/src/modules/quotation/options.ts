@@ -121,8 +121,11 @@ export type DayChoices = {
   availableMinutes: number;
   usedMinutes: number;
   attractions: ActivityChoice[];
-  /** City tours on offer where the group is that day (the destination is flagged as having one). */
-  cityTours: (CityTourChoice & { fits: boolean; alreadyAdded: boolean })[];
+  /**
+   * City tours on offer where the group is that day (the destination is flagged as having one). `alreadyAdded`: it is on this day; `addedEarlier`: it was added on
+   * a previous day of the trip, so the Agent is not offered it again.
+   */
+  cityTours: (CityTourChoice & { fits: boolean; alreadyAdded: boolean; addedEarlier: boolean })[];
 };
 
 export type ActivityChoices = {
@@ -220,7 +223,12 @@ export async function activityChoices(actor: SessionUser, id: number): Promise<A
       cityTours: offered.map((tour) => {
         const choice = toChoice(tour);
         tourById.set(tour.id, choice);
-        return { ...choice, fits: activityFits(window, usedMinutes, tour.durationMinutes), alreadyAdded: today.some((t) => t.cityTourId === tour.id) };
+        return {
+          ...choice,
+          fits: activityFits(window, usedMinutes, tour.durationMinutes),
+          alreadyAdded: today.some((t) => t.cityTourId === tour.id),
+          addedEarlier: plan.activities.some((t) => t.cityTourId === tour.id && t.date < date),
+        };
       }),
     });
   }

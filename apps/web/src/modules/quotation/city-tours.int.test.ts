@@ -128,6 +128,20 @@ describe("city tours on a quotation (ADR 0015)", () => {
     expect(lines(await getQuotation(agent.user, id)).map((x) => x.label)).toHaveLength(2);
   });
 
+  it("a tour added on one day is not offered again on the days after it (and is still offered on the days before)", async () => {
+    const id = await draft(); // Kandy 10-12 Jan: the move day of 12 Jan also offers a morning tour of Kandy
+    const on = async (date: string) => (await activityChoices(agent.user, id)).days.find((d) => d.date === date)!.cityTours.map((t) => [t.name, t.alreadyAdded, t.addedEarlier]);
+    expect(await on("2027-01-12")).toEqual([["Kandy City Tour", false, false]]);
+    await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [] });
+    expect(await on("2027-01-10")).toEqual([["Kandy City Tour", false, false]]); // the day before: nothing earlier, still offered
+    expect(await on("2027-01-11")).toEqual([["Kandy City Tour", true, false]]); // the day it is on
+    expect(await on("2027-01-12")).toEqual([["Kandy City Tour", false, true]]); // the day after: marked, so not offered again
+    // removing it offers it again
+    const entry = (await getQuotation(agent.user, id)).plan.activities.find((a) => a.cityTourId === tour.id)!;
+    await removeActivity(agent.user, id, entry.id);
+    expect(await on("2027-01-12")).toEqual([["Kandy City Tour", false, false]]);
+  });
+
   it("the tour takes its time out of the day, shows in the list, and removes like any activity", async () => {
     const id = await draft();
     await addCityTour(agent.user, id, { date: "2027-01-11", cityTourId: tour.id, stopIds: [] });

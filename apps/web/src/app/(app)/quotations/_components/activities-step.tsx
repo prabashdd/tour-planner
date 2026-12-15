@@ -96,7 +96,7 @@ export function ActivitiesStep({ quotation, choices, names }: { quotation: Quota
               </p>
             ))}
             {day.cityTours
-              .filter((t) => !t.alreadyAdded)
+              .filter((t) => !t.alreadyAdded && !t.addedEarlier) // a tour already on this day, or on a day before it, is not offered again
               .map((t) => (
                 <CityTourSuggestion key={t.id} quotationId={quotation.id} date={day.date} tour={t} feeClass={choices.feeClass} taxPercent={priced.taxPercent} />
               ))}
