@@ -134,6 +134,7 @@ function Cover({ ctx }: { ctx: DocumentContext }) {
         {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image has no alt attribute */}
         <Image src={SAMPLE_LOGO.src} style={{ width: 138, height: 106 }} />
         <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 9, color: "#3a4256", marginTop: 8 }}>{ctx.company.name}</Text>
+        {ctx.company.tagline ? <Text style={{ fontFamily: "Helvetica-Oblique", fontSize: 9.5, color: ROSE_DARK, marginTop: 3 }}>{ctx.company.tagline}</Text> : null}
       </View>
       <View style={{ borderTopWidth: 0.5, borderTopColor: RULE, marginTop: 10, marginHorizontal: 20 }} />
       <View style={{ alignItems: "center", marginTop: 16 }}>

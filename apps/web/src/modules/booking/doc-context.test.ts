@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AIRPORT_TBC_TEXT, effectiveFlights, flightProblems, MEET_TBC_TEXT } from "@/modules/quotation";
-import { basisCode, lines, orderReference, roomCounts, withFlights } from "./doc-context";
+import { basisCode, clean, lines, orderReference, roomCounts, withFlights } from "./doc-context";
 import { lkrText, packageIncludes } from "./invoice-pdf";
 
 describe("the hotel Reservation Voucher's building blocks (ADR 0034)", () => {
@@ -25,6 +25,17 @@ describe("the hotel Reservation Voucher's building blocks (ADR 0034)", () => {
   it("reads a Settings text area as one item per line", () => {
     expect(lines("Operations, Mr Perera\r\n\n  Hotline  \n")).toEqual(["Operations, Mr Perera", "Hotline"]);
     expect(lines("")).toEqual([]);
+  });
+});
+
+describe("the client's days", () => {
+  const day = (mealNote: string | null) => ({ timeline: [], mealNote, warnings: ["late"], notFitting: ["x"], fits: false }) as never;
+
+  it("leaves out the extra distance of a meal outside the hotel", () => {
+    expect(clean(day("Half Board; other meals outside the hotel (+12 km)")).mealNote).toBe("Half Board; other meals outside the hotel");
+    expect(clean(day("Extra meal, lunch, outside the hotel (+12.5 km)")).mealNote).toBe("Extra meal, lunch, outside the hotel");
+    expect(clean(day("Bed and Breakfast")).mealNote).toBe("Bed and Breakfast");
+    expect(clean(day(null)).mealNote).toBeNull();
   });
 });
 

@@ -44,7 +44,7 @@ async function documentPictures(db: DbOrTx, source: DocumentSource, vehicleId: n
 export async function gatherContext(db: DbOrTx, reservationId: number, source: DocumentSource, now: Date, printedById?: string): Promise<DocumentContext> {
   const [res] = await db.select().from(reservation).where(eq(reservation.id, reservationId)).limit(1);
   if (!res) throw new Error("Reservation not found");
-  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo, fax, orderFormat, confirmDays, emergency, notes, tips, about, cancellation, payment, paymentModes, dos, donts, printer] = await Promise.all([
+  const [written, guestRows, confirmations, fleet, drivers, hotels, attractions, name, address, phone, email, website, footer, vatNo, fax, tagline, orderFormat, confirmDays, emergency, voucherEmails, voucherContacts, guideRoomPolicy, notes, tips, about, cancellation, payment, paymentModes, dos, donts, printer] = await Promise.all([
     issuedWritten(db, reservationId),
     db.select().from(reservationGuest).where(eq(reservationGuest.reservationId, reservationId)).orderBy(asc(reservationGuest.sort), asc(reservationGuest.id)),
     db.select().from(hotelConfirmation).where(eq(hotelConfirmation.reservationId, reservationId)),
@@ -60,9 +60,13 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
     getSetting("company.document_footer", db),
     getSetting("company.vat_registration_no", db),
     getSetting("company.fax", db),
+    getSetting("company.tagline", db),
     getSetting("documents.hotel_order_reference_format", db),
     getSetting("documents.hotel_confirm_days", db),
     getSetting("documents.emergency_contacts", db),
+    getSetting("documents.voucher_emails", db),
+    getSetting("documents.voucher_contacts", db),
+    getSetting("documents.voucher_guide_room_policy", db),
     getSetting("documents.itinerary_notes", db),
     getSetting("documents.itinerary_tips", db),
     getSetting("documents.itinerary_about", db),
@@ -77,8 +81,8 @@ export async function gatherContext(db: DbOrTx, reservationId: number, source: D
   const vehicle = res.vehicleId ? fleet.find((v) => v.id === res.vehicleId) : undefined;
   const driver = res.driverId ? drivers.find((d) => d.id === res.driverId) : undefined;
   return buildContext({
-    company: { name: String(name), address: String(address), phone: String(phone), fax: String(fax), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim() },
-    docs: { orderReferenceFormat: String(orderFormat), confirmDays: Number(confirmDays), emergencyContacts: lines(String(emergency)), notes: lines(String(notes)), tips: lines(String(tips)), about: lines(String(about)), cancellation: lines(String(cancellation)), payment: lines(String(payment)), paymentModes: lines(String(paymentModes)), dos: lines(String(dos)), donts: lines(String(donts)) },
+    company: { name: String(name), address: String(address), phone: String(phone), fax: String(fax), email: String(email), website: String(website), footer: String(footer), vatNo: String(vatNo).trim(), tagline: String(tagline).trim() },
+    docs: { orderReferenceFormat: String(orderFormat), confirmDays: Number(confirmDays), emergencyContacts: lines(String(emergency)), voucherEmails: lines(String(voucherEmails)), voucherContacts: lines(String(voucherContacts)), guideRoomPolicy: lines(String(guideRoomPolicy)), notes: lines(String(notes)), tips: lines(String(tips)), about: lines(String(about)), cancellation: lines(String(cancellation)), payment: lines(String(payment)), paymentModes: lines(String(paymentModes)), dos: lines(String(dos)), donts: lines(String(donts)) },
     printedBy: printer1 ? { name: `${printer1.firstName} ${printer1.lastName}`.trim(), phone: printer1.phone ?? "" } : null,
     printedAt: now.toLocaleString("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", ""),
     confirmedIso: (res.confirmedAt ?? now).toISOString().slice(0, 10),
