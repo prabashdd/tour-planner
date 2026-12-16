@@ -457,4 +457,21 @@ describe("issuing the documents again (FR-12.6)", () => {
     expect(full.length).toBeGreaterThan(plain.length); // the fixed pages add pages
     if (process.env.ITINERARY_SAMPLE) await (await import("node:fs/promises")).writeFile(process.env.ITINERARY_SAMPLE, await renderDocument(spec, ctx)); // as issued with the default wording
   });
+
+  it("the hotel Reservation Voucher carries the Serene emails, the foot contacts and the guide room policy from Settings", async () => {
+    const id = await confirmed();
+    const q = await getQuotation(agent.user, id);
+    const [res] = await getDb().select().from(reservation).where(eq(reservation.quotationId, id));
+    const source = { reference: q.reference, plan: q.plan, priced: q.priced, startDate: "2027-01-10", endDate: "2027-01-14" };
+    const ctx = await gatherContext(getDb(), res!.id, source, new Date());
+    expect(ctx.docs.voucherEmails).toEqual(["info@serenetravels.lk", "sl.ops3@serenetravels.lk"]);
+    expect(ctx.docs.voucherContacts).toEqual(["Accounts (Dep) Contact Number | 0717466507 / 0706846027", "Reservation Hotline | 0717466434"]);
+    expect(ctx.docs.guideRoomPolicy).toEqual([]); // Head Office writes the wording; until then nothing is printed
+    const spec = documentSpecs(ctx).find((x) => x.kind === "RESERVATION_VOUCHER")!;
+    const bare = await renderDocument(spec, { ...ctx, docs: { ...ctx.docs, voucherEmails: [], voucherContacts: [], guideRoomPolicy: [] } });
+    const full = await renderDocument(spec, { ...ctx, docs: { ...ctx.docs, guideRoomPolicy: ["The guide and driver share one room."] } });
+    expect(full.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(full.length).toBeGreaterThan(bare.length);
+    if (process.env.VOUCHER_SAMPLE) await (await import("node:fs/promises")).writeFile(process.env.VOUCHER_SAMPLE, full);
+  });
 });

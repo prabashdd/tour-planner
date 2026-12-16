@@ -66,6 +66,12 @@ export type DocumentSettings = {
   orderReferenceFormat: string;
   confirmDays: number;
   emergencyContacts: string[];
+  /** The Serene addresses printed at the top of a Hotel Reservation Voucher. */
+  voucherEmails: string[];
+  /** "Label | numbers" rows printed at the foot of a Hotel Reservation Voucher. */
+  voucherContacts: string[];
+  /** What the hotel is told about a room for the guide or driver. */
+  guideRoomPolicy: string[];
   notes: string[];
   tips: string[];
   /** The fixed pages of the Itinerary (ADR 0082), one entry per line of the Settings text: "Heading | text" rows for About Sri Lanka, plain lines for the rest. */
@@ -83,7 +89,7 @@ export type RouteStop = { name: string; nights: number | null; lat: number; lng:
 export type PlaceLink = { name: string; destination: string; mapsLink: string };
 
 export type DocumentContext = {
-  company: { name: string; address: string; phone: string; fax: string; email: string; website: string; footer: string; vatNo: string };
+  company: { name: string; address: string; phone: string; fax: string; email: string; website: string; footer: string; vatNo: string; tagline: string };
   /** What Head Office keeps in Settings for the documents (ADR 0034). */
   docs: DocumentSettings;
   /** The Manager or Head Office user who issued the documents, and when (Colombo time): the voucher's coordinator sign-off and "Printed" line. */
@@ -206,8 +212,10 @@ export function withFlights(day: ItineraryDay, first: boolean, last: boolean, fl
 }
 
 /** What the planner needs and a client does not: timing warnings and the "may not fit" flags. */
-function clean(day: ItineraryDay): ItineraryDay {
-  return { ...day, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
+export function clean(day: ItineraryDay): ItineraryDay {
+  // The extra distance of a meal outside the hotel ("(+12 km)") is for pricing; the client's pages do not carry it.
+  const mealNote = day.mealNote ? day.mealNote.replace(/\s*\(\+\d+(?:\.\d+)?\s*km\)/g, "") : day.mealNote;
+  return { ...day, mealNote, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
 }
 
 function mealPlanOver(days: readonly ItineraryDay[], stay: StayNote): string {
@@ -309,7 +317,7 @@ export function buildContext(raw: RawInputs): DocumentContext {
   ].filter(Boolean);
   return {
     company: raw.company,
-    docs: raw.docs ?? { orderReferenceFormat: "{ref}/H{n}", confirmDays: 1, emergencyContacts: [], notes: [], tips: [], about: [], cancellation: [], payment: [], paymentModes: [], dos: [], donts: [] },
+    docs: raw.docs ?? { orderReferenceFormat: "{ref}/H{n}", confirmDays: 1, emergencyContacts: [], voucherEmails: [], voucherContacts: [], guideRoomPolicy: [], notes: [], tips: [], about: [], cancellation: [], payment: [], paymentModes: [], dos: [], donts: [] },
     printedBy: raw.printedBy ?? null,
     printedAt: raw.printedAt ?? raw.confirmedOn,
     confirmedIso: raw.confirmedIso ?? "",

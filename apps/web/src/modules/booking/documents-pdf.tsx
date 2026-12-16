@@ -32,8 +32,11 @@ const printedLine = (ctx: DocumentContext) => [ctx.company.footer || ctx.company
 export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: DocumentContext; stay: StayInfo; version?: number }) {
   const reference = orderReference(ctx.docs.orderReferenceFormat, { ref: ctx.reference, position: stay.position, confirmedIso: ctx.confirmedIso });
   const c = stay.confirmation;
-  const remarks = [...(c ? lines(c.remarks) : []), ...(ctx.requests ? [ctx.requests] : []), ...(stay.dietary.length ? [`Dietary needs: ${stay.dietary.join("; ")}`] : []), ...(stay.inclusions.length ? [`Hotel inclusions: ${stay.inclusions.join(", ")}`] : [])];
-  const contact = [ctx.company.phone ? `Tel ${ctx.company.phone}` : "", ctx.company.fax ? `Fax ${ctx.company.fax}` : "", ctx.company.email, ctx.company.website].filter(Boolean).join("  ·  ");
+  const remarks = [...(c ? lines(c.remarks) : []), ...(ctx.requests ? [ctx.requests] : []), ...(stay.inclusions.length ? [`Hotel inclusions: ${stay.inclusions.join(", ")}`] : [])];
+  const contact = [ctx.company.phone ? `Tel ${ctx.company.phone}` : "", ctx.company.fax ? `Fax ${ctx.company.fax}` : "", ctx.company.website].filter(Boolean).join("  ·  ");
+  // The company's own address and the two Serene addresses from Settings, each once.
+  const emails = [ctx.company.email, ...ctx.docs.voucherEmails].map((e) => e.trim()).filter((e, i, all) => e && all.findIndex((x) => x.toLowerCase() === e.toLowerCase()) === i);
+  const meals = [stay.mealPlan, ...(stay.dietary.length ? [`Dietary needs: ${stay.dietary.join("; ")}`] : [])].filter(Boolean).join(". ");
   return (
     <Doc title={`Reservation voucher: ${stay.property}`} ctx={ctx}>
       <Page size="A4" style={kit.page}>
@@ -43,6 +46,7 @@ export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: Do
             <Text style={kit.strong}>{ctx.company.name}</Text>
             {ctx.company.address ? <Text style={kit.small}>{ctx.company.address}</Text> : null}
             {contact ? <Text style={kit.small}>{contact}</Text> : null}
+            {emails.length ? <Text style={kit.small}>Email: {emails.join("  ·  ")}</Text> : null}
           </View>
 
           <Text style={kit.eyebrow}>To</Text>
@@ -59,11 +63,12 @@ export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: Do
             </View>
             <View style={{ flex: 1 }}>
               <Field label="Number of nights">{String(stay.nights)}</Field>
-              <Field label="Check-in">{`${weekdayDate(stay.checkIn)}${stay.checkInTime ? `, from ${stay.checkInTime}` : ""}`}</Field>
-              <Field label="Check-out">{`${weekdayDate(stay.checkOut)}${stay.checkOutTime ? `, by ${stay.checkOutTime}` : ""}`}</Field>
+              <Field label="Check-in date">{weekdayDate(stay.checkIn)}</Field>
+              <Field label="Check-out date">{weekdayDate(stay.checkOut)}</Field>
             </View>
           </View>
           <Field label="Contact">{[ctx.lead.phone, ctx.lead.email].filter(Boolean).join(" · ")}</Field>
+          {meals ? <Field label="Meal preference">{meals}</Field> : null}
           {ctx.docs.confirmDays > 0 ? (
             <Text style={[kit.strong, { marginBottom: 8 }]}>
               Booking will be considered confirmed if you do not revert within {ctx.docs.confirmDays} day{ctx.docs.confirmDays === 1 ? "" : "s"}.
@@ -106,6 +111,15 @@ export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: Do
             </View>
           ) : null}
 
+          {ctx.docs.guideRoomPolicy.length ? (
+            <View style={{ marginTop: 8 }} wrap={false}>
+              <Text style={kit.label}>Guide room policy</Text>
+              {ctx.docs.guideRoomPolicy.map((l, i) => (
+                <Text key={i}>{l}</Text>
+              ))}
+            </View>
+          ) : null}
+
           {c ? (
             <View style={[kit.row, { gap: 24, marginTop: 8 }]} wrap={false}>
               <Field label="Confirmed by (hotel)" width={170}>{`${c.hotelContact}${c.reference ? `, no. ${c.reference}` : ""}`}</Field>
@@ -137,6 +151,22 @@ export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: Do
             ) : null}
             <Text style={kit.small}>{ctx.company.name}</Text>
           </View>
+
+          {ctx.docs.voucherContacts.length ? (
+            <View style={[kit.rule, { marginTop: 10, paddingTop: 7 }]} wrap={false}>
+              {ctx.docs.voucherContacts.map((row, i) => {
+                const [first, ...rest] = row.split("|");
+                const label = first ?? "";
+                const value = rest.join("|").trim();
+                return (
+                  <Text key={i} style={{ marginBottom: 2 }}>
+                    <Text style={kit.strong}>{value ? `${label.trim()}: ` : label.trim()}</Text>
+                    {value}
+                  </Text>
+                );
+              })}
+            </View>
+          ) : null}
         </View>
         <Footer company={ctx.company.name} note={printedLine(ctx)} />
       </Page>
