@@ -113,6 +113,13 @@ describe("FR-8.1: the day entry", () => {
     expect(last[1]).toBe("Flight departs");
     expect(d.timeline[0]!.text).toContain("Check out of Hotel Kandy");
   });
+  it("never says the airport is 0 min away when no road time is recorded", () => {
+    const d = buildItineraryDay({ ...base, isLast: true, dayNumber: 6, departureTime: "21:00", departureTransferMin: 0, checkOutOf: { name: "Hotel Kandy", time: "12:00" }, checkInTo: null });
+    const leave = d.timeline.find((t) => t.text.startsWith("Leave for the airport"))!;
+    expect(leave.text).not.toContain("0 min");
+    expect(leave.text).toContain("by 18:00");
+    expect(leave.time).toBeNull();
+  });
   it("the meal plan and the outside-meal mileage appear on the day (FR-4.4)", () => {
     const d = buildItineraryDay({ ...base, outsideKm: 15 });
     expect(d.mealNote).toContain("Bed and Breakfast");

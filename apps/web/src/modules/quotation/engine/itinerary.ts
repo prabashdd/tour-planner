@@ -200,8 +200,14 @@ export function buildItineraryDay(d: DayFacts): ItineraryDay {
       timeline.push({ time: null, text: AIRPORT_TBC_TEXT });
       warnings.push(`Planned for a departure at ${d.departureTime}, the standard time: the real flight is entered when the client confirms.`);
     } else if (d.departureTime) {
-      const leave = toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN - d.departureTransferMin;
-      timeline.push({ time: toHhmm(leave), text: `Leave for the airport (about ${toHours(d.departureTransferMin)}; at the airport ${AIRPORT_CHECKIN_BUFFER_MIN / 60} hours before the flight)` });
+      const hours = AIRPORT_CHECKIN_BUFFER_MIN / 60;
+      if (d.departureTransferMin > 0) {
+        const leave = toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN - d.departureTransferMin;
+        timeline.push({ time: toHhmm(leave), text: `Leave for the airport (about ${toHours(d.departureTransferMin)}; at the airport ${hours} hours before the flight)` });
+      } else {
+        // No road time to the airport is recorded: no "0 min", and no leaving time that would only be the arrival time.
+        timeline.push({ time: null, text: `Leave for the airport, to be there ${hours} hours before the flight (by ${toHhmm(toMinutes(d.departureTime) - AIRPORT_CHECKIN_BUFFER_MIN)})` });
+      }
       timeline.push({ time: d.departureTime, text: "Flight departs" });
     } else {
       timeline.push({ time: null, text: "Transfer to the airport (departure time not entered)" });
