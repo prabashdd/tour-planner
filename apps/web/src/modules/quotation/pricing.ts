@@ -223,7 +223,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         continue;
       }
       if (leg.km === null) {
-        addIssue(`leg_${leg.key}`, 6, "error", `No road distance is recorded between ${leg.fromName} and ${leg.toName}. Enter it on the Transport step, or ask Head Office to add it.`);
+        addIssue(`leg_${leg.key}`, 6, "error", `No road distance is recorded between ${leg.fromName} and ${leg.toName}. Use "Find live" on the Transport step, or ask Head Office to add it.`);
         continue;
       }
       totalKm += leg.km;
@@ -237,7 +237,7 @@ export function buildQuotation(plan: Plan, facts: Facts, additions: ManagerAddit
         key: `leg-${leg.key}-${leg.date}`,
         section: "TRANSPORT",
         label: `${tr.vehicle.name}: ${leg.fromName} to ${leg.toName}`,
-        detail: `${leg.km} km${leg.source === "AGENT" ? " (distance entered by the Agent)" : ""}`,
+        detail: `${leg.km} km${leg.source === "AGENT" ? " (distance from Google, found live)" : ""}`,
         quantity: leg.km,
         unitCents: rate.currency === "LKR" ? usd(rate.cents) : rate.cents,
         costCents: cost,

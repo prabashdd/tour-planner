@@ -153,6 +153,7 @@ export function TransportStep({ quotation, facts }: { quotation: QuotationView; 
 
           <fieldset className="flex min-w-0 flex-col gap-3">
             <legend className="mb-1 text-sm font-semibold text-ink-2">Distances driven</legend>
+            <p className="text-xs text-muted">Distances are the ones Head Office has recorded. Where none is recorded, press &quot;Find live&quot; and use the figure Google gives; it cannot be typed.</p>
             {rows.length === 0 && facts.defaultDistances.length === 0 ? (
               <p className="text-sm text-muted">There are no drives yet: add destinations, and the meeting and leaving points, on step 2.</p>
             ) : (
@@ -182,18 +183,27 @@ export function TransportStep({ quotation, facts }: { quotation: QuotationView; 
                             <span className="block text-xs text-muted">{weekdayDate(l.date)}</span>
                           </td>
                           <td className="border-b border-divider px-3 py-2">
-                            {recorded !== null ? `${recorded} km` : <span className="font-semibold text-brand-ink">None recorded: enter it</span>}
+                            {recorded !== null ? `${recorded} km` : <span className="font-semibold text-brand-ink">None recorded: use Find live</span>}
                           </td>
                           <td className="border-b border-divider px-3 py-2">
-                            <input
-                              name={`leg.${l.key}`}
-                              inputMode="decimal"
-                              defaultValue={typed ? String(typed.km) : ""}
-                              placeholder={recorded !== null ? String(recorded) : "km"}
-                              aria-label={`Distance from ${l.fromName} to ${l.toName} in km`}
-                              className="h-10 w-28 rounded-md border border-line-input bg-surface px-3 text-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
-                            />
-                            <LiveDistanceButton fromId={l.fromId} toId={l.toId} fieldName={`leg.${l.key}`} />
+                            {recorded !== null ? (
+                              <span className="font-semibold tabular-nums">{recorded} km</span>
+                            ) : (
+                              <>
+                                {/* Not typed: the figure arrives only from "Find live" (with Google's signed receipt), or is the one already on the quotation. */}
+                                <input
+                                  name={`leg.${l.key}`}
+                                  readOnly
+                                  tabIndex={-1}
+                                  defaultValue={typed ? String(typed.km) : ""}
+                                  placeholder="km"
+                                  aria-label={`Distance from ${l.fromName} to ${l.toName} in km, from Find live`}
+                                  className="h-10 w-28 cursor-default rounded-md border border-line-input bg-page px-3 text-sm tabular-nums text-ink-2 focus:outline-none"
+                                />
+                                <input type="hidden" name={`legtoken.${l.key}`} defaultValue="" />
+                                <LiveDistanceButton fromId={l.fromId} toId={l.toId} fieldName={`leg.${l.key}`} tokenFieldName={`legtoken.${l.key}`} />
+                              </>
+                            )}
                           </td>
                         </tr>
                       );

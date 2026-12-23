@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { askRoutes, parseRoute, placeQuery, routesConfig } from "./live-distance";
+import { askRoutes, parseRoute, placeQuery, routesConfig, signLiveDistance, verifyLiveDistance } from "./live-distance";
 
 const CONFIG = { apiKey: "test-key", baseUrl: "https://routes.example" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -49,5 +49,24 @@ describe("asking Google", () => {
         throw new Error("timeout");
       }) as typeof fetch),
     ).toBe("unavailable");
+  });
+});
+
+describe("the receipt for a live distance", () => {
+  const ENV = { SETTINGS_ENCRYPTION_KEY: "test-key" };
+  it("is good for exactly the drive and figure Google gave", () => {
+    const token = signLiveDistance(3, 9, 116.4, ENV);
+    expect(verifyLiveDistance(token, 3, 9, 116.4, ENV)).toBe(true);
+    expect(verifyLiveDistance(token, 3, 9, 100, ENV)).toBe(false);
+    expect(verifyLiveDistance(token, 9, 3, 116.4, ENV)).toBe(false);
+    expect(verifyLiveDistance("1.abc", 3, 9, 116.4, ENV)).toBe(false);
+    expect(verifyLiveDistance("", 3, 9, 116.4, ENV)).toBe(false);
+  });
+  it("is not good under another server key, and runs out after a day", () => {
+    const now = Date.now();
+    const token = signLiveDistance(3, 9, 50, ENV, now);
+    expect(verifyLiveDistance(token, 3, 9, 50, { SETTINGS_ENCRYPTION_KEY: "other" }, now)).toBe(false);
+    expect(verifyLiveDistance(token, 3, 9, 50, ENV, now + 23 * 3600_000)).toBe(true);
+    expect(verifyLiveDistance(token, 3, 9, 50, ENV, now + 25 * 3600_000)).toBe(false);
   });
 });

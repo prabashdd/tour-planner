@@ -3,17 +3,17 @@ import type { FieldDef } from "@/components/managed-form";
 type Opt = { id: number; name: string };
 
 /** The fields of the hotel details form, shared by "New hotel" and "Edit hotel". */
-export function hotelFields(destinations: Opt[], types: Opt[]): FieldDef[] {
+export function hotelFields(destinations: Opt[], types: Opt[], checkName?: (value: string) => Promise<string | null>): FieldDef[] {
   return [
-    { kind: "text", name: "name", label: "Hotel name", required: true },
+    { kind: "text", name: "name", label: "Hotel name", required: true, check: checkName },
     { kind: "text", name: "code", label: "Short code", hint: "Optional; can be used instead of the name in the rate sheet" },
     { kind: "select", name: "destinationId", label: "Destination", required: true, blankLabel: "Choose…", options: destinations.map((d) => ({ value: String(d.id), label: d.name })) },
     { kind: "select", name: "typeId", label: "Type", blankLabel: "Not set", options: types.map((t) => ({ value: String(t.id), label: t.name })) },
-    { kind: "number", name: "starRating", label: "Star rating", inputMode: "numeric", hint: "1 to 5" },
+    { kind: "select", name: "starRating", label: "Star rating", blankLabel: "Not rated", options: [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} star${n === 1 ? "" : "s"}` })) },
     { kind: "text", name: "legalName", label: "Legal name" },
     { kind: "text", name: "address", label: "Address", wide: true },
     { kind: "text", name: "phone", label: "Phone" },
-    { kind: "email", name: "email", label: "Reservations email" },
+    { kind: "textarea", name: "email", label: "Reservations emails", rows: 2, hint: "One or more addresses, separated by commas or on separate lines" },
     { kind: "text", name: "website", label: "Website" },
     { kind: "time", name: "checkInTime", label: "Check-in time", hint: "24-hour, for example 14:00" },
     { kind: "time", name: "checkOutTime", label: "Check-out time", hint: "24-hour, for example 11:00" },

@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { standardStopText } from "@/modules/citytour";
 import { getCityTours } from "@/modules/citytour/server";
+import { verifyLiveDistance } from "@/modules/masterdata/server";
 import { getAttractionRefs, getNationality, listDestinations, listDietaryCategories, listArrivalCharges, listMealPlans, listPackages, listVehicleChoices, priceRoomOption, propertyExtras, restaurantsOpen, specialItemsFor, venueNames } from "@/modules/masterdata/server";
 import { SPECIAL_EVENT_NAME, SPECIAL_REQUEST_MIN_GUESTS, eventVenues, type SpecialEventCode, type SpecialVenue } from "@/modules/masterdata";
 import type { SessionUser } from "@/modules/identity";
@@ -339,7 +340,8 @@ export async function saveSpecialRequests(actor: SessionUser, id: number, items:
 export type TransportInput = {
   vehicleTypeId: number | null;
   guideType: (typeof GUIDE_TYPES)[number] | null;
-  legKm: { key: string; km: number }[];
+  /** A distance for a drive with none recorded. A new or changed one needs the receipt "Find live" gave with it: nobody can type a distance. */
+  legKm: { key: string; km: number; token?: string }[];
 };
 
 export async function saveTransport(actor: SessionUser, id: number, input: TransportInput): Promise<void> {
@@ -350,13 +352,20 @@ export async function saveTransport(actor: SessionUser, id: number, input: Trans
     id,
     (plan) => {
       if (plan.tripType === "ACCOMMODATION_ONLY") fail("An Accommodation Only trip has no transport (FR-5.1).");
+      for (const l of input.legKm) {
+        if (plan.transport.legKm.some((x) => x.key === l.key && x.km === l.km)) continue; // already on the quotation from an earlier Find live
+        const [fromId, toId] = l.key.split("-").map(Number);
+        if (!l.token || !Number.isInteger(fromId) || !Number.isInteger(toId) || !verifyLiveDistance(l.token, fromId!, toId!, l.km)) {
+          fail("A distance can only be one that is recorded or one found with \"Find live\". Press \"Find live\" and use the figure it gives.");
+        }
+      }
       return {
         ...plan,
         transport: {
           ...plan.transport,
           vehicleTypeId: input.vehicleTypeId,
           guideType: input.guideType,
-          legKm: input.legKm,
+          legKm: input.legKm.map(({ key, km }) => ({ key, km })),
         },
       };
     },

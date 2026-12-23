@@ -8,7 +8,7 @@ import { PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { getPropertyDetail, listDestinations, listRecordableDietaryCategories, listInclusionTypes, listPropertyTypes, listRoomCategories } from "@/modules/masterdata/server";
 import { numParam, one } from "../../../ui";
-import { saveDietaryAction, saveHotelAction, saveInclusionsAction, saveRoomAction } from "../../actions";
+import { checkHotelNameAction, saveDietaryAction, saveHotelAction, saveInclusionsAction, saveRoomAction } from "../../actions";
 import { ChildRuleForm, type ChildRuleRow } from "../../child-rule-form";
 import { hotelFields } from "../../hotel-fields";
 
@@ -76,7 +76,7 @@ export default async function EditHotelPage({ params, searchParams }: PageProps<
           <ManagedForm
             action={saveHotelAction}
             hidden={{ id: p.id }}
-            fields={hotelFields(destinations, types)}
+            fields={hotelFields(destinations, types, checkHotelNameAction.bind(null, p.id))}
             values={{
               name: p.name, code: p.code, legalName: p.legalName, typeId: p.typeId, destinationId: p.destinationId, address: p.address, starRating: p.starRating,
               phone: p.phone, email: p.email, website: p.website, childrenAllowed: p.childrenAllowed === true, guideAccommodation: p.guideAccommodation === true, offersSpecialRequests: p.offersSpecialRequests === true, babyCot: p.babyCot, extraBeds: p.extraBeds,

@@ -3,7 +3,7 @@ import { resetDatabase } from "@/test/db";
 import { saveSettings } from "@/modules/settings/server";
 import { getDb } from "@/modules/shared/server";
 import { destination } from "./schema";
-import { activeRoutesConfig, forgetLiveDistanceLimits, liveDistance } from "./live-distance";
+import { activeRoutesConfig, forgetLiveDistanceLimits, liveDistance, verifyLiveDistance } from "./live-distance";
 
 const ENV = { GOOGLE_ROUTES_API_KEY: "k", GOOGLE_ROUTES_BASE_URL: "https://routes.example" };
 const answer = (meters = 116000, seconds = 10800) => new Response(JSON.stringify({ routes: [{ distanceMeters: meters, duration: `${seconds}s` }] }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -23,7 +23,8 @@ describe("live distance between two destinations", () => {
   it("asks Google by the destinations' names and returns the figure without keeping it", async () => {
     const fetchMock = vi.fn(async () => answer());
     const r = await liveDistance(kandy, galle, "agent-1", ENV, fetchMock as unknown as typeof fetch);
-    expect(r).toEqual({ ok: true, km: 116, minutes: 180, from: "Kandy", to: "Galle" });
+    expect(r).toMatchObject({ ok: true, km: 116, minutes: 180, from: "Kandy", to: "Galle" });
+    expect(r.ok && verifyLiveDistance(r.token, kandy, galle, 116, ENV)).toBe(true);
     expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).origin.address).toBe("Kandy, Sri Lanka");
   });
 

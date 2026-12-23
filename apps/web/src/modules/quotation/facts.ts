@@ -271,12 +271,13 @@ export async function loadFacts(plan: Plan, db: DbOrTx, today = iso(new Date()))
       legs.push({ ...base, km: total === null ? null : Math.round(total * 10) / 10, minutes, source: "ROUTE", segments: segs });
       continue;
     }
+    // A recorded distance is always the one used; the figure Google gave ("Find live") only fills a drive that has none recorded.
+    const d = await distanceKm(spec.fromId, spec.toId, db);
     const agentKm = overrides.get(spec.key);
-    if (agentKm !== undefined) {
+    if (!d && agentKm !== undefined) {
       legs.push({ ...base, km: agentKm, minutes: null, source: "AGENT" });
       continue;
     }
-    const d = await distanceKm(spec.fromId, spec.toId, db);
     legs.push({ ...base, km: d?.km ?? null, minutes: d?.durationMinutes ?? null, source: d?.routeType ?? null });
   }
 

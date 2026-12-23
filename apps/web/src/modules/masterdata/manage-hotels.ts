@@ -5,6 +5,7 @@ import { DomainError, parseUsd, toDecimalString } from "@/modules/shared";
 import { getDb, type DbOrTx } from "@/modules/shared/server";
 import { check, duplicate, logChange, notFound } from "./manage-common";
 import { normalName } from "./keys";
+import { parseEmailList } from "./hotel-emails";
 import * as t from "./schema";
 
 const text = (max: number) => z.string().trim().min(1, "Required").max(max, `At most ${max} characters`);
@@ -31,7 +32,10 @@ const propertySchema = z.object({
   address: optText(300),
   starRating: z.number({ error: "Enter 1 to 5" }).int().min(1, "1 to 5").max(5, "1 to 5").nullable(),
   phone: optText(40),
-  email: optText(120).refine((v) => v === null || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Enter a valid email"),
+  /** One or more reservation addresses, kept as "a@x.com, b@y.com". */
+  email: optText(600)
+    .refine((v) => v === null || parseEmailList(v).bad.length === 0, "One of the addresses is not valid (separate several with commas)")
+    .transform((v) => (v === null ? null : parseEmailList(v).emails.join(", ") || null)),
   website: optText(200),
   childrenAllowed: z.boolean(),
   /** The hotel gives the guide or driver a room (ADR 0052). */
@@ -52,6 +56,20 @@ export type PropertyInput = z.input<typeof propertySchema>;
 async function assertDestination(tx: DbOrTx, id: number) {
   const [d] = await tx.select({ id: t.destination.id }).from(t.destination).where(eq(t.destination.id, id)).limit(1);
   if (!d) throw new DomainError("not_found", "That destination does not exist.", { destinationId: "Choose a destination" });
+}
+
+/** Hotels that already have this name (any letter case, any spacing), in any destination: shown as a warning while a name is typed. */
+export async function findHotelsByName(name: string, excludeId: number | null = null, db: DbOrTx = getDb()): Promise<{ id: number; name: string; destination: string }[]> {
+  const wanted = normalName(name);
+  if (wanted.length < 3) return [];
+  const rows = await db
+    .select({ id: t.property.id, name: t.property.name, destination: t.destination.name })
+    .from(t.property)
+    .innerJoin(t.destination, eq(t.destination.id, t.property.destinationId))
+    .where(and(sql`lower(regexp_replace(btrim(${t.property.name}), '\s+', ' ', 'g')) = ${wanted}`, excludeId ? ne(t.property.id, excludeId) : undefined))
+    .orderBy(asc(t.property.name))
+    .limit(5);
+  return rows;
 }
 
 export async function saveProperty(actor: string, id: number | null, input: PropertyInput): Promise<{ id: number }> {

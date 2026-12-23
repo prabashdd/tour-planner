@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { liveDistanceAction } from "./live-distance-actions";
 
-type State = { status: "idle" } | { status: "busy" } | { status: "found"; km: number; minutes: number | null } | { status: "failed"; message: string };
+type State = { status: "idle" } | { status: "busy" } | { status: "found"; km: number; minutes: number | null; token: string } | { status: "failed"; message: string };
 
 export const hoursAndMinutes = (minutes: number | null): string => {
   if (minutes === null) return "";
@@ -13,29 +13,31 @@ export const hoursAndMinutes = (minutes: number | null): string => {
 };
 
 /**
- * Asks Google for the road distance between two places and offers it as a suggestion. "Use" puts the figure in the distance
- * field named by `fieldName` (the planner can still change it); nothing is saved by this button.
+ * Asks Google for the road distance between two places and offers it as a suggestion. "Use" puts the figure in the (read-only) distance
+ * field named by `fieldName`, with Google's signed receipt in the hidden field `tokenFieldName`; nobody types a distance, and
+ * nothing is saved by this button.
  */
-export function LiveDistanceFinder({ fromId, toId, fieldName }: { fromId: number; toId: number; fieldName: string }) {
+export function LiveDistanceFinder({ fromId, toId, fieldName, tokenFieldName }: { fromId: number; toId: number; fieldName: string; tokenFieldName: string }) {
   const [state, setState] = useState<State>({ status: "idle" });
 
   async function find() {
     setState({ status: "busy" });
     try {
       const r = await liveDistanceAction(fromId, toId);
-      setState(r.ok ? { status: "found", km: r.km, minutes: r.minutes } : { status: "failed", message: r.message });
+      setState(r.ok ? { status: "found", km: r.km, minutes: r.minutes, token: r.token } : { status: "failed", message: r.message });
     } catch {
-      setState({ status: "failed", message: "Could not ask Google just now. Type the distance instead." });
+      setState({ status: "failed", message: "Could not ask Google just now. Try again in a moment." });
     }
   }
 
-  function use(km: number) {
+  function use(km: number, token: string) {
     const input = document.getElementsByName(fieldName)[0] as HTMLInputElement | undefined;
-    if (!input) return;
+    const receipt = document.getElementsByName(tokenFieldName)[0] as HTMLInputElement | undefined;
+    if (!input || !receipt) return;
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     set?.call(input, String(km));
+    set?.call(receipt, token);
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.focus();
   }
 
   return (
@@ -53,7 +55,7 @@ export function LiveDistanceFinder({ fromId, toId, fieldName }: { fromId: number
           <span className="font-semibold text-ink">
             {state.km} km{state.minutes !== null ? `, about ${hoursAndMinutes(state.minutes)}` : ""} <span className="font-normal text-muted">on Google</span>
           </span>
-          <button type="button" onClick={() => use(state.km)} className="rounded-md px-2 py-1 font-semibold text-link hover:underline">
+          <button type="button" onClick={() => use(state.km, state.token)} className="rounded-md px-2 py-1 font-semibold text-link hover:underline">
             Use {state.km} km
           </button>
         </>

@@ -26,6 +26,7 @@ import {
   saveNationality,
   savePackage,
   saveProperty,
+  findHotelsByName,
   savePromotion,
   saveRestaurant,
   saveRoom,
@@ -237,6 +238,22 @@ describe("hotels", () => {
     expect((await fails(saveProperty(ACTOR, id, { ...property(kandy.id), starRating: 7 }))).fieldErrors).toHaveProperty("starRating");
     await saveProperty(ACTOR, id, { ...property(kandy.id), starRating: 5 });
     expect((await db().select().from(t.property).where(eq(t.property.id, id)))[0]).toMatchObject({ starRating: 5, source: "MANUAL" });
+  });
+
+  it("keeps several reservation emails on a hotel, each once, and refuses one that is not an address", async () => {
+    const { id } = await saveProperty(ACTOR, null, { ...property(kandy.id), email: "res@hill.lk; sales@hill.lk,\nRES@hill.lk" });
+    expect((await db().select().from(t.property).where(eq(t.property.id, id)))[0]!.email).toBe("res@hill.lk, sales@hill.lk");
+    expect((await fails(saveProperty(ACTOR, id, { ...property(kandy.id), email: "res@hill.lk, nonsense" }))).fieldErrors).toHaveProperty("email");
+    await saveProperty(ACTOR, id, { ...property(kandy.id), email: "  " });
+    expect((await db().select().from(t.property).where(eq(t.property.id, id)))[0]!.email).toBeNull();
+  });
+
+  it("finds a hotel by name as it is typed, in any letter case, in any destination, but not itself", async () => {
+    const { id } = await saveProperty(ACTOR, null, property(kandy.id));
+    expect(await findHotelsByName("  hill   HOTEL ")).toEqual([{ id, name: "Hill Hotel", destination: kandy.name }]);
+    expect(await findHotelsByName("Hill Hotel", id)).toEqual([]);
+    expect(await findHotelsByName("Hill")).toEqual([]);
+    expect(await findHotelsByName("ab")).toEqual([]);
   });
 
   it("saves rooms, rejects duplicates and impossible capacities", async () => {

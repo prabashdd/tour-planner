@@ -383,13 +383,17 @@ describe("pricing a whole plan (FR-9)", () => {
     await fails(addTransportCost(manager.user, id, { kind: "PARKING", label: "", amountCents: 100 }));
   });
 
-  it("flags a missing road distance and accepts the Agent's own figure", async () => {
+  it("flags a missing road distance; only a figure from Find live (with Google's receipt) fills it, never a typed one", async () => {
     const id = await completeDraft(agent.user);
     await getDb().delete(md.locationDistance);
     let q = await getQuotation(agent.user, id);
     expect(q.priced.issues.filter((i) => i.code.startsWith("leg_")).length).toBe(3);
     expect(q.priced.complete).toBe(false);
-    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: [`${w.airport.id}-${w.kandy.id}`, `${w.kandy.id}-${w.sigiriya.id}`, `${w.sigiriya.id}-${w.airport.id}`].map((key) => ({ key, km: 100 })) });
+    const keys = [`${w.airport.id}-${w.kandy.id}`, `${w.kandy.id}-${w.sigiriya.id}`, `${w.sigiriya.id}-${w.airport.id}`];
+    // typed, or with a receipt for another figure or another drive: refused
+    await fails(saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: keys.map((key) => ({ key, km: 100 })) }));
+    await fails(saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: keys.map((key) => ({ key, km: 100, token: md.signLiveDistance(w.airport.id, w.kandy.id, 90) })) }));
+    await saveTransport(agent.user, id, { vehicleTypeId: null, guideType: null, legKm: keys.map((key) => ({ key, km: 100, token: md.signLiveDistance(...(key.split("-").map(Number) as [number, number]), 100) })) });
     q = await getQuotation(agent.user, id);
     expect(q.priced.complete).toBe(true);
     expect(q.priced.summary.totalKm).toBe(300);
