@@ -1,6 +1,7 @@
 import { Document, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
 import { ItineraryDocument } from "./itinerary-pdf";
 import { lines, orderReference, type ActivityInfo, type DocumentContext, type DocumentSpec, type StayInfo } from "./doc-context";
+import { mealPreference } from "./stay-text";
 import { Anchor, Band, Field, Footer, INK, kit, LINE, longDate, MUTED, weekdayDate } from "./pdf-kit";
 
 const KIND = { ADULT: "adult", KID: "child", INFANT: "infant" } as const;
@@ -36,7 +37,7 @@ export function ReservationVoucherDocument({ ctx, stay, version = 1 }: { ctx: Do
   const contact = [ctx.company.phone ? `Tel ${ctx.company.phone}` : "", ctx.company.fax ? `Fax ${ctx.company.fax}` : "", ctx.company.website].filter(Boolean).join("  ·  ");
   // The company's own address and the two Serene addresses from Settings, each once.
   const emails = [ctx.company.email, ...ctx.docs.voucherEmails].map((e) => e.trim()).filter((e, i, all) => e && all.findIndex((x) => x.toLowerCase() === e.toLowerCase()) === i);
-  const meals = [stay.mealPlan, ...(stay.dietary.length ? [`Dietary needs: ${stay.dietary.join("; ")}`] : [])].filter(Boolean).join(". ");
+  const meals = mealPreference(stay);
   return (
     <Doc title={`Reservation voucher: ${stay.property}`} ctx={ctx}>
       <Page size="A4" style={kit.page}>

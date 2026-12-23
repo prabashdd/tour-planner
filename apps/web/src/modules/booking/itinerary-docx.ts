@@ -19,6 +19,7 @@ import {
 } from "docx";
 import sharp from "sharp";
 import type { DocumentContext, StayInfo } from "./doc-context";
+import { mealPreference } from "./stay-text";
 
 /**
  * The Itinerary as a Word file (ADR 0043), for a Manager who wants to change it by hand before it is shared. Built from the same `DocumentContext` as the PDF,
@@ -167,11 +168,11 @@ export async function renderItineraryDocx(ctx: DocumentContext): Promise<Buffer>
     const row = pics?.length ? await pictureRow(pics) : null;
     if (row) body.push(para("", { after: 20 }), row);
     if (d.agentNote) body.push(para([small(`Note: ${d.agentNote}`)], { before: 60 }));
-    const facts = [d.mealNote ? `Meals: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : "", d.totalKm ? `Distance: ${d.totalKm} km` : ""].filter(Boolean);
+    const facts = [d.mealNote ? `Meal preference: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : "", d.totalKm ? `Distance: ${d.totalKm} km` : ""].filter(Boolean);
     if (facts.length) body.push(para([small(facts.join("   ·   "))], { before: 80, after: 80, shade: true }));
     if (stay) {
       body.push(para([t("Tonight: " + stay.property, { bold: true }), t(`, ${stay.destination} · ${stay.roomType}`)], { before: 60, after: 20 }));
-      const where: ParagraphChild[] = [small(`Check-in ${stay.checkInTime ?? "in the afternoon"} · check-out ${stay.checkOutTime ?? "by noon"} on ${weekdayDate(stay.checkOut)} · `), link("Map", stay.mapsLink)];
+      const where: ParagraphChild[] = [link("Map", stay.mapsLink)];
       if (stay.website) where.push(small(" · "), link("Hotel website", stay.website));
       body.push(para(where, { after: 200 }));
     } else {
@@ -185,7 +186,8 @@ export async function renderItineraryDocx(ctx: DocumentContext): Promise<Buffer>
   body.push(h2("Where you stay", { before: 0 }));
   for (const s of ctx.stays) {
     body.push(para([t(`${s.property}, ${s.destination}`, { bold: true })], { after: 20, keepNext: true }));
-    body.push(para([small(`${s.roomType} · ${longDate(s.checkIn)} to ${longDate(s.checkOut)} (${s.nights} night${s.nights === 1 ? "" : "s"})${s.mealPlan ? ` · ${s.mealPlan}` : ""}`)], { after: 20, keepNext: true }));
+    body.push(para([small(`${s.roomType} · ${longDate(s.checkIn)} to ${longDate(s.checkOut)} (${s.nights} night${s.nights === 1 ? "" : "s"})`)], { after: 20, keepNext: true }));
+    if (mealPreference(s)) body.push(para([small(`Meal preference: ${mealPreference(s)}`)], { after: 20, keepNext: true }));
     if (s.address || s.phone) body.push(para([small([s.address, s.phone].filter(Boolean).join(" · "))], { after: 20, keepNext: true }));
     const links: ParagraphChild[] = [link("Map", s.mapsLink)];
     if (s.website) links.push(small(" · "), link("Hotel website", s.website));

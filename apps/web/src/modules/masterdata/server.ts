@@ -2,7 +2,7 @@
 export { importLegacy, markRated } from "./legacy-import";
 export type { ImportReport } from "./legacy-import";
 export * from "./schema";
-export { activeRoutesConfig, liveDistance } from "./live-distance";
+export { activeRoutesConfig, liveDistance, signLiveDistance, verifyLiveDistance } from "./live-distance";
 export type { LiveDistance } from "./live-distance";
 export { activePlacesConfig, fetchPlacePhoto, placePhotos } from "./photos";
 export { galleryFor, isGalleryKind, subjectsWithPhotos } from "./gallery";
@@ -149,6 +149,7 @@ export {
   saveInclusions,
   saveInclusionType,
   saveProperty,
+  findHotelsByName,
   saveRoom,
 } from "./manage-hotels";
 export type { ChildRuleInput, InclusionInput, PropertyInput, RoomInput } from "./manage-hotels";

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePermission } from "@/modules/identity/server";
 import {
+  findHotelsByName,
   saveChildRules,
   saveDietary,
   saveInclusions,
@@ -29,6 +30,15 @@ export async function setRatesConfirmedAction(_previous: FormState, formData: Fo
   } catch (error) {
     return toFormState(error, formData);
   }
+}
+
+/** While a hotel's name is typed: a warning when a hotel of that name already exists (not an error: the form can still be saved). */
+export async function checkHotelNameAction(excludeId: number | null, name: string): Promise<string | null> {
+  await requirePermission(PERMISSIONS.MASTERDATA_WRITE);
+  const found = await findHotelsByName(String(name ?? ""), excludeId);
+  if (!found.length) return null;
+  const list = found.map((h) => `${h.name} (${h.destination})`).join(", ");
+  return `A hotel with this name already exists: ${list}. Open it instead of adding it again.`;
 }
 
 // ---- editing a hotel (FR-17.1, FR-17.3, FR-17.8)

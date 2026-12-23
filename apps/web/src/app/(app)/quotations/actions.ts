@@ -263,8 +263,8 @@ export async function saveTransportAction(_previous: FormState, formData: FormDa
       guideType: guide === "DRIVER" || guide === "CHAUFFEUR" || guide === "NATIONAL" ? guide : null,
       legKm: [...formData.keys()]
         .filter((k) => k.startsWith("leg."))
-        .map((k) => ({ key: k.slice(4), km: numOrNull(formData, k) }))
-        .filter((l): l is { key: string; km: number } => l.km !== null && !Number.isNaN(l.km)),
+        .map((k) => ({ key: k.slice(4), km: numOrNull(formData, k), token: str(formData, `legtoken.${k.slice(4)}`) }))
+        .filter((l): l is { key: string; km: number; token: string } => l.km !== null && !Number.isNaN(l.km)),
     });
   } catch (error) {
     return errorState(error, formData);

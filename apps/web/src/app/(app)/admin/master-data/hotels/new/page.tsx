@@ -5,7 +5,7 @@ import { Card, PageHeader } from "@/components/ui/layout";
 import { PERMISSIONS } from "@/modules/identity";
 import { requirePagePermission } from "@/modules/identity/server";
 import { listDestinations, listPropertyTypes } from "@/modules/masterdata/server";
-import { saveHotelAction } from "../actions";
+import { checkHotelNameAction, saveHotelAction } from "../actions";
 import { hotelFields } from "../hotel-fields";
 
 export const metadata: Metadata = { title: "New hotel" };
@@ -22,7 +22,7 @@ export default async function NewHotelPage() {
         </Link>
       </p>
       <Card>
-        <ManagedForm action={saveHotelAction} cancelHref="/admin/master-data/hotels" values={{ childrenAllowed: true, active: true }} fields={hotelFields(destinations, types)} submitLabel="Create hotel" />
+        <ManagedForm action={saveHotelAction} cancelHref="/admin/master-data/hotels" values={{ childrenAllowed: true, active: true }} fields={hotelFields(destinations, types, checkHotelNameAction.bind(null, null))} submitLabel="Create hotel" />
       </Card>
     </>
   );

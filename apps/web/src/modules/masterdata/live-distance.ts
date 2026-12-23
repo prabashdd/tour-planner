@@ -6,6 +6,7 @@
  * every press is one billed request. Off until a Routes API key is set (Settings > Google services), and Head Office can switch it
  * off there. A small per-person limit keeps a stuck button from running up the bill.
  */
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { getSecret, getSetting } from "@/modules/settings/server";
 import { getDb } from "@/modules/shared/server";
@@ -17,7 +18,7 @@ type Fetch = typeof fetch;
 export type RoutesConfig = { apiKey: string; baseUrl: string };
 
 export type LiveDistance =
-  | { ok: true; km: number; minutes: number | null; from: string; to: string }
+  | { ok: true; km: number; minutes: number | null; from: string; to: string; token: string }
   | { ok: false; reason: "off" | "limit" | "unknown_place" | "not_found" | "unavailable"; message: string };
 
 /** The API key from the environment (and, for tests, a base address), or null: the fallback when no key is saved in Settings. */
@@ -36,6 +37,34 @@ export async function activeRoutesConfig(env: Env = process.env): Promise<Routes
   const apiKey = await getSecret("google.routes_api_key", env);
   if (!apiKey) return null;
   return { apiKey, baseUrl: (env.GOOGLE_ROUTES_BASE_URL?.trim() || "https://routes.googleapis.com").replace(/\/+$/, "") };
+}
+
+// ---- a signed answer: the only way a figure typed nowhere can reach a quotation -------------------------------------------------
+
+const TOKEN_LIFE_MS = 24 * 60 * 60 * 1000;
+
+function signingKey(env: Env): string {
+  // The master key for secrets when it is set, otherwise the database address: both stay on the server.
+  return `live-distance-v1|${env.SETTINGS_ENCRYPTION_KEY ?? env.DATABASE_URL ?? ""}`;
+}
+
+function mac(fromId: number, toId: number, km: number, at: number, env: Env): string {
+  return createHmac("sha256", signingKey(env)).update(`${fromId}|${toId}|${km}|${at}`).digest("base64url");
+}
+
+/** A receipt for Google's answer, so the quotation can tell a distance Google gave from one somebody typed. */
+export function signLiveDistance(fromId: number, toId: number, km: number, env: Env = process.env, now = Date.now()): string {
+  return `${now}.${mac(fromId, toId, km, now, env)}`;
+}
+
+/** True when `token` was issued by this server for exactly this drive and distance, within the last day. */
+export function verifyLiveDistance(token: string, fromId: number, toId: number, km: number, env: Env = process.env, now = Date.now()): boolean {
+  const [at, given] = token.split(".");
+  const when = Number(at);
+  if (!given || !Number.isFinite(when) || now - when > TOKEN_LIFE_MS || when - now > 60_000) return false;
+  const want = Buffer.from(mac(fromId, toId, km, when, env));
+  const have = Buffer.from(given);
+  return want.length === have.length && timingSafeEqual(want, have);
 }
 
 // ---- a per-person limit: 30 lookups in ten minutes ----------------------------------------------------------------
@@ -102,9 +131,9 @@ export async function liveDistance(fromId: number, toId: number, who: string, en
   const [a] = await db.select({ name: destination.name }).from(destination).where(eq(destination.id, fromId)).limit(1);
   const [b] = await db.select({ name: destination.name }).from(destination).where(eq(destination.id, toId)).limit(1);
   if (!a || !b) return { ok: false, reason: "unknown_place", message: "One of those places no longer exists." };
-  if (!takeSlot(who)) return { ok: false, reason: "limit", message: "That is a lot of live lookups in a short time. Wait a few minutes, or type the distance." };
+  if (!takeSlot(who)) return { ok: false, reason: "limit", message: "That is a lot of live lookups in a short time. Wait a few minutes and try again." };
   const found = await askRoutes(a.name, b.name, config, fetchImpl);
-  if (found === "unavailable") return { ok: false, reason: "unavailable", message: "Google could not be reached just now. Try again, or type the distance." };
+  if (found === "unavailable") return { ok: false, reason: "unavailable", message: "Google could not be reached just now. Try again in a moment." };
   if (!found) return { ok: false, reason: "not_found", message: `Google found no road route between ${a.name} and ${b.name}.` };
-  return { ok: true, km: found.km, minutes: found.minutes, from: a.name, to: b.name };
+  return { ok: true, km: found.km, minutes: found.minutes, from: a.name, to: b.name, token: signLiveDistance(fromId, toId, found.km, env) };
 }

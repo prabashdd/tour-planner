@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import { EMPTY_FORM, type FormState } from "@/lib/form-state";
+import { CheckedTextField } from "./ui/checked-text-field";
 import { CheckboxField, SelectField, TextAreaField, TextField } from "./ui/field";
 import { FormMessage } from "./ui/form-message";
 import { SubmitButton } from "./ui/submit-button";
@@ -11,7 +12,7 @@ type Option = { value: string; label: string };
 type Base = { name: string; label: string; hint?: string; required?: boolean; wide?: boolean };
 
 export type FieldDef =
-  | (Base & { kind: "text" | "number" | "date" | "email" | "time"; placeholder?: string; step?: string; inputMode?: "decimal" | "numeric" })
+  | (Base & { kind: "text" | "number" | "date" | "email" | "time"; placeholder?: string; step?: string; inputMode?: "decimal" | "numeric"; /** A server action that returns a warning for what is typed (shown while typing), or null. */ check?: (value: string) => Promise<string | null> })
   | (Base & { kind: "textarea"; rows?: number })
   | (Base & { kind: "select"; options: Option[]; blankLabel?: string })
   | (Base & { kind: "checkbox" })
@@ -112,6 +113,13 @@ export function ManagedForm({
                   </p>
                 ) : null}
               </fieldset>
+            );
+          }
+          if (f.kind === "text" && f.check) {
+            return (
+              <div key={f.name} className={span}>
+                <CheckedTextField check={f.check} label={f.label} name={f.name} defaultValue={text(f.name)} error={error} hint={f.hint} required={f.required} />
+              </div>
             );
           }
           return (

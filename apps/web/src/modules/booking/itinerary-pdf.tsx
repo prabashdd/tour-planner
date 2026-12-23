@@ -4,7 +4,8 @@ import { COVER_HERO } from "./assets/cover-hero";
 import { SAMPLE_LOGO } from "./assets/sample-logo";
 import { Icon, type IconName } from "./icons";
 import { RouteMap } from "./route-map";
-import { longDate, weekdayDate } from "./pdf-kit";
+import { longDate } from "./pdf-kit";
+import { mealPreference } from "./stay-text";
 
 /**
  * The client Itinerary in the owner's template (ADR 0082, from docs/sample_documents/Serene_Travels_Itinerary.pdf): a cover, About Sri Lanka, the travel
@@ -213,7 +214,7 @@ function TravelDetails({ ctx, n }: { ctx: DocumentContext; n: number }) {
       <Bar icon="users">Group information, accommodation and transport</Bar>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         <Cell label="Room occupancy" icon="bed">{rooms.length ? rooms.join("; ") : "As arranged"}</Cell>
-        <Cell label="Meal plan" icon="coffee">{meal || "As mentioned below"}</Cell>
+        <Cell label="Meal preference" icon="coffee">{meal || "As mentioned below"}</Cell>
         <Cell label="Transport" icon="car">{transport}</Cell>
         <Cell label="Arrival and departure" icon="plane">
           {[ctx.arrival.flight ? `${ctx.arrival.flight}${ctx.arrival.time ? ` ${ctx.arrival.time}` : ""}` : "", ctx.departure.flight ? `${ctx.departure.flight}${ctx.departure.time ? ` ${ctx.departure.time}` : ""}` : ""].filter(Boolean).join(" / ") || "To be confirmed"}
@@ -328,9 +329,9 @@ function Days({ ctx, n }: { ctx: DocumentContext; n: number }) {
             ) : null}
             <FeeTable day={d.dayNumber} acts={acts} />
             {d.agentNote ? <Text style={[s.note, { marginTop: 6 }]}>Note: {d.agentNote}</Text> : null}
-            {[d.mealNote ? `Meals: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : ""].filter(Boolean).length ? (
+            {[d.mealNote ? `Meal preference: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : ""].filter(Boolean).length ? (
               <Text style={[s.small, { marginTop: 5 }]}>
-                {[d.mealNote ? `Meals: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : ""].filter(Boolean).join("  |  ")}
+                {[d.mealNote ? `Meal preference: ${d.mealNote}` : "", ...(d.specials ?? []).map((x) => `Special request: ${x}`), d.vehicle ? `Vehicle: ${d.vehicle}` : "", d.guide ? `Guide: ${d.guide}` : ""].filter(Boolean).join("  |  ")}
               </Text>
             ) : null}
           </View>
@@ -352,11 +353,11 @@ function GoodToKnow({ ctx, n }: { ctx: DocumentContext; n: number }) {
             {x.property}, {x.destination}
           </Text>
           <Text style={s.small}>
-            {x.roomType} | {longDate(x.checkIn)} to {longDate(x.checkOut)} ({x.nights} night{x.nights === 1 ? "" : "s"}){x.mealPlan ? ` | ${x.mealPlan}` : ""}
+            {x.roomType} | {longDate(x.checkIn)} to {longDate(x.checkOut)} ({x.nights} night{x.nights === 1 ? "" : "s"})
           </Text>
+          {mealPreference(x) ? <Text style={s.small}>Meal preference: {mealPreference(x)}</Text> : null}
           {x.address || x.phone ? <Text style={s.small}>{[x.address, x.phone].filter(Boolean).join(" | ")}</Text> : null}
           <Text style={s.small}>
-            Check-in {x.checkInTime ?? "in the afternoon"}, check-out {x.checkOutTime ?? "by noon"} on {weekdayDate(x.checkOut)} |{" "}
             <Link src={x.mapsLink} style={{ color: ROSE_DARK, textDecoration: "underline" }}>
               Map
             </Link>

@@ -2,6 +2,7 @@ import { AIRPORT_TBC_TEXT, MEET_TBC_TEXT, type FlightDetails, type ItineraryDay,
 import type { Plan } from "@/modules/quotation";
 import { mapsLink, websiteLink } from "./doc-links";
 import type { WrittenItinerary } from "./itinerary-prompt";
+import { stripHotelTimes } from "./stay-text";
 
 /**
  * Everything the booking documents say, gathered once from the frozen quotation, the reservation and master data (ADR 0013). It holds no prices:
@@ -215,7 +216,7 @@ export function withFlights(day: ItineraryDay, first: boolean, last: boolean, fl
 export function clean(day: ItineraryDay): ItineraryDay {
   // The extra distance of a meal outside the hotel ("(+12 km)") is for pricing; the client's pages do not carry it.
   const mealNote = day.mealNote ? day.mealNote.replace(/\s*\(\+\d+(?:\.\d+)?\s*km\)/g, "") : day.mealNote;
-  return { ...day, mealNote, timeline: day.timeline.map((t) => ({ time: t.time, text: t.text, ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
+  return { ...day, mealNote, timeline: day.timeline.map((t) => ({ ...stripHotelTimes({ time: t.time, text: t.text }), ...(t.details ? { title: t.title, details: t.details } : {}) })), notFitting: [], warnings: [], fits: true };
 }
 
 function mealPlanOver(days: readonly ItineraryDay[], stay: StayNote): string {

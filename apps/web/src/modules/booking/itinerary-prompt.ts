@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ItineraryDay } from "@/modules/quotation";
+import { stripHotelTimes } from "./stay-text";
 
 /**
  * The written itinerary (ADR 0017): the prompt for ChatGPT, and the reading of its reply. The prompt holds the plan, the times, the places, the hotels and the
@@ -27,7 +28,8 @@ export function planText(input: PromptInput): string {
   for (const d of input.days) {
     out.push("", `Day ${d.dayNumber}, ${weekday(d.date)}: ${d.title} (${d.location})`);
     for (const t of d.timeline) {
-      out.push(`- ${t.time ? `${t.time} ` : ""}${t.details?.length ? (t.title ?? t.text) : t.text}`);
+      const line = stripHotelTimes(t);
+      out.push(`- ${line.time ? `${line.time} ` : ""}${t.details?.length ? (t.title ?? line.text) : line.text}`);
       for (const x of t.details ?? []) out.push(`    - ${x.time ? `${x.time} ` : ""}${x.text}`);
     }
     if (d.mealNote) out.push(`  Meals: ${d.mealNote}`);
